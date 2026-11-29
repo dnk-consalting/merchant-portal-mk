@@ -19,6 +19,22 @@ spring:
         format_sql: true
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.xml
+  # Outgoing mail of the password reset (Р-144); read only while auth.password-reset.enabled is on. Only the standard
+  # spring.mail.* keys: switching the test-stand Gmail for the customer's relay is a matter of these variables.
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    # Empty means no SMTP authentication (a relay that trusts the server), not a known password.
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:true}
+      mail.smtp.starttls.required: ${MAIL_STARTTLS:true}
+      # Bounded: a hanging mail server must not hold the mail thread for minutes.
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
 
 auth:
   bootstrap:
@@ -56,6 +72,23 @@ auth:
     # AES-256 key of the stored TOTP secrets (MFA_ENCRYPTION_KEY). No default on purpose: a known key decrypts
     # every second factor from a database dump.
     encryption-key: ${MFA_ENCRYPTION_KEY}
+  password-reset:
+    # Password reset by an emailed link plus the second-factor code (Р-144). Off: the endpoints answer 404 and the
+    # sign-in form shows no link. On: MAIL_HOST, MAIL_FROM and PORTAL_BASE_URL are required, or auth does not start.
+    # With auth.mfa.enabled=false it is off regardless: an email alone must not change a password.
+    enabled: ${AUTH_PASSWORD_RESET_ENABLED:false}
+    link-ttl: ${AUTH_PASSWORD_RESET_LINK_TTL:PT30M}
+    # One email per login per this interval; shown to the user on the request screen.
+    resend-after: ${AUTH_PASSWORD_RESET_RESEND_AFTER:PT5M}
+    # Requests per client address per window; over it requests are ignored silently, the answer stays the same.
+    address-limit: ${AUTH_PASSWORD_RESET_ADDRESS_LIMIT:10}
+    address-window: ${AUTH_PASSWORD_RESET_ADDRESS_WINDOW:PT15M}
+    # MAIL_SEND_FAILED and the UNRESOLVED audit record — at most once per this interval per instance.
+    failure-signal-interval: PT5M
+    # Address of the portal as the user's browser sees it: the link in the email starts with it. Never taken from
+    # the request's Host header — a forged one would point the link at someone else's site.
+    portal-base-url: ${PORTAL_BASE_URL:}
+    mail-from: ${MAIL_FROM:}
   inactivity:
     # PCI DSS 8.2.6 (Р-101): an ACTIVE account with no sign-in (or session refresh) for this long is
     # BLOCKED once a day. Administrators are not exempt; unblocking restarts the clock.
@@ -83,6 +116,11 @@ pbl:
       expiration-ms: ${JWT_EXPIRATION_MS:900000} # 15 minutes
 
 management:
+  health:
+    mail:
+      # The mail starter adds an SMTP check to health: a down mail server would turn the whole sign-in service DOWN.
+      # Mail failures are signalled by MAIL_SEND_FAILED instead (Р-144).
+      enabled: false
   server:
     # Loopback-bound port: unreachable from outside, so no token (probes have none).
     # Ports: auth 9081, directory 9082, pbl 9080, ecom 9083.

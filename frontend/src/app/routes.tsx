@@ -15,6 +15,7 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage').then(m => ({ defa
 const CompaniesPage = lazy(() => import('./pages/CompaniesPage').then(m => ({ default: m.CompaniesPage })));
 const TerminalsPage = lazy(() => import('./pages/TerminalsPage').then(m => ({ default: m.TerminalsPage })));
 const LoginPage = lazy(() => import('./pages/LoginPage').then(m => ({ default: m.LoginPage })));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then(m => ({ default: m.ResetPasswordPage })));
 const PayByLinkPage = lazy(() => import('./pages/PayByLinkPage').then(m => ({ default: m.PayByLinkPage })));
 const PayByLinkDetailPage = lazy(() => import('./pages/PayByLinkDetailPage').then(m => ({ default: m.PayByLinkDetailPage })));
 const UsersPage = lazy(() => import('./pages/UsersPage').then(m => ({ default: m.UsersPage })));
@@ -41,6 +42,12 @@ export const router = createBrowserRouter([
         {page(<LoginPage />)}
       </PublicOnlyRoute>
     )
+  },
+  // Ссылка из письма восстановления пароля (Р-144): без входа и без PublicOnlyRoute — вошедшего тоже не уводить.
+  {
+    path: '/reset-password',
+    errorElement: <RouteErrorPage />,
+    element: page(<ResetPasswordPage />)
   },
   {
     path: '/',

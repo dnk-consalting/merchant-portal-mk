@@ -13,6 +13,7 @@ import { returnPathFrom } from '../auth/guards';
 import { meetsPasswordPolicy } from '../utils/password';
 import { QrCodeSvg, buildQrMatrix } from '../components/QrCodeSvg';
 import { BackupCodesList } from '../components/BackupCodesList';
+import { getPasswordResetConfig, requestPasswordReset, type PasswordResetConfig } from '../api/passwordReset';
 import {
   Box,
   Paper,
@@ -37,7 +38,7 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import logoUrl from '../assets/millikart-logo.png';
 
-// Без «Forgot password»: бэкенд его не умеет, а выдуманного на экранах не бывает (Р-48).
+// «Забыли пароль?» — только когда сервер говорит, что восстановление по почте включено (Р-144, Р-48).
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -51,7 +52,17 @@ export const LoginPage: React.FC = () => {
   // Пароль задал не владелец (PCI DSS 8.3.5, Р-100): после верного пароля — форма смены, сессия после неё.
   // Второй фактор (PCI DSS 8.4.2, Р-141): после пароля — подключение по QR-коду или ввод кода, сессия после кода.
   // Резервные коды (Р-142): после подключения — экран выданных кодов, после входа резервным кодом — их остаток.
-  const [mode, setMode] = useState<'signIn' | 'changePassword' | 'mfaSetup' | 'mfaCode' | 'backupCodes' | 'backupUsed'>('signIn');
+  // Восстановление по почте (Р-144): запрос ссылки и экран «письмо в пути» — один и тот же для любого логина.
+  const [mode, setMode] = useState<
+    'signIn' | 'changePassword' | 'mfaSetup' | 'mfaCode' | 'backupCodes' | 'backupUsed' | 'resetRequest' | 'resetSent'
+  >('signIn');
+  const [resetConfig, setResetConfig] = useState<PasswordResetConfig | null>(null);
+  const [resetSentAt, setResetSentAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  // Пароль только что сменён по ссылке из письма — сказать один раз.
+  const [resetDoneNotice, setResetDoneNotice] = useState(
+    () => (location.state as { passwordReset?: unknown } | null)?.passwordReset === true,
+  );
   const [mfaStep, setMfaStep] = useState<MfaStep | null>(null);
   // Секрет живёт только в состоянии формы, пока идёт подключение.
   const [mfaSetup, setMfaSetup] = useState<MfaSetup | null>(null);
@@ -70,6 +81,44 @@ export const LoginPage: React.FC = () => {
     clearIdleNotice();
     clearSessionLimitNotice();
   }, []);
+  // Ошибка загрузки — ссылки нет: показывать функцию, о которой сервер не сказал, нельзя.
+  useEffect(() => {
+    let active = true;
+    getPasswordResetConfig()
+      .then(config => { if (active) setResetConfig(config); })
+      .catch(() => { if (active) setResetConfig(null); });
+    return () => { active = false; };
+  }, []);
+  // Отсчёт до повторного письма — от момента отправки формы, одинаковый для любого логина.
+  useEffect(() => {
+    if (mode !== 'resetSent') return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [mode]);
+  const resendLeftSeconds = resetSentAt === null || resetConfig === null
+    ? 0
+    : Math.max(0, Math.ceil((resetSentAt + resetConfig.resendAfterMinutes * 60_000 - now) / 1000));
+
+  const handleResetRequest = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (isLoading) return;
+    setError('');
+    if (!email.trim() || !email.includes('@')) {
+      setError(tObj.auth.invalidEmail);
+      return;
+    }
+    setIsLoading(true);
+    try {
+      await requestPasswordReset(email.trim());
+      setResetSentAt(Date.now());
+      setNow(Date.now());
+      setMode('resetSent');
+    } catch (err: unknown) {
+      setError(axios.isAxiosError(err) && !err.response ? tObj.auth.networkError : (serverMessageOf(err) ?? tObj.auth.authFailed));
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,6 +292,7 @@ export const LoginPage: React.FC = () => {
     setUseBackupCode(false);
     setVerification(null);
     setCodesSaved(false);
+    setResetSentAt(null);
   };
 
   // key: при смене вида кода поле пересоздаётся — с фокусом и своей клавиатурой на телефоне.
@@ -321,6 +371,12 @@ export const LoginPage: React.FC = () => {
         {sessionLimitNotice && !idleNotice && !error && (
           <Alert severity="info" sx={{ mb: 3 }} onClose={() => setSessionLimitNotice(false)}>
             {tObj.auth.sessionLimitSignedOut}
+          </Alert>
+        )}
+
+        {resetDoneNotice && !error && (
+          <Alert severity="success" sx={{ mb: 3 }} onClose={() => setResetDoneNotice(false)}>
+            {tObj.auth.resetDone}
           </Alert>
         )}
 
@@ -478,6 +534,61 @@ export const LoginPage: React.FC = () => {
           </Stack>
         )}
 
+        {mode === 'resetRequest' && (
+          <form onSubmit={handleResetRequest} noValidate>
+            <Stack spacing={3}>
+              <Alert severity="info">{tObj.auth.resetRequestIntro}</Alert>
+              <TextField
+                fullWidth
+                label={tObj.auth.emailLabel}
+                name="username"
+                type="email"
+                autoComplete="username"
+                autoFocus
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={isLoading}
+              />
+              <Button
+                type="submit"
+                variant="contained"
+                size="large"
+                fullWidth
+                disabled={isLoading}
+                sx={{ py: 1.75, fontWeight: 600, fontSize: '1rem' }}
+              >
+                {isLoading ? <CircularProgress size={24} sx={{ color: 'white' }} /> : tObj.auth.resetSendLink}
+              </Button>
+              <Button onClick={backToSignIn} disabled={isLoading}>{tObj.auth.backToSignIn}</Button>
+            </Stack>
+          </form>
+        )}
+
+        {mode === 'resetSent' && resetConfig !== null && (
+          <Stack spacing={3}>
+            <Alert severity="info">{tObj.auth.resetRequestSent}</Alert>
+            <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>{email.trim()}</Typography>
+            <Box sx={{ p: 2, borderRadius: 1, border: '1px solid', borderColor: 'divider', bgcolor: 'action.hover' }}>
+              <Typography variant="body2" color="text.secondary">{tObj.auth.resetLinkValidFor}</Typography>
+              <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                {resetConfig.linkTtlMinutes} {tObj.auth.minutesShort}
+              </Typography>
+              {resendLeftSeconds > 0 && (
+                <>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{tObj.auth.resetResendIn}</Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>
+                    {Math.floor(resendLeftSeconds / 60)}:{String(resendLeftSeconds % 60).padStart(2, '0')}
+                  </Typography>
+                </>
+              )}
+            </Box>
+            <Button onClick={() => handleResetRequest()} disabled={isLoading || resendLeftSeconds > 0}>
+              {tObj.auth.resetSendAgain}
+            </Button>
+            <Button variant="contained" onClick={backToSignIn} disabled={isLoading}>{tObj.auth.backToSignIn}</Button>
+          </Stack>
+        )}
+
         {/* noValidate: подсказки браузера для type="email" идут на его языке и раньше наших. */}
         {mode === 'signIn' && (
         <form onSubmit={handleLogin} noValidate>
@@ -541,6 +652,15 @@ export const LoginPage: React.FC = () => {
             >
               {isLoading ? <CircularProgress size={24} sx={{ color: 'white' }} /> : tObj.auth.signIn}
             </Button>
+            {resetConfig?.enabled === true && (
+              <Button
+                size="small"
+                disabled={isLoading}
+                onClick={() => { setError(''); setPassword(''); setMode('resetRequest'); }}
+              >
+                {tObj.auth.forgotPassword}
+              </Button>
+            )}
           </Stack>
         </form>
         )}

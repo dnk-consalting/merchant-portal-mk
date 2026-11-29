@@ -7,13 +7,18 @@ import az.millikart.auth.dto.LogoutRequest;
 import az.millikart.auth.dto.MfaSetupRequest;
 import az.millikart.auth.dto.MfaSetupResponse;
 import az.millikart.auth.dto.MfaVerifyRequest;
+import az.millikart.auth.dto.PasswordResetConfigResponse;
+import az.millikart.auth.dto.PasswordResetConfirmRequest;
+import az.millikart.auth.dto.PasswordResetRequest;
 import az.millikart.auth.dto.RefreshRequest;
 import az.millikart.auth.service.AuthService;
+import az.millikart.auth.service.PasswordResetService;
 import az.millikart.common.web.ClientIp;
 import az.millikart.common.web.TrustedProxies;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,10 +33,12 @@ public class AuthController {
 
     private final AuthService authService;
     private final TrustedProxies trustedProxies;
+    private final PasswordResetService passwordReset;
 
-    public AuthController(AuthService authService, TrustedProxies trustedProxies) {
+    public AuthController(AuthService authService, TrustedProxies trustedProxies, PasswordResetService passwordReset) {
         this.authService = authService;
         this.trustedProxies = trustedProxies;
+        this.passwordReset = passwordReset;
     }
 
     // Адрес — только через ClientIp: по нему считается лимит попыток, и ручной разбор X-Forwarded-For
@@ -57,6 +64,27 @@ public class AuthController {
     @PostMapping("/mfa/verify")
     public LoginResponse verifyMfa(@Valid @RequestBody MfaVerifyRequest request, HttpServletRequest httpRequest) {
         return authService.verifyMfa(request, ClientIp.resolve(httpRequest, trustedProxies.addresses()));
+    }
+
+    // Восстановление пароля по почте (Р-144): включено ли и его сроки — для формы входа; отвечает и выключенное.
+    @GetMapping("/password-reset/config")
+    public PasswordResetConfigResponse passwordResetConfig() {
+        return passwordReset.config();
+    }
+
+    // Всегда 202 без тела: ответ не различает существующий логин, его роль и лимит.
+    @PostMapping("/password-reset/request")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void requestPasswordReset(@Valid @RequestBody PasswordResetRequest request, HttpServletRequest httpRequest) {
+        authService.requestPasswordReset(request, ClientIp.resolve(httpRequest, trustedProxies.addresses()));
+    }
+
+    // Лимит и локаут — как у входа: неверный код считается неудачей. Сессии не выдаёт: дальше — обычный вход.
+    @PostMapping("/password-reset/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void confirmPasswordReset(@Valid @RequestBody PasswordResetConfirmRequest request,
+                                     HttpServletRequest httpRequest) {
+        authService.confirmPasswordReset(request, ClientIp.resolve(httpRequest, trustedProxies.addresses()));
     }
 
     @PostMapping("/refresh")

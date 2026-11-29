@@ -13,6 +13,10 @@ spring:
         format_sql: true
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.xml
+  # Unused while the password reset is off; PasswordResetIntegrationTest points it at its own GreenMail.
+  mail:
+    host: ""
+    port: 25
 
 auth:
   login:
@@ -40,6 +44,16 @@ auth:
     issuer: MilliKart Merchant Portal
     # Test-only key; never used by a running service.
     encryption-key: dGVzdC1vbmx5LW1mYS1rZXktbm90LXVzZWQtYW55d2g=
+  password-reset:
+    # Off, like the second factor: PasswordResetIntegrationTest switches it on for its own context.
+    enabled: false
+    link-ttl: PT30M
+    resend-after: PT5M
+    address-limit: 10
+    address-window: PT15M
+    failure-signal-interval: PT5M
+    portal-base-url: ""
+    mail-from: ""
   inactivity:
     # Off, like the cleanup: InactiveAccountIntegrationTest calls the service with its own clock.
     enabled: false
@@ -78,6 +92,9 @@ pbl:
 # and no port is bound during the build. ManagementPortIntegrationTest overrides this with port 0
 # to check the management port itself on a real container.
 management:
+  health:
+    mail:
+      enabled: false
   server:
     port: 9081
     address: 127.0.0.1

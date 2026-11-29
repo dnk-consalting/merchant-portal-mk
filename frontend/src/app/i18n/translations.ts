@@ -791,6 +791,21 @@ export interface TranslationDictionary {
     passwordsDoNotMatch: string;
     samePassword: string;
     changePasswordAndSignIn: string;
+    /** Восстановление пароля по почте и коду второго фактора (Р-144). Сроки — отдельной рамкой из ответа сервера. */
+    forgotPassword: string;
+    resetRequestIntro: string;
+    resetSendLink: string;
+    resetRequestSent: string;
+    resetLinkValidFor: string;
+    resetResendIn: string;
+    resetSendAgain: string;
+    minutesShort: string;
+    resetPageTitle: string;
+    resetPageIntro: string;
+    resetSubmit: string;
+    resetDone: string;
+    resetLinkMissing: string;
+    backToSignIn: string;
   };
   errors: {
     forbiddenTitle: string;
@@ -1483,6 +1498,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         EXPORT: 'Export', VERIFY: 'Integrity check',
         MFA_ENROLL: 'Second factor set-up', MFA_RESET: 'Second factor reset',
         MFA_BACKUP_CODES: 'New backup codes',
+        PASSWORD_RESET_REQUEST: 'Password reset request', PASSWORD_RESET: 'Password reset by email',
       },
       entities: {
         COMPANY: 'Company', TERMINAL: 'Terminal', USER: 'User', AUTH: 'Authentication', PAYMENT_LINK: 'Payment link',
@@ -1564,6 +1580,20 @@ export const translations: Record<Language, TranslationDictionary> = {
       passwordsDoNotMatch: 'The passwords do not match.',
       samePassword: 'The new password must differ from the current one.',
       changePasswordAndSignIn: 'Change password and sign in',
+      forgotPassword: 'Forgot password?',
+      resetRequestIntro: 'Enter the email you sign in with. We will send a link to set a new password; you will also need a code from your authenticator app.',
+      resetSendLink: 'Send link',
+      resetRequestSent: 'If this account can be restored by email, the link is on its way. Check your inbox and the spam folder. Administrators and accounts without the second factor are restored by an administrator.',
+      resetLinkValidFor: 'The link works once, minutes:',
+      resetResendIn: 'Another email can be requested in',
+      resetSendAgain: 'Send again',
+      minutesShort: 'min',
+      resetPageTitle: 'Set a new password',
+      resetPageIntro: 'Choose a new password and confirm it with a code from your authenticator app or a backup code.',
+      resetSubmit: 'Change password',
+      resetDone: 'Your password has been changed and every session has ended. Sign in with the new password.',
+      resetLinkMissing: 'The link is incomplete. Open it from the email again or request a new one.',
+      backToSignIn: 'Back to sign in',
     },
     errors: {
       forbiddenTitle: 'Access denied',
@@ -2224,6 +2254,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         EXPORT: 'İxrac', VERIFY: 'Bütövlük yoxlaması',
         MFA_ENROLL: 'İkinci faktorun qoşulması', MFA_RESET: 'İkinci faktorun sıfırlanması',
         MFA_BACKUP_CODES: 'Yeni ehtiyat kodlar',
+        PASSWORD_RESET_REQUEST: 'Parolun bərpası sorğusu', PASSWORD_RESET: 'Parolun e-poçtla bərpası',
       },
       entities: {
         COMPANY: 'Şirkət', TERMINAL: 'Terminal', USER: 'İstifadəçi', AUTH: 'Autentifikasiya', PAYMENT_LINK: 'Ödəniş linki',
@@ -2305,6 +2336,20 @@ export const translations: Record<Language, TranslationDictionary> = {
       passwordsDoNotMatch: 'Parollar üst-üstə düşmür.',
       samePassword: 'Yeni parol cari paroldan fərqli olmalıdır.',
       changePasswordAndSignIn: 'Parolu dəyişin və daxil olun',
+      forgotPassword: 'Parolu unutmusunuz?',
+      resetRequestIntro: 'Daxil olduğunuz e-poçtu yazın. Yeni parol təyin etmək üçün link göndərəcəyik; autentifikator tətbiqindən kod da lazım olacaq.',
+      resetSendLink: 'Linki göndər',
+      resetRequestSent: 'Bu hesab e-poçtla bərpa oluna bilirsə, link yoldadır. Gələnlər və spam qovluğunu yoxlayın. Administratorların və ikinci faktoru olmayan hesabların parolunu administrator bərpa edir.',
+      resetLinkValidFor: 'Link bir dəfə işləyir, dəqiqə:',
+      resetResendIn: 'Növbəti məktubu sorğulamaq olar',
+      resetSendAgain: 'Yenidən göndər',
+      minutesShort: 'dəq',
+      resetPageTitle: 'Yeni parol təyin edin',
+      resetPageIntro: 'Yeni parol seçin və onu autentifikator tətbiqindəki kodla və ya ehtiyat kodla təsdiqləyin.',
+      resetSubmit: 'Parolu dəyiş',
+      resetDone: 'Parolunuz dəyişdirildi, bütün sessiyalar bağlandı. Yeni parolla daxil olun.',
+      resetLinkMissing: 'Link natamamdır. Onu məktubdan yenidən açın və ya yenisini sorğulayın.',
+      backToSignIn: 'Girişə qayıt',
     },
     errors: {
       forbiddenTitle: 'Giriş qadağandır',
@@ -2965,6 +3010,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         EXPORT: 'Выгрузка', VERIFY: 'Проверка целостности',
         MFA_ENROLL: 'Подключение второго фактора', MFA_RESET: 'Сброс второго фактора',
         MFA_BACKUP_CODES: 'Новые резервные коды',
+        PASSWORD_RESET_REQUEST: 'Запрос восстановления пароля', PASSWORD_RESET: 'Восстановление пароля по почте',
       },
       entities: {
         COMPANY: 'Компания', TERMINAL: 'Терминал', USER: 'Пользователь', AUTH: 'Вход в систему', PAYMENT_LINK: 'Платёжная ссылка',
@@ -3046,6 +3092,20 @@ export const translations: Record<Language, TranslationDictionary> = {
       passwordsDoNotMatch: 'Пароли не совпадают.',
       samePassword: 'Новый пароль должен отличаться от текущего.',
       changePasswordAndSignIn: 'Сменить пароль и войти',
+      forgotPassword: 'Забыли пароль?',
+      resetRequestIntro: 'Укажите почту, с которой входите. Мы пришлём ссылку для нового пароля; понадобится и код из приложения-аутентификатора.',
+      resetSendLink: 'Прислать ссылку',
+      resetRequestSent: 'Если эту учётную запись можно восстановить по почте, ссылка уже в пути. Проверьте входящие и папку «Спам». Пароль администраторам и учётным записям без второго фактора восстанавливает администратор.',
+      resetLinkValidFor: 'Ссылка работает один раз, минут:',
+      resetResendIn: 'Новое письмо можно запросить через',
+      resetSendAgain: 'Прислать ещё раз',
+      minutesShort: 'мин',
+      resetPageTitle: 'Новый пароль',
+      resetPageIntro: 'Задайте новый пароль и подтвердите его кодом из приложения-аутентификатора или резервным кодом.',
+      resetSubmit: 'Сменить пароль',
+      resetDone: 'Пароль изменён, все сессии завершены. Войдите с новым паролем.',
+      resetLinkMissing: 'Ссылка неполная. Откройте её из письма ещё раз или запросите новую.',
+      backToSignIn: 'Вернуться ко входу',
     },
     errors: {
       forbiddenTitle: 'Нет доступа',

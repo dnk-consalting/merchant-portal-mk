@@ -160,13 +160,13 @@ PostgreSQL         ← схема из Liquibase, ddl-auto: validate
 
 | Пакет | Что внутри |
 |:---|:---|
-| `controller` | `AuthController` (вход, смена пароля при входе, второй фактор, обновление пары токенов, выход), `UserController`, `MfaBackupCodesController` (резервные коды вошедшего — Р-142) |
-| `service` | `AuthService` (вход, смена пароля при входе — Р-100, код второго фактора — Р-141, ротация и отзыв refresh-токенов), `MfaService` (второй фактор: шаги входа, секрет TOTP, проверка кода — Р-141, резервные коды — Р-142), `RefreshTokenService` (хранилище refresh-токенов: выпуск, поиск, отзыв, уборка), `UserService` (пользователи; отзыв сессий при блокировке, сбросе пароля, сбросе второго фактора и удалении), `InactiveAccountService` (блокировка учёток без активности 90 дней, Р-101), `PasswordHistoryService` (запрет четырёх последних паролей, Р-102) |
+| `controller` | `AuthController` (вход, смена пароля при входе, второй фактор, восстановление пароля по почте — Р-144, обновление пары токенов, выход), `UserController`, `MfaBackupCodesController` (резервные коды вошедшего — Р-142) |
+| `service` | `AuthService` (вход, смена пароля при входе — Р-100, код второго фактора — Р-141, ротация и отзыв refresh-токенов), `MfaService` (второй фактор: шаги входа, секрет TOTP, проверка кода — Р-141, резервные коды — Р-142), `RefreshTokenService` (хранилище refresh-токенов: выпуск, поиск, отзыв, уборка), `UserService` (пользователи; отзыв сессий при блокировке, сбросе пароля, сбросе второго фактора и удалении), `InactiveAccountService` (блокировка учёток без активности 90 дней, Р-101), `PasswordHistoryService` (запрет четырёх последних паролей, Р-102), `PasswordResetService` (ссылки восстановления пароля, их частота и настройки — Р-144), `PasswordResetMailer` (письма восстановления: отправка после коммита в своём потоке, сигнал `MAIL_SEND_FAILED`) |
 | `security` | `LoginRateLimiter` — лимит неудачных входов с одного адреса, счётчики в памяти; `Totp` — коды по RFC 6238 и base32 (Р-141); `BackupCodes` — формат резервных кодов (Р-142) |
 | `bootstrap` | `AdminBootstrapRunner` — разовое создание первого `SYSTEM_ADMIN` |
 | `scheduler` | `RefreshTokenCleanupScheduler`, `InactiveAccountScheduler` (Р-101) |
-| `domain` | `User`, `RefreshToken`, `MfaChallenge`, `MfaBackupCode`, `PasswordHistory`, `Company` (только проверка существования компании) |
-| `repository` | `UserRepository` (поиск пользователей с названием компании — нативным запросом), `RefreshTokenRepository`, `MfaChallengeRepository`, `MfaBackupCodeRepository`, `PasswordHistoryRepository`, `CompanyRepository` |
+| `domain` | `User`, `RefreshToken`, `MfaChallenge`, `MfaBackupCode`, `PasswordResetToken`, `PasswordHistory`, `Company` (только проверка существования компании) |
+| `repository` | `UserRepository` (поиск пользователей с названием компании — нативным запросом), `RefreshTokenRepository`, `MfaChallengeRepository`, `MfaBackupCodeRepository`, `PasswordResetTokenRepository`, `PasswordHistoryRepository`, `CompanyRepository` |
 
 Контракты — [`auth.md`](../modules/auth.md).
 
@@ -228,6 +228,7 @@ erDiagram
     users ||--o{ refresh_tokens : "user_id, каскад на удаление"
     users ||--o{ mfa_challenges : "user_id, каскад на удаление"
     users ||--o{ mfa_backup_codes : "user_id, каскад на удаление"
+    users ||--o{ password_reset_tokens : "user_id, каскад на удаление"
     users ||--o{ password_history : "user_id, каскад на удаление"
     users ||--o{ user_terminals : "user_id, каскад на удаление"
     terminals ||--o{ user_terminals : "terminal_id, без внешнего ключа"
@@ -315,6 +316,15 @@ erDiagram
         varchar code_hash "BCrypt резервного кода (Р-142)"
         timestamp created_at
         timestamp used_at "Израсходован входом"
+    }
+
+    password_reset_tokens {
+        uuid id PK
+        uuid user_id FK "→ users.id"
+        varchar token_hash UK "SHA-256 ссылки восстановления пароля из письма (Р-144)"
+        timestamp created_at
+        timestamp expires_at "30 минут от запроса"
+        timestamp used_at "Израсходована сменой пароля, новым запросом или сбоем отправки"
     }
 
     terminals {
@@ -497,6 +507,7 @@ erDiagram
 | `auth` | `013-user-mfa.xml` | `users.mfa_secret`, `mfa_enabled_at`, `mfa_last_step`; у существующих пусто — фактор подключают при следующем входе (Р-141) |
 | `auth` | `014-mfa-challenges.xml` | `mfa_challenges`, индекс по `user_id`, внешний ключ на `users` с каскадом (Р-141) |
 | `auth` | `015-mfa-backup-codes.xml` | `mfa_backup_codes`, индекс по `user_id`, внешний ключ на `users` с каскадом (Р-142) |
+| `auth` | `016-password-reset-tokens.xml` | `password_reset_tokens`, индекс по `user_id`, внешний ключ на `users` с каскадом (Р-144) |
 | `directory` | `003-directory-schema.xml` | `companies` и `terminals` (с колонкой `password`, её удаляет `008`), если их ещё нет; недостающие аудит-колонки (`created_by`, `created_at`, `updated_by`, `updated_at`) к таблицам, созданным другим сервисом; `audit_logs` в исходном виде, без `client_ip` и `outcome` |
 | `directory` | `004-audit-log-ip-and-indexes.xml` | `audit_logs.client_ip`, `outcome` (по умолчанию `SUCCESS`) и индексы `(company_id, created_at desc)`, `(entity_type, entity_id)`, `(created_at desc)` |
 | `directory` | `005-terminal-status.xml` | `terminals.status`, по умолчанию `ACTIVE` |
@@ -563,7 +574,8 @@ erDiagram
 
 ## 6. Связи между сервисами
 
-Сервисы не вызывают друг друга по HTTP. Их связывают JWT с общим секретом (`AGENTS.md` §5 п. 4) и
+Сервисы не вызывают друг друга по HTTP; наружу, кроме шлюза TXPG, ходит только `auth` — на SMTP-сервер с письмами
+восстановления пароля (Р-144). Их связывают JWT с общим секретом (`AGENTS.md` §5 п. 4) и
 общая база (§4.2). Кто пишет какую таблицу и кто ещё её читает, — [`AGENTS.md`](../../AGENTS.md) §5 п. 2.
 Ключ `CREDENTIALS_ENCRYPTION_KEY` общий у `directory` (шифрует пароли компаний) и `pbl` (расшифровывает
 их для шлюза).
@@ -748,7 +760,7 @@ sequenceDiagram
 |:---|:---|:---|:---|:---|
 | `pbl` | `PaymentLinkScheduler` | `0 */5 * * * *` | активные ссылки с истёкшим сроком → `EXPIRED` | `pbl.link-expiry.enabled` |
 | `pbl` | `TransactionReconciliationScheduler` | `0 */2 * * * *` | сверка зависших `PENDING` со шлюзом | `pbl.reconciliation.enabled` |
-| `auth` | `RefreshTokenCleanupScheduler` | `0 30 3 * * *` | удаление истёкших refresh-токенов и шагов входа второго фактора | `auth.refresh.cleanup-enabled` |
+| `auth` | `RefreshTokenCleanupScheduler` | `0 30 3 * * *` | удаление истёкших refresh-токенов, шагов входа второго фактора и ссылок восстановления пароля | `auth.refresh.cleanup-enabled` |
 | `auth` | `InactiveAccountScheduler` | `0 45 3 * * *` | блокировка учёток без активности дольше 90 дней (PCI DSS 8.2.6, Р-101) | `auth.inactivity.enabled` |
 | `ecom` | `ProviderTerminalSyncScheduler` | `0 */15 * * * *` | обновление справочника терминалов провайдера и слепка логинов мультимерчантов (Р-94) | `ecom.terminal-sync.enabled` |
 | `directory` | `TerminalStatusReconciliationScheduler` | `0 */15 * * * *` | статусы, названия, логины и номера наших терминалов по справочнику провайдера | `directory.terminal-reconciliation.enabled` |

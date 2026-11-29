@@ -298,6 +298,100 @@
 						"description": "Ends the session: revokes the whole refresh-token family. 204 for a live, unknown or empty token alike (the endpoint is deliberately not an oracle). The access token is not revoked: it stays valid until it expires, 15 minutes by default (JWT_EXPIRATION_MS) — there is no blacklist."
 					},
 					"response": []
+				},
+				{
+					"name": "Password Reset Config",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/password-reset/config",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"auth",
+								"password-reset",
+								"config"
+							]
+						},
+						"description": "Whether password reset by email is on and its timings (Р-144): {enabled, linkTtlMinutes, resendAfterMinutes}. Answers even when the reset is off (enabled: false); the sign-in form shows 'Forgot password?' only when it is on."
+					},
+					"response": []
+				},
+				{
+					"name": "Password Reset Request",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/password-reset/request",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"auth",
+								"password-reset",
+								"request"
+							]
+						},
+						"description": "Requests a reset link by email (Р-144). Always 202 with no body — for an unknown login, an ineligible account (no second factor, not ACTIVE, SYSTEM_ADMIN), over the address limit or within the 5-minute resend interval alike. The link arrives at the user's mailbox: PORTAL_BASE_URL/reset-password#token=…; copy the part after #token= into resetToken. 404 when the reset is off.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"username\": \"manager@comp01.com\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Password Reset Confirm",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/password-reset/confirm",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"auth",
+								"password-reset",
+								"confirm"
+							]
+						},
+						"description": "Sets a new password with the emailed link and a second-factor code — 6 digits from the authenticator app or a backup code XXXX-XXXX (Р-144). 204: the link is spent, every session ends, the owner gets a 'password changed' email; sign in again with Login. 400 'The password reset link is invalid or expired…' for an unknown, used or expired link; 400 'Invalid code' counts as a failed sign-in (six lock the account), the link stays. 404 when the reset is off.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"newPassword\": \"NewSecurePassword123!\",\n  \"code\": \"123456\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
 				}
 			]
 		},
@@ -661,6 +755,12 @@
 			"value": "",
 			"type": "string",
 			"description": "The sign-in step saved by Login and Change Password when the second factor is on (Р-141); used by MFA Setup and MFA Verify, lives 5 minutes."
+		},
+		{
+			"key": "resetToken",
+			"value": "",
+			"type": "string",
+			"description": "The token of a password reset link (Р-144): the part after #token= in the emailed link; used by Password Reset Confirm, lives 30 minutes, works once."
 		}
 	]
 }
