@@ -1,6 +1,7 @@
 package az.millikart.auth.service;
 
 import az.millikart.auth.domain.MfaChallenge;
+import az.millikart.auth.domain.PasswordResetToken;
 import az.millikart.auth.domain.RefreshToken;
 import az.millikart.auth.domain.User;
 import az.millikart.auth.dto.ChangePasswordRequest;
@@ -13,6 +14,8 @@ import az.millikart.auth.dto.MfaCodeRequest;
 import az.millikart.auth.dto.MfaSetupRequest;
 import az.millikart.auth.dto.MfaSetupResponse;
 import az.millikart.auth.dto.MfaVerifyRequest;
+import az.millikart.auth.dto.PasswordResetConfirmRequest;
+import az.millikart.auth.dto.PasswordResetRequest;
 import az.millikart.auth.dto.RefreshRequest;
 import az.millikart.auth.repository.UserRepository;
 import az.millikart.auth.security.BackupCodes;
@@ -26,6 +29,7 @@ import az.millikart.common.exception.ConflictException;
 import az.millikart.common.exception.InvalidStateException;
 import az.millikart.common.exception.UnauthorizedException;
 import az.millikart.common.security.JwtProvider;
+import az.millikart.common.security.Role;
 import az.millikart.common.security.UserPrincipal;
 
 import java.time.Duration;
@@ -41,6 +45,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class AuthService {
@@ -68,6 +74,10 @@ public class AuthService {
     private static final String INVALID_SIGN_IN_STEP = "Sign-in step is invalid or expired. Sign in again.";
     private static final String INVALID_CODE = "Invalid code";
 
+    // Одна причина на любую негодную ссылку (Р-144): держатель ссылки не узнаёт, истекла она, израсходована или
+    // учётка больше не подходит.
+    private static final String INVALID_RESET_LINK = "The password reset link is invalid or expired. Request a new one.";
+
     // Хэш случайной строки, которую никто не знает: на несуществующем логине matches тратит столько же, сколько
     // на настоящем, иначе неизвестный логин выдают часы. Считается при старте тем же кодировщиком, поэтому
     // стоимость всегда совпадает с настоящими хэшами — константа разошлась бы с mp.security.bcrypt-strength.
@@ -82,6 +92,8 @@ public class AuthService {
     private final ApplicationEventPublisher eventPublisher;
     private final PasswordHistoryService passwordHistory;
     private final MfaService mfaService;
+    private final PasswordResetService passwordReset;
+    private final PasswordResetMailer passwordResetMailer;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
@@ -91,7 +103,9 @@ public class AuthService {
                        AuditLogService auditLogService,
                        ApplicationEventPublisher eventPublisher,
                        PasswordHistoryService passwordHistory,
-                       MfaService mfaService) {
+                       MfaService mfaService,
+                       PasswordResetService passwordReset,
+                       PasswordResetMailer passwordResetMailer) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtProvider = jwtProvider;
@@ -101,6 +115,8 @@ public class AuthService {
         this.eventPublisher = eventPublisher;
         this.passwordHistory = passwordHistory;
         this.mfaService = mfaService;
+        this.passwordReset = passwordReset;
+        this.passwordResetMailer = passwordResetMailer;
         this.absentUserPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -137,6 +153,157 @@ public class AuthService {
                 user.getUsername(), user.getCompanyId(), "Password changed by its owner at sign-in"));
         log.info("User ID {} changed the password at sign-in: {} refresh token(s) revoked", user.getId(), revoked);
         return afterPassword(user, now);
+    }
+
+    // Запрос ссылки восстановления (Р-144). Вызывающий всегда получает один и тот же 202: ни логин, ни его роль,
+    // ни лимит ответ не выдаёт. Письмо уходит после коммита в своём потоке — время ответа SMTP не ждёт.
+    @Transactional
+    public void requestPasswordReset(PasswordResetRequest request, String clientIp) {
+        passwordReset.requireActive();
+        Instant now = Instant.now();
+        String login = request.username().trim().toLowerCase();
+
+        int fromAddress = passwordReset.countRequestFrom(clientIp);
+        if (fromAddress > passwordReset.getAddressLimit()) {
+            if (fromAddress == passwordReset.getAddressLimit() + 1) {
+                auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.RATE_LIMIT, login, null,
+                        "Address reached the password reset request limit; further requests ignored for the window");
+            }
+            log.warn("Password reset request for {} ignored: address {} is over the request limit", login, clientIp);
+            return;
+        }
+        if (!passwordReset.claimLogin(login)) {
+            log.info("Password reset request for {} ignored: an email was requested less than the resend interval ago",
+                    login);
+            return;
+        }
+
+        User user = userRepository.findByUsername(login).orElse(null);
+        String refusal = resetRefusal(user);
+        if (refusal != null) {
+            auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.PASSWORD_RESET_REQUEST, login,
+                    user != null ? user.getCompanyId() : null, "Reset link not sent: " + refusal);
+            log.info("Password reset link for {} not sent: {}", login, refusal);
+            return;
+        }
+
+        PasswordResetService.IssuedLink link = passwordReset.issue(user.getId(), now);
+        eventPublisher.publishEvent(AuditEvent.of(AuditEntity.AUTH, login, AuditAction.PASSWORD_RESET_REQUEST, login,
+                user.getCompanyId(), "Reset link issued, valid for " + passwordReset.getLinkTtl().toMinutes()
+                        + " minutes; email queued"));
+        log.info("Password reset link issued for user ID {}", user.getId());
+        afterCommit(() -> passwordResetMailer.sendResetLink(link.tokenId(), login, link.url()));
+    }
+
+    // Смена пароля по ссылке и коду второго фактора (Р-144): письмо доказывает владение почтой, код — телефоном.
+    // Неверный код — неудача входа, как на шаге входа (Р-141). Код проверяется до истории паролей: иначе держатель
+    // одной ссылки узнавал бы, был ли пароль среди прежних.
+    @Transactional(noRollbackFor = BusinessException.class)
+    public void confirmPasswordReset(PasswordResetConfirmRequest request, String clientIp) {
+        passwordReset.requireActive();
+        Instant now = Instant.now();
+        PasswordResetToken token = passwordReset.findLive(request.token(), now).orElseThrow(() -> {
+            log.warn("Password reset refused: unknown, used or expired link");
+            return new BusinessException(INVALID_RESET_LINK);
+        });
+        String login = userRepository.findUsernameById(token.getUserId())
+                .orElseThrow(() -> new BusinessException(INVALID_RESET_LINK));
+
+        try (LoginRateLimiter.Attempt ignored = rateLimiter.begin(clientIp, login)) {
+            User user = userRepository.findForLoginByUsername(login)
+                    .orElseThrow(() -> new BusinessException(INVALID_RESET_LINK));
+            // Роль, статус и фактор — и при подтверждении: за время жизни ссылки учётка могла перестать подходить.
+            String refusal = resetRefusal(user);
+            if (refusal != null) {
+                auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.PASSWORD_RESET, login,
+                        user.getCompanyId(), "Password reset refused: " + refusal);
+                throw new BusinessException(INVALID_RESET_LINK);
+            }
+            if (user.getLockoutUntil() != null && user.getLockoutUntil().isAfter(now)) {
+                auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.PASSWORD_RESET, login,
+                        user.getCompanyId(), "Password reset refused: account locked until " + user.getLockoutUntil());
+                throw new BusinessException(ACCOUNT_LOCKED_PREFIX + tryAgainIn(user.getLockoutUntil(), now));
+            }
+            if (user.getLockoutUntil() != null) {
+                user.setLockoutUntil(null);
+                user.setFailedLoginAttempts(0);
+            }
+
+            boolean backup = !isTotpCode(request.code());
+            Optional<UUID> backupCode = backup ? mfaService.matchingBackupCode(user.getId(), request.code())
+                    : Optional.empty();
+            OptionalLong step = backup ? OptionalLong.empty() : mfaService.acceptedStep(user, request.code(), now);
+            if (backupCode.isEmpty() && step.isEmpty()) {
+                String what = backup ? "backup code" : "second-factor code";
+                registerFailedAttempt(user, login, clientIp, false, now, what);
+                auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.PASSWORD_RESET, login,
+                        user.getCompanyId(), "Password reset refused: wrong " + what);
+                throw new BusinessException(INVALID_CODE);
+            }
+            // Принятый код из приложения не принимается второй раз, даже если пароль ниже отвергнут.
+            step.ifPresent(user::setMfaLastStep);
+
+            passwordHistory.requireNotRecent(user, request.newPassword());
+            if (!passwordReset.consume(token.getId(), now)) {
+                log.warn("Password reset of user ID {} refused: its link was used by a concurrent request", user.getId());
+                throw new BusinessException(INVALID_RESET_LINK);
+            }
+            if (backupCode.isPresent() && !mfaService.useBackupCode(backupCode.get(), now)) {
+                log.warn("Backup code of user ID {} was used by a concurrent request", user.getId());
+                throw new BusinessException(INVALID_CODE);
+            }
+
+            passwordHistory.rememberCurrent(user, now);
+            user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+            user.setPasswordChangeRequired(false);
+            userRepository.save(user);
+            clearFailures(user, clientIp, login);
+            passwordReset.voidAllOf(user.getId(), now);
+            int revoked = refreshTokenService.revokeAllForUser(user.getId(), now);
+            mfaService.forgetChallengesOf(user.getId());
+            eventPublisher.publishEvent(AuditEvent.of(AuditEntity.USER, user.getId().toString(),
+                    AuditAction.PASSWORD_RESET, login, user.getCompanyId(),
+                    "Password reset by its owner with an emailed link and " + (backup ? "a backup code" : "the authenticator code")
+                            + "; " + revoked + " session token(s) revoked"));
+            log.info("User ID {} reset the password by email: {} refresh token(s) revoked", user.getId(), revoked);
+            afterCommit(() -> passwordResetMailer.sendPasswordChanged(login));
+        }
+    }
+
+    // Почему учётке не положено восстановление по почте; null — положено. Пароль администратора сбрасывает только
+    // другой администратор (решение заказчика, Р-144); без второго фактора письмо было бы единственной проверкой.
+    private static String resetRefusal(User user) {
+        if (user == null) {
+            return "no such account";
+        }
+        if (!STATUS_ACTIVE.equals(user.getStatus())) {
+            return "account status " + user.getStatus();
+        }
+        Optional<Role> role = Role.fromValue(user.getRole());
+        if (role.isEmpty()) {
+            return "unrecognised role";
+        }
+        if (role.get() == Role.SYSTEM_ADMIN) {
+            return "system administrators are reset only by another administrator";
+        }
+        if (user.getMfaEnabledAt() == null || user.getMfaSecret() == null) {
+            return "second factor not set up";
+        }
+        return null;
+    }
+
+    // Письмо — только после коммита: откатившаяся транзакция не должна оставить у пользователя ссылку.
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
     }
 
     // Пароль доказан: сессия — сразу или после кода второго фактора (PCI DSS 8.4.2, Р-141).

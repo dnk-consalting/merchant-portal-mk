@@ -15,7 +15,7 @@
 
 ## 2. База данных
 
-Таблицы `auth` — `users` (в том числе право на DMS-ссылки, Р-132, и второй фактор, Р-141), `refresh_tokens`, `password_history`, `user_terminals` (терминалы сотрудника, Р-131), `mfa_challenges` (шаги входа между паролем и кодом, Р-141), `mfa_backup_codes` (резервные коды, Р-142); схема — `../guides/application_description.md`
+Таблицы `auth` — `users` (в том числе право на DMS-ссылки, Р-132, и второй фактор, Р-141), `refresh_tokens`, `password_history`, `user_terminals` (терминалы сотрудника, Р-131), `mfa_challenges` (шаги входа между паролем и кодом, Р-141), `mfa_backup_codes` (резервные коды, Р-142), `password_reset_tokens` (ссылки восстановления пароля, Р-144); схема — `../guides/application_description.md`
 §4 (ER — §4.1, миграции — §4.3). Таблицу `companies` `auth` создаёт, если её ещё нет, и читает: существование
 компании при создании и переводе пользователя, название — для поиска в списке пользователей. Таблицу
 `terminals` (directory) читает: терминал сотрудника должен принадлежать его компании. Журнал пишется
@@ -290,6 +290,53 @@ TOTP по RFC 6238 — 6 цифр, шаг 30 секунд, HMAC-SHA1: Google Aut
         `400 Invalid code` — неудача входа в общем счётчике, `USER` / `MFA_BACKUP_CODES` / `DENIED`
         `New backup codes refused: wrong second-factor code`; `400 The second factor is not enabled` — фактор выключен.
 
+### 4.1.8. Восстановление пароля по почте (Р-144)
+Ссылка из письма и код второго фактора: письмо доказывает владение почтой, код — телефоном. Ссылка только меняет
+пароль, сессии не выдаёт — дальше обычный вход (§4.1, §4.1.7). Все три эндпоинта публичны, как `/login`.
+Выключено (`AUTH_PASSWORD_RESET_ENABLED=false`, по умолчанию) или выключен второй фактор — `request` и `confirm`
+отвечают `404`.
+
+Письмо получает только учётка `ACTIVE` с подключённым вторым фактором и не `SYSTEM_ADMIN`: пароль администратора
+сбрасывает другой администратор (§4.2), единственному — администратор сервера в базе
+(`../guides/deployment_guide.md` §20.3a); без фактора — администратор или руководитель, как раньше.
+
+1.  **Настройки для формы** (`GET /api/v1/auth/password-reset/config`) → `200`
+    `{ "enabled": true, "linkTtlMinutes": 30, "resendAfterMinutes": 5 }`. Отвечает и выключенное — `enabled: false`;
+    по нему форма входа показывает ссылку «Забыли пароль?», сроки на экране — отсюда.
+2.  **Запрос ссылки** (`POST /api/v1/auth/password-reset/request`, тело `{ "username": "user@company.az" }`) →
+    **всегда `202` без тела**: есть логин или нет, подходит учётка или нет, исчерпан лимит или нет. Письмо уходит
+    после коммита в отдельном потоке — время ответа SMTP не ждёт.
+    -   Лимит адреса: `auth.password-reset.address-limit` (10) запросов за `address-window` (15 минут); сверх — запрос
+        молча не обрабатывается, журнал — `AUTH` / `RATE_LIMIT` / `DENIED` один раз за окно.
+    -   Одно письмо на логин за `resend-after` (5 минут), занимается и несуществующий логин.
+    -   Подходящей учётке — новая ссылка (прежние гаснут): 32 случайных байта, в базе SHA-256, живёт `link-ttl`
+        (30 минут), одноразовая. Адрес — `PORTAL_BASE_URL` + `/reset-password#token=…`: токен во фрагменте не уходит
+        серверу и не попадает в логи nginx и `Referer`. Журнал — `AUTH` / `PASSWORD_RESET_REQUEST` / `SUCCESS`.
+    -   Неподходящей — ни письма, ни ссылки; журнал — `AUTH` / `PASSWORD_RESET_REQUEST` / `DENIED`
+        `Reset link not sent: <причина>` (`no such account`, `account status …`, `unrecognised role`,
+        `system administrators are reset only by another administrator`, `second factor not set up`).
+    -   Почтовый сервер не принял письмо — ссылка гасится; ERROR `MAIL_SEND_FAILED` и запись `AUTH` /
+        `PASSWORD_RESET_REQUEST` / `UNRESOLVED` — не чаще раза в 5 минут на экземпляр, остальные — WARN.
+    -   *Отказ*: `400` — не прошла валидация тела (`Username is required`, `Username must be a valid email address`).
+3.  **Смена пароля** (`POST /api/v1/auth/password-reset/confirm`, тело
+    `{ "token": "…", "newPassword": "…", "code": "123456" }`) → `204`. `code` — как в §4.1.7: 6 цифр из приложения
+    или резервный код. Пароль — по политике §4.1.3, не из четырёх последних. После смены: ссылки пользователя
+    гаснут, все refresh-токены отзываются, начатые шаги входа удаляются, неудачи снимаются,
+    `passwordChangeRequired` сбрасывается; журнал — `USER` / `PASSWORD_RESET` / `SUCCESS`; владельцу уходит
+    письмо «пароль изменён» без ссылки.
+    -   Код проверяется **до** истории паролей: держатель одной ссылки не узнаёт, был ли пароль среди прежних.
+        Принятый код из приложения второй раз не принимается, даже если пароль отвергнут.
+    -   *Отказы* — в порядке проверки:
+
+        | Код | `message` | Когда | Журнал |
+        |:---|:---|:---|:---|
+        | `400` | `Reset link token is required`, `New password is required`, `Code must be 6 digits or a backup code`, правила пароля | не прошла валидация тела | — |
+        | `400` | `The password reset link is invalid or expired. Request a new one.` | ссылка неизвестна, истекла или израсходована; учётка перестала подходить (статус, роль, фактор) | при неподходящей учётке — `AUTH` / `PASSWORD_RESET` / `DENIED` |
+        | `429` | `Too many login attempts. Please try again later.` | лимит адреса или идущая попытка в тот же логин, как у входа | как у входа |
+        | `400` | `Account is locked due to multiple failed login attempts. Please try again in N minutes.` | учётка в локауте | `AUTH` / `PASSWORD_RESET` / `DENIED` |
+        | `400` | `Invalid code` | код неверный; считается неудачей входа (§4.1), ссылка остаётся | `AUTH` / `PASSWORD_RESET` / `DENIED` `Password reset refused: wrong second-factor code` или `… wrong backup code` |
+        | `400` | `The new password must differ from the last 4 passwords` | пароль из истории; ссылка остаётся | — |
+
 ### 4.2. Управление Пользователями (CRUD)
 Доступно ролям `SYSTEM_ADMIN` и `COMPANY_HEAD`. **Руководитель выдаёт и правит только роли ниже своей** —
 `COMPANY_MANAGER`, `COMPANY_EMPLOYEE` — в своей компании, и себя (Р-85). Создание, правка и удаление сверяют
@@ -460,13 +507,14 @@ TOTP по RFC 6238 — 6 цифр, шаг 30 секунд, HMAC-SHA1: Google Aut
   Запросы `Login`, `Change Password`, `MFA Verify` и `Refresh` сохраняют access-токен в переменную коллекции
   `authToken` и refresh-токен в `refreshToken`, только если ответ их содержит; `Login` и `Change Password` со
   вторым фактором сохраняют шаг входа в `mfaToken`, его берут `MFA Setup` и `MFA Verify` (код — из приложения или
-  резервный); `Backup Codes Status` и `New Backup Codes` — с `authToken`; `Refresh` и `Logout` берут `{{refreshToken}}`
+  резервный); `Backup Codes Status` и `New Backup Codes` — с `authToken`; `Password Reset Config`, `Password Reset Request` и
+  `Password Reset Confirm` — без токена, токен ссылки — из письма (после `#token=`); `Refresh` и `Logout` берут `{{refreshToken}}`
   оттуда. `Create User` сохраняет id созданного пользователя в `userId`. Токен из `Login` подставляют и в
   переменную `authToken` коллекции `directory`.
 
 ## 6. Конфигурация
-Переменные `auth` (срок токенов, окно ротации, уборка, неактивность, лимит входа, второй фактор и его ключ, bootstrap,
-доверенные прокси) —
+Переменные `auth` (срок токенов, окно ротации, уборка, неактивность, лимит входа, второй фактор и его ключ,
+восстановление пароля и почта, bootstrap, доверенные прокси) —
 таблица в `../guides/deployment_guide.md` §20.1.
 
 > ⚠ `AUTH_REFRESH_TTL` (`auth.refresh.ttl`, по умолчанию `PT20M`) не ставить меньше 20 минут: фронтенд

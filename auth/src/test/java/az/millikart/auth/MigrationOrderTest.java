@@ -100,6 +100,9 @@ public class MigrationOrderTest {
         assertTrue(tableExists("mfa_backup_codes"), "15-auth must run too");
         assertTrue(indexExists("mfa_backup_codes", "idx_mfa_backup_codes_user"));
         assertTrue(foreignKeyExists("mfa_backup_codes", "fk_mfa_backup_codes_user"));
+        assertTrue(tableExists("password_reset_tokens"), "16-auth must run too");
+        assertTrue(indexExists("password_reset_tokens", "idx_password_reset_tokens_user"));
+        assertTrue(foreignKeyExists("password_reset_tokens", "fk_password_reset_tokens_user"));
     }
 
     // Р-140: живой до миграции токен получает время входа из issued_at — без него NOT NULL уронил бы миграцию на
@@ -218,6 +221,10 @@ public class MigrationOrderTest {
         assertTrue(tableExists("mfa_backup_codes"));
         assertTrue(indexExists("mfa_backup_codes", "idx_mfa_backup_codes_user"));
         assertTrue(foreignKeyExists("mfa_backup_codes", "fk_mfa_backup_codes_user"));
+        // 016 (Р-144): таблица, индекс и FK — каждый под своим precondition.
+        assertTrue(tableExists("password_reset_tokens"));
+        assertTrue(indexExists("password_reset_tokens", "idx_password_reset_tokens_user"));
+        assertTrue(foreignKeyExists("password_reset_tokens", "fk_password_reset_tokens_user"));
     }
 
     // Хелперы

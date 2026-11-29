@@ -101,6 +101,18 @@ class ProductionConfigurationTest {
         assertTrue(fallback.matches() && Integer.parseInt(fallback.group(1)) >= 10, declared);
     }
 
+    // Р-144: сброс пароля по почте выключен, пока его не включат осознанно, а почта не входит в health: упавший
+    // почтовый сервер иначе делал бы сервис входа DOWN, и пробы перезапускали бы его из-за писем.
+    @org.junit.jupiter.api.Test
+    void passwordReset_isOffByDefault_andMailStaysOutOfHealth() throws IOException {
+        Map<String, Object> yaml = productionYaml("auth");
+
+        assertEquals("${AUTH_PASSWORD_RESET_ENABLED:false}", value(yaml, "auth.password-reset.enabled"));
+        assertEquals(Boolean.FALSE, value(yaml, "management.health.mail.enabled"));
+        assertEquals("${MAIL_PASSWORD:}", value(yaml, "spring.mail.password"));
+        assertEquals("${PORTAL_BASE_URL:}", value(yaml, "auth.password-reset.portal-base-url"));
+    }
+
     @SuppressWarnings("unchecked")
     private static Object value(Map<String, Object> yaml, String dottedKey) {
         Object node = yaml;

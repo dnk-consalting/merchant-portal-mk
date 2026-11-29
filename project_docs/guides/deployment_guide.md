@@ -1422,8 +1422,9 @@ sudo tail -f /var/log/nginx/access.log
 sudo journalctl -u 'mp-*' --since today | grep '\[3f9c2a1b\]'
 
 # Сигналы для мониторинга: неизвестный исход денежной операции (pbl), потерянная запись журнала (все сервисы),
-# разорванная цепочка журнала аудита (directory, ночная проверка — Р-138)
-sudo journalctl -u 'mp-*' --since today | grep 'PAYMENT_OUTCOME_UNKNOWN\|AUDIT_WRITE_FAILED\|AUDIT_CHAIN_BROKEN'
+# разорванная цепочка журнала аудита (directory, ночная проверка — Р-138), почтовый сервер не принял письмо
+# восстановления пароля (auth, не чаще раза в 5 минут — Р-144)
+sudo journalctl -u 'mp-*' --since today | grep 'PAYMENT_OUTCOME_UNKNOWN\|AUDIT_WRITE_FAILED\|AUDIT_CHAIN_BROKEN\|MAIL_SEND_FAILED'
 
 # Номер последнего звена цепочки журнала после каждой проверки: лог хранится отдельно от базы, и уменьшившийся
 # номер — след усечения журнала вместе с его концом
@@ -1722,6 +1723,13 @@ sudo systemctl restart mp-auth
 | `AUTH_REFRESH_ROTATION_GRACE` | + | — | — | — | `PT10S` — окно, в котором повтор заменённого refresh-токена — гонка вкладок, а не кража |
 | `AUTH_REFRESH_CLEANUP_ENABLED`, `AUTH_REFRESH_CLEANUP_CRON` | + | — | — | — | `true`, `0 30 3 * * *` — уборка просроченных refresh-токенов и шагов входа второго фактора |
 | `AUTH_INACTIVITY_ENABLED`, `AUTH_INACTIVITY_MAX_IDLE`, `AUTH_INACTIVITY_CRON` | + | — | — | — | `true`, `P90D`, `0 45 3 * * *` — блокировка учёток без активности (PCI DSS 8.2.6, Р-101); больше 90 дней стандарт не разрешает |
+| `AUTH_PASSWORD_RESET_ENABLED` | + | — | — | — | `false` — восстановление пароля по почте и коду второго фактора (Р-144, `modules/auth.md` §4.1.8). `true` — только с настроенной почтой: без `MAIL_HOST`, `MAIL_FROM` или `PORTAL_BASE_URL` `auth` не стартует. При `AUTH_MFA_ENABLED=false` выключено в любом случае |
+| `PORTAL_BASE_URL` | **обяз.** при включённом сбросе | — | — | — | нет — адрес портала, как его видит браузер пользователя (`https://portal.example.az`), с него начинается ссылка в письме. Из заголовка `Host` не берётся намеренно: подделанный направил бы ссылку на чужой сайт |
+| `MAIL_HOST`, `MAIL_FROM` | **обяз.** при включённом сбросе | — | — | — | нет — SMTP-сервер и адрес отправителя писем восстановления. В проде — сервер и домен заказчика (SPF, DKIM — на его стороне), на тестовом стенде — `smtp.gmail.com` и адрес отдельного аккаунта Google стенда |
+| `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | + | — | — | — | `587`, пусто, пусто — порт и вход на SMTP; пустые логин и пароль — сервер без авторизации. Для Gmail — логин аккаунта и **пароль приложения** (нужна двухэтапная проверка аккаунта). Пароль — только в `mp.env` на сервере, не в файлах репозитория |
+| `MAIL_SMTP_AUTH`, `MAIL_STARTTLS` | + | — | — | — | `true`, `true` — авторизация на SMTP и обязательный STARTTLS. Таймауты соединения и отправки — 10 секунд, в коде |
+| `AUTH_PASSWORD_RESET_LINK_TTL`, `AUTH_PASSWORD_RESET_RESEND_AFTER` | + | — | — | — | `PT30M`, `PT5M` — срок ссылки и интервал между письмами на один логин; оба показываются пользователю |
+| `AUTH_PASSWORD_RESET_ADDRESS_LIMIT`, `AUTH_PASSWORD_RESET_ADDRESS_WINDOW` | + | — | — | — | `10`, `PT15M` — запросов ссылки с одного адреса за окно; сверх — молча не обрабатываются |
 
 **directory и pbl**
 
@@ -1858,6 +1866,7 @@ sudo -u postgres psql -d merchant_portal -c "UPDATE users SET mfa_secret = NULL,
 | `Credentials encryption key is not set` | Переменная есть, но пустая | То же |
 | `Credentials encryption key is not valid base64` | Значение испорчено: обрезано, лишние символы | Вернуть исходное значение; новый ключ — только на установке без сохранённых паролей компаний |
 | `Credentials encryption key is N bytes, AES-256 requires exactly 32` | Ключ не той длины | Сгенерировать заново: `openssl rand -base64 32` |
+| `Password reset is enabled (AUTH_PASSWORD_RESET_ENABLED=true), but … is not set` | Восстановление пароля включено, а почта или адрес портала не заданы (`auth`) | Задать `MAIL_HOST`, `MAIL_FROM`, `PORTAL_BASE_URL` (§20.1) или выключить: `AUTH_PASSWORD_RESET_ENABLED=false` |
 | `The environment variable MFA_ENCRYPTION_KEY is not set` | Нет ключа секретов второго фактора (`auth`) | Задать: `openssl rand -base64 32`. Если пользователи уже подключили фактор — вернуть прежний ключ (§16) |
 | `Second-factor encryption key (MFA_ENCRYPTION_KEY) is not set`, `… is not valid base64`, `… is N bytes, AES-256 requires exactly 32` | Переменная пустая, испорчена или не той длины | Вернуть исходное значение; новый ключ — только на установке, где фактор ещё никто не подключил |
 | `JWT signing secret is too short: N bytes` | Ключ короче 32 байт | Сгенерировать заново: `openssl rand -base64 48` |

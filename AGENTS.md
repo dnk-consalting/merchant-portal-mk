@@ -142,7 +142,9 @@ npm run preview                 # отдать dist/ локально
 `ECOM_TXPG_URL`, `ECOM_TXPG_USERNAME` и `ECOM_TXPG_PASSWORD`; `directory`, `pbl` и `ecom` —
 `CREDENTIALS_ENCRYPTION_KEY`, одно значение на все три (ключ AES-256 паролей компаний к провайдеру, Р-93); все
 четыре — `AUDIT_CHAIN_KEY`, тоже одно значение (ключ HMAC цепочки журнала аудита, Р-138); `auth` — `MFA_ENCRYPTION_KEY`
-(ключ AES-256 секретов второго фактора, свой, отдельно от `CREDENTIALS_ENCRYPTION_KEY`, Р-141). Полный перечень —
+(ключ AES-256 секретов второго фактора, свой, отдельно от `CREDENTIALS_ENCRYPTION_KEY`, Р-141), а с включённым
+восстановлением пароля по почте (`AUTH_PASSWORD_RESET_ENABLED=true`, Р-144) — ещё `MAIL_HOST`, `MAIL_FROM` и
+`PORTAL_BASE_URL`. Полный перечень —
 `project_docs/guides/deployment_guide.md` §20.1 (шаблон — `.env.example`), запись в `mp.env` — там же, §8.3,
 процедура первого запуска — §20.
 
@@ -174,7 +176,7 @@ export JWT_SECRET="$(openssl rand -base64 48)"   # одно значение н�
 
    | Таблица | Схему пишет | Кто ещё читает или пишет |
    |:---|:---|:---|
-   | `users`, `refresh_tokens`, `password_history`, `mfa_challenges`, `mfa_backup_codes` | `auth` | — |
+   | `users`, `refresh_tokens`, `password_history`, `mfa_challenges`, `mfa_backup_codes`, `password_reset_tokens` | `auth` | — |
    | `user_terminals` | `auth` (создаёт и пишет), `directory` и `pbl` (создают, если ещё нет) | терминалы сотрудника (Р-131): `auth` читает `terminals`, чтобы проверить компанию терминала; `directory`, `pbl` и `ecom` строят по ним скоуп сотрудника, `directory` снимает назначения терминала, перенесённого в другую компанию |
    | `companies` | `auth` (создаёт) + `directory` (дополняет), `pbl` (создаёт, если ещё нет, и добавляет колонки кредов) | `auth` читает название нативным запросом для поиска пользователей; `pbl` и `ecom` — креды компании к провайдеру (Р-93, Р-124); `ecom` — логин компании для скоупа выписки (Р-97) |
    | `terminals` | `directory` (создаёт и дополняет), `pbl` (создаёт, если ещё нет; `terminal_rid` и `dms_allowed`, если ещё нет), `ecom` (`status_source`, `merchant_rid`, если ещё нет); внешний ключ на `companies` — `auth` | `pbl` читает напрямую, минуя REST; `ecom` — терминал мерчанта заказа выписки (Р-124) |
@@ -232,7 +234,7 @@ export JWT_SECRET="$(openssl rand -base64 48)"   # одно значение н�
 
 | Группа | Пути | Чем защищены |
 |:---|:---|:---|
-| `PUBLIC_API` | `/api/v1/auth/**` (`/login`, `/refresh`, `/logout`, `/change-password`, `/mfa/setup`, `/mfa/verify`), `/api/v1/payment-links/*/open`, `/api/v1/payment-links/redirect/**` | ничем — публичны по смыслу; шаги второго фактора — шагом входа, выданным после верного пароля |
+| `PUBLIC_API` | `/api/v1/auth/**` (`/login`, `/refresh`, `/logout`, `/change-password`, `/mfa/setup`, `/mfa/verify`, `/password-reset/config`, `/password-reset/request`, `/password-reset/confirm`), `/api/v1/payment-links/*/open`, `/api/v1/payment-links/redirect/**` | ничем — публичны по смыслу; шаги второго фактора — шагом входа, выданным после верного пароля; смена пароля по почте — ссылкой из письма и кодом второго фактора (Р-144) |
 | `INFRASTRUCTURE` | `/actuator/**` | привязкой management-порта к `127.0.0.1`, не токеном |
 | `SWAGGER` | `/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs`, `/v3/api-docs/**`, `/v3/api-docs.yaml` | флагом `springdoc.api-docs.enabled` (по умолчанию **выключен**) |
 
@@ -518,7 +520,8 @@ axios-клиент, shadcn/Radix, Tailwind, страницы на моках, с
 состояния данных в `App.tsx` нет: каждая страница грузит своё. Пересоздание `createBrowserRouter`
 в `useMemo` от состояния оставляло по `popstate`-listener'у на каждый рендер.
 
-**Маршруты** (`src/app/routes.tsx`): `/login`, `/` (HomePage),
+**Маршруты** (`src/app/routes.tsx`): `/login`, `/reset-password` (ссылка из письма восстановления пароля, Р-144:
+без входа и без `PublicOnlyRoute`; токен читается из `#` и сразу стирается из адреса), `/` (HomePage),
 `/transactions/ecommerce`, `/transactions/ecommerce/:orderId`, `/transactions/:id`, `/pay-by-link`,
 `/pay-by-link/:id`, `/companies`,
 `/terminals`, `/users`, `/audit-logs`, `/settings`, `*` (`NotFoundPage`). На `/` и `/login` стоит
@@ -532,7 +535,7 @@ axios-клиент, shadcn/Radix, Tailwind, страницы на моках, с
 |:---|:---|
 | `src/app/auth/session.ts` | хранилище: access-токен — модульная переменная (**только память**), refresh — `localStorage['mp_refresh_token']`, момент последнего действия пользователя — `localStorage['mp_last_activity']` (общий для вкладок), профиль `{ email, role, companyId?, dmsLinksAllowed }` (email, companyId и право на DMS-ссылки — из claims JWT, роль — из поля `role` ответа через `parseRole`); `applyLoginResponse` fail-closed, `clearSession`, подписка для `useSyncExternalStore`; событие `storage` гасит сессию в других вкладках при выходе; конец сессии из `sessionExpiresIn` (Р-140) — только в памяти: 401 от `/refresh` после него `client.ts` отмечает, и форма входа пишет о предельном сроке |
 | `src/app/auth/idle.ts` | выход по простою (PCI DSS 8.2.8, Р-99): 15 минут без ввода — `logout` и сообщение на форме входа. Действием считается только ввод пользователя, не запросы к API. Пока пользователь работает, пара обновляется, если старше 5 минут: сервер гасит refresh-токен через 20 минут без обновления (`AUTH_REFRESH_TTL`) |
-| `src/app/api/client.ts` | request-интерсептор берёт токен из памяти (к `/api/v1/auth/*` не прикладывает); response-интерсептор на 401: `/login`, `/refresh`, `/logout`, `/change-password`, `/mfa/*` — не трогать; уже повторяли — `clearSession`; иначе `refreshSession()` (**single-flight**, один промис на все параллельные 401) и повтор запроса. 401 от `/refresh` и нераспознанная роль сбрасывают сессию, сетевая ошибка — нет |
+| `src/app/api/client.ts` | request-интерсептор берёт токен из памяти (к `/api/v1/auth/*` не прикладывает); response-интерсептор на 401: `/login`, `/refresh`, `/logout`, `/change-password`, `/mfa/*`, `/password-reset/*` — не трогать; уже повторяли — `clearSession`; иначе `refreshSession()` (**single-flight**, один промис на все параллельные 401) и повтор запроса. 401 от `/refresh` и нераспознанная роль сбрасывают сессию, сетевая ошибка — нет |
 | `src/app/context/AuthContext.tsx` | `AuthProvider`: при загрузке с refresh-токеном показывает загрузку и зовёт `/refresh` (сессия восстанавливается без формы логина) — только если последнее действие было меньше 15 минут назад, иначе гасит токен (`POST /logout`) и показывает форму входа; `login` → `applyLoginResponse` (пароль, заданный не владельцем, — `AuthError('PASSWORD_CHANGE_REQUIRED')`, и форма входа просит сменить его: `changePassword`, Р-100); со вторым фактором `login` и `changePassword` возвращают шаг входа (`MfaStep`), форма входа зовёт `setupMfa` (QR-код, секрет только в состоянии формы) и `verifyMfa`; сессию начинает `complete()` его результата — после экрана резервных кодов или их остатка (Р-141, Р-142), иначе `PublicOnlyRoute` увёл бы со страницы входа; `logout` — сброс состояния сразу, `POST /logout` вдогонку (ошибка логируется). `isAuthenticated` — по access-токену в памяти |
 | `src/app/auth/routeAccess.ts` | **единственная** раскладка «маршрут → роли» (`/users`: `SYSTEM_ADMIN`, `COMPANY_HEAD`; `/companies`: `SYSTEM_ADMIN`, `AUDITOR`; `/audit-logs`: `SYSTEM_ADMIN`, `AUDITOR`, `COMPANY_HEAD`, `COMPANY_MANAGER`; остальное — всем вошедшим). Читают `RoleRoute` и `Sidebar` |
 | `src/app/auth/actionAccess.ts` | роли **действий**, зеркало констант сервисов: `TERMINAL_CREATE_ROLES` и `TERMINAL_WRITE_ROLES` (`TerminalService`). Кнопка видна ровно тогда, когда бэкенд её примет (Р-62); меняешь набор на бэкенде — меняй и здесь. Возврата и списания здесь нет: их кнопки решает сервер (`actions` операции, Р-123) |
@@ -725,8 +728,13 @@ grep -rn "autoFocus" app/pages/*.tsx                                 # ниче�
   `AUTH_MFA_ENABLED=false` пускает всех по одному паролю — только на минуты аварии. Ключ `MFA_ENCRYPTION_KEY` не
   ротируется: с новым ключом фактор подключают заново все.
 - **Вход.** Верный пароль к заблокированному аккаунту отличим от неверного (принято при P3-Auth);
-  лимит попыток по адресу стоит только там, где проверяется пароль: `/api/v1/auth/login` и
-  `/api/v1/auth/change-password`.
+  лимит попыток по адресу стоит только там, где проверяется пароль или код второго фактора: `/login`,
+  `/change-password`, `/mfa/verify`, `/password-reset/confirm` под `/api/v1/auth`.
+- **Восстановление пароля по почте** (Р-144) — только у учёток с подключённым вторым фактором и не у `SYSTEM_ADMIN`:
+  остальным пароль сбрасывает администратор или руководитель, единственному администратору — администратор сервера в
+  базе. Захват почты **и** телефона с приложением (или резервных кодов) — захват учётки. Лимиты запросов и отправки
+  писем — в памяти одного экземпляра `auth`, как у входа. Письмо, задержавшееся дольше 30 минут, приходит с мёртвой
+  ссылкой. Запрос сброса на логин администратора пишется отказом, но в «требует внимания» не попадает.
 - **Правки платёжной ссылки не версионируются** — остаются запись `UPDATE` в журнале и строка в логе.
 - **Живая сессия держит одноразовую ссылку до 10 минут** (Р-112): плательщик, закрывший платёжную страницу,
   получает 409, пока провайдер не закроет заказ, — повторно страницу заказа провайдер не открывает. У
@@ -999,6 +1007,11 @@ grep -rn "autoFocus" app/pages/*.tsx                                 # ниче�
   свой логин от `LoginRateLimiter.begin` до конца проверки пароля (Р-118): иначе залп проходит проверку
   целиком, а попытки в один логин ждут друг друга на `FOR UPDATE`, держа соединения пула. Счёт в памяти
   одного экземпляра `auth`: у нескольких экземпляров в логин идёт по попытке на каждый.
+- **Восстановление пароля: ответ на запрос ничего не выдаёт** (Р-144). `request` — всегда `202` без тела, письмо
+  уходит после коммита в потоке `PasswordResetMailer`: синхронная отправка выдавала бы существующий логин временем
+  ответа. Адрес ссылки — только `PORTAL_BASE_URL`, не заголовок `Host`; токен — во фрагменте `#`. В `confirm` код
+  второго фактора проверяется **до** истории паролей — иначе держатель одной ссылки проверял бы прежние пароли.
+  Почтовый стартер сам добавляет SMTP в health — `management.health.mail.enabled: false` не снимать.
 - **Неудачи входа со вторым фактором снимает только принятый код** (Р-141): верный пароль счётчик неудач и долю
   логина в лимите адреса не обнуляет — иначе пароль между неверными кодами давал бы перебирать коды без конца.
   Неверный код — та же неудача, что неверный пароль (`registerFailedAttempt`), шесть вместе — локаут. Код
@@ -1096,7 +1109,7 @@ grep -rn "autoFocus" app/pages/*.tsx                                 # ниче�
 
 | Модуль | Тесты на PostgreSQL |
 |:---|:---|
-| `auth` | `RefreshTokenConcurrencyTest`, `UserListPaginationTest` |
+| `auth` | `RefreshTokenConcurrencyTest`, `UserListPaginationTest`, `PasswordResetTokenConcurrencyTest` |
 | `directory` | `SharedSchemaMigrationTest`, `DirectoryListPaginationTest`, `AuditLogQueryTest`, `TerminalBlockingIntegrationTest` |
 | `pbl` | `TransactionIndexSchemaTest`, `OpenLinkConcurrencyTest`, `MoneyOperationsIntegrationTest`, `TerminalBlockedIntegrationTest`, `TransactionReconciliationIntegrationTest`, `DashboardSummaryTest`, `PaymentLinkRefundUsageTest` |
 
@@ -1146,6 +1159,8 @@ BCrypt в тестах `auth` — стоимость 4 (`mp.security.bcrypt-stre
 опускать (`ProductionConfigurationTest`); хэш-заглушка неизвестного логина считается тем же кодировщиком.
 Второй фактор в тестах `auth` выключен (`auth.mfa.enabled: false`, Р-141) — существующие тесты входят по паролю;
 включает его только `MfaIntegrationTest` своим контекстом, ключ `auth.mfa.encryption-key` — тестовый, в yaml.
+Восстановление пароля по почте (Р-144) там же выключено; `PasswordResetIntegrationTest` включает его и второй фактор
+своим контекстом, а письма принимает GreenMail внутри теста на динамическом порту — без сети и без Gmail.
 Все семь планировщиков в тестах выключены своими флагами: контекст живёт весь прогон, и задача по
 расписанию сработала бы посреди чужого теста. Тесты зовут сервисы (или метод планировщика) напрямую; новый
 планировщик — только с выключателем, иначе упадёт `noTaskRunsByTheClockInTests` модуля. Записи запуска и
