@@ -29,6 +29,8 @@ import az.millikart.common.audit.AuditOutcome;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
+import jakarta.mail.Multipart;
+import jakarta.mail.Part;
 import jakarta.mail.internet.MimeMessage;
 import java.time.Instant;
 import java.util.List;
@@ -51,7 +53,6 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -170,11 +171,30 @@ class PasswordResetIntegrationTest {
         List<MimeMessage> emails = awaitEmails(2);
         assertTrue(emails.get(1).getSubject().contains("Your password was changed"));
         assertFalse(textOf(emails.get(1)).contains("#token="), "the notice carries no link");
+        assertFalse(htmlOf(emails.get(1)).contains("#token="), "the notice carries no link");
 
         assertEquals(1, records("AUTH", "PASSWORD_RESET_REQUEST", AuditOutcome.SUCCESS).size());
         assertEquals(1, records("USER", "PASSWORD_RESET", AuditOutcome.SUCCESS).size());
         assertFalse(output.getAll().contains(token), "the link token must never reach the log");
         assertFalse(output.getAll().contains(NEW_PASSWORD), "the password must never reach the log");
+    }
+
+    // Письмо — HTML с той же ссылкой, что в простом тексте, и логотипом внутри письма: data:-картинку Gmail не
+    // показывает, внешняя зависит от портала, а письмо без текстовой части хуже проходит спам-фильтры.
+    @Test
+    void theEmail_isHtmlBesideThePlainText_withTheSameLink_andTheLogoInside() throws Exception {
+        Account account = enrolled("COMPANY_MANAGER");
+
+        request(account.login()).andExpect(status().isAccepted());
+        MimeMessage email = awaitEmails(1).get(0);
+        String token = linkTokenOf(email);
+        String html = htmlOf(email);
+
+        assertTrue(html.contains("href=\"https://portal.example.test/reset-password#token=" + token + "\""),
+                "the button opens the same link as the plain text");
+        assertTrue(html.contains("src=\"cid:millikart-logo\""));
+        assertFalse(html.contains("{{"), "every placeholder is filled");
+        assertTrue(hasInlineImage(email, "<millikart-logo>"), "the logo travels inside the email");
     }
 
     // Один и тот же 202 без тела на любой логин: нет такого, без второго фактора, заблокирован, администратор.
@@ -296,7 +316,7 @@ class PasswordResetIntegrationTest {
     // одна запись UNRESOLVED на окно, сколько бы писем ни упало.
     @Test
     void anUnreachableMailServer_voidsTheLink_andSignalsOncePerWindow() throws Exception {
-        doThrow(new MailSendException("connection refused")).when(mailSender).send(any(SimpleMailMessage.class));
+        doThrow(new MailSendException("connection refused")).when(mailSender).send(any(MimeMessage.class));
         List<Account> accounts = List.of(enrolled("COMPANY_MANAGER"), enrolled("COMPANY_HEAD"), enrolled("COMPANY_EMPLOYEE"));
 
         for (Account account : accounts) {
@@ -405,7 +425,46 @@ class PasswordResetIntegrationTest {
     }
 
     private static String textOf(MimeMessage message) throws Exception {
-        return String.valueOf(message.getContent());
+        String text = partOf(message, "text/plain");
+        assertNotNull(text, "the email must carry a plain text part");
+        return text;
+    }
+
+    private static String htmlOf(MimeMessage message) throws Exception {
+        String html = partOf(message, "text/html");
+        assertNotNull(html, "the email must carry an HTML part");
+        return html;
+    }
+
+    private static String partOf(Part part, String mimeType) throws Exception {
+        if (part.isMimeType(mimeType)) {
+            return String.valueOf(part.getContent());
+        }
+        if (part.isMimeType("multipart/*")) {
+            Multipart multipart = (Multipart) part.getContent();
+            for (int i = 0; i < multipart.getCount(); i++) {
+                String found = partOf(multipart.getBodyPart(i), mimeType);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasInlineImage(Part part, String contentId) throws Exception {
+        if (part.isMimeType("multipart/*")) {
+            Multipart multipart = (Multipart) part.getContent();
+            for (int i = 0; i < multipart.getCount(); i++) {
+                if (hasInlineImage(multipart.getBodyPart(i), contentId)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        String[] ids = part.getHeader("Content-ID");
+        return part.isMimeType("image/png") && Part.INLINE.equalsIgnoreCase(part.getDisposition())
+                && ids != null && contentId.equals(ids[0]);
     }
 
     private static String linkTokenOf(MimeMessage message) throws Exception {

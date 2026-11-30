@@ -1,6 +1,7 @@
 package az.millikart.auth.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.mail.AuthenticationFailedException;
@@ -30,5 +31,17 @@ class PasswordResetMailerTest {
 
         String reason = PasswordResetMailer.reasonOf(new MailSendException("x".repeat(1_000)));
         assertTrue(reason.length() <= 301, "one bounded line in the log and in the audit details");
+    }
+
+    // Адрес ссылки ложится в атрибут href: без экранирования кавычка или «<» из PORTAL_BASE_URL ломали бы разметку
+    // письма, а «&» в параметрах адреса читался бы как начало сущности HTML.
+    @Test
+    void theLinkInTheHtml_isEscaped_andEveryPlaceholderIsFilled() {
+        String html = PasswordResetMailer.linkHtml("https://portal.test/?a=1&b=\"<x>\"#token=abc", 30);
+
+        assertTrue(html.contains("href=\"https://portal.test/?a=1&amp;b=&quot;&lt;x&gt;&quot;#token=abc\""));
+        assertFalse(html.contains("<x>"));
+        assertTrue(html.contains("30 dəqiqə"));
+        assertFalse(html.contains("{{"), "every placeholder is filled");
     }
 }

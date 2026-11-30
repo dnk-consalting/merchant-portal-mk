@@ -74,7 +74,7 @@ export const ResetPasswordPage: React.FC = () => {
         return;
       }
       const message = axios.isAxiosError(err) ? err.response?.data?.message : undefined;
-      setError(typeof message === 'string' && message ? message : tObj.auth.authFailed);
+      setError(typeof message === 'string' && message ? message : tObj.auth.resetFailed);
     }
   };
 
@@ -190,7 +190,7 @@ export const ResetPasswordPage: React.FC = () => {
                 {isLoading ? <CircularProgress size={24} sx={{ color: 'white' }} /> : tObj.auth.resetSubmit}
               </Button>
               <Button size="small" onClick={toggleBackupCode} disabled={isLoading}>
-                {useBackupCode ? tObj.auth.useAppCode : tObj.auth.useBackupCode}
+                {useBackupCode ? tObj.auth.useAppCode : tObj.auth.resetUseBackupCode}
               </Button>
               <Button onClick={() => navigate('/login', { replace: true })} disabled={isLoading}>
                 {tObj.auth.backToSignIn}
