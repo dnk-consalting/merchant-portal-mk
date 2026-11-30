@@ -20,6 +20,7 @@ import { formatCurrency } from '../utils/format';
 import { getLinkStatusColors, parseLinkStatus } from '../utils/payByLinkData';
 import { getStatusColorScheme } from '../utils/statusColors';
 import { linkStatusLabel, statusLabel } from '../i18n/translations';
+import { useChartColors } from '../theme';
 import {
   barWidth,
   DailyNetChart,
@@ -75,6 +76,7 @@ export const LinkPaymentsStats: React.FC<{ period: PeriodKey; onPeriodChange: (p
   onPeriodChange,
 }) => {
   const { tObj } = useLanguage();
+  const chartColors = useChartColors();
   const t = tObj.linkStats;
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
@@ -212,7 +214,7 @@ export const LinkPaymentsStats: React.FC<{ period: PeriodKey; onPeriodChange: (p
             <Box sx={{ width: '100%', height: 180, mb: 2 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Tooltip formatter={(value: any, name: any) => [value, statusLabel(tObj, parseTransactionStatus(name), String(name))]} />
+                  <Tooltip {...chartColors.tooltip} formatter={(value: any, name: any) => [value, statusLabel(tObj, parseTransactionStatus(name), String(name))]} />
                   <Pie data={summary.statusBreakdown.filter(item => item.count > 0)} cx="50%" cy="50%"
                        innerRadius={50} outerRadius={75} paddingAngle={2} dataKey="count" nameKey="status">
                     {summary.statusBreakdown.filter(item => item.count > 0).map(item => (

@@ -105,7 +105,8 @@ export const ResetPasswordPage: React.FC = () => {
             component="img"
             src={logoUrl}
             alt="MilliKart group"
-            sx={{ display: 'block', width: 180, height: 'auto', mx: 'auto', mb: 3 }}
+            // Знак тёмно-синий и на тёмной теме теряется — подложка белая, как в шапке.
+            sx={{ display: 'block', width: 180, height: 'auto', mx: 'auto', mb: 3, p: 1, boxSizing: 'content-box', borderRadius: 1, bgcolor: 'common.white' }}
           />
           <Typography variant="h5" sx={{ fontWeight: 700 }}>{tObj.auth.resetPageTitle}</Typography>
         </Box>

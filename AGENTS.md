@@ -492,6 +492,10 @@ GET  /api/v1/payment-links/redirect/{tx}  → refreshByRidByMerchant(tx) → Thy
 - Импорты роутера — из `react-router` (v7), не из `react-router-dom`.
 - UI — **только MUI**. Tailwind и shadcn/Radix удалены (14.09.2026) — не добавляй ни того,
   ни другого; стили — `sx` и `CssBaseline`, своих CSS-файлов нет.
+- Тема одна — `src/app/theme.ts`, светлая и тёмная схемы (Р-146). Цвет в `sx` — только токеном темы
+  (`action.hover`, `background.default`, `divider`, `primary.contrastText`), не литералом: `rgba(0,0,0,…)` и `'white'`
+  на тёмной схеме пропадают. Свой цвет с парой для тёмной — `light-dark(светлый, тёмный)`, как в `utils/statusColors.ts`;
+  в SVG графиков — `useChartColors()`. Белыми по смыслу остаются QR-код (Р-127) и подложка логотипа.
 - API — единственный клиент `src/app/api/client.ts` (`baseURL` из `VITE_API_BASE_URL`, §4).
   Второго клиента с логированием тел запросов больше нет — не заводить. Токены — только через
   `src/app/auth/session.ts`: access в памяти, refresh в `localStorage` (`mp_refresh_token`);
@@ -540,7 +544,7 @@ axios-клиент, shadcn/Radix, Tailwind, страницы на моках, с
 | `src/app/api/client.ts` | request-интерсептор берёт токен из памяти (к `/api/v1/auth/*` не прикладывает); response-интерсептор на 401: `/login`, `/refresh`, `/logout`, `/change-password`, `/mfa/*`, `/password-reset/*` — не трогать; уже повторяли — `clearSession`; иначе `refreshSession()` (**single-flight**, один промис на все параллельные 401) и повтор запроса. 401 от `/refresh` и нераспознанная роль сбрасывают сессию, сетевая ошибка — нет |
 | `src/app/context/AuthContext.tsx` | `AuthProvider`: при загрузке с refresh-токеном показывает загрузку и зовёт `/refresh` (сессия восстанавливается без формы логина) — только если последнее действие было меньше 15 минут назад, иначе гасит токен (`POST /logout`) и показывает форму входа; `login` → `applyLoginResponse` (пароль, заданный не владельцем, — `AuthError('PASSWORD_CHANGE_REQUIRED')`, и форма входа просит сменить его: `changePassword`, Р-100); со вторым фактором `login` и `changePassword` возвращают шаг входа (`MfaStep`), форма входа зовёт `setupMfa` (QR-код, секрет только в состоянии формы) и `verifyMfa`; сессию начинает `complete()` его результата — после экрана резервных кодов или их остатка (Р-141, Р-142), иначе `PublicOnlyRoute` увёл бы со страницы входа; `logout` — сброс состояния сразу, `POST /logout` вдогонку (ошибка логируется). `isAuthenticated` — по access-токену в памяти |
 | `src/app/auth/routeAccess.ts` | **единственная** раскладка «маршрут → роли» (`/users`: `SYSTEM_ADMIN`, `COMPANY_HEAD`; `/companies`: `SYSTEM_ADMIN`, `AUDITOR`; `/audit-logs`: `SYSTEM_ADMIN`, `AUDITOR`, `COMPANY_HEAD`, `COMPANY_MANAGER`; остальное — всем вошедшим). Читают `RoleRoute` и `Sidebar` |
-| `src/app/auth/actionAccess.ts` | роли **действий**, зеркало констант сервисов: `TERMINAL_CREATE_ROLES` и `TERMINAL_WRITE_ROLES` (`TerminalService`). Кнопка видна ровно тогда, когда бэкенд её примет (Р-62); меняешь набор на бэкенде — меняй и здесь. Возврата и списания здесь нет: их кнопки решает сервер (`actions` операции, Р-123) |
+| `src/app/auth/actionAccess.ts` | роли **действий**, зеркало констант сервисов: `TERMINAL_CREATE_ROLES` и `TERMINAL_WRITE_ROLES` (`TerminalService`), `LINK_WRITE_ROLES` (`PaymentLinkService`: создание, отмена и «создать такую же» ссылки). Кнопка видна ровно тогда, когда бэкенд её примет (Р-62); меняешь набор на бэкенде — меняй и здесь. Возврата и списания здесь нет: их кнопки решает сервер (`actions` операции, Р-123) |
 | `src/app/auth/guards.tsx` | `ProtectedRoute` (→ `/login`, адрес кладётся в `state.from`), `PublicOnlyRoute` (→ `state.from` или `/`; `returnPathFrom` принимает только свой относительный путь), `RoleRoute` (роль не подходит → `ForbiddenPage`, не редирект и не белый экран) |
 
 Клиентские guard'ы — **UX, а не безопасность**: права проверяет бэкенд. Эндпоинта `/me` нет —
@@ -555,7 +559,7 @@ axios-клиент, shadcn/Radix, Tailwind, страницы на моках, с
 почте»), в `PaymentLink` нет; карта и стадия DMS — у операций ссылки, списание — с карточки операции.
 `HomePage` ничего не считает сама: сводку отдаёт `GET /api/v1/ecom/dashboard/summary`, последние заказы —
 первая страница выписки за тот же период с `size: 10`. На `SettingsPage` живы только название
-компании (одиночный `GET /api/v1/companies/{id}` по `companyId` из токена), язык и резервные коды второго фактора
+компании (одиночный `GET /api/v1/companies/{id}` по `companyId` из токена), язык, тема (Р-146) и резервные коды второго фактора
 (остаток и новый набор, Р-142). Удалённые метрики,
 вкладки настроек и сочинённую историю не возвращать (P3-6, P3-7).
 
@@ -1236,7 +1240,8 @@ BCrypt в тестах `auth` — стоимость 4 (`mp.security.bcrypt-stre
    строка в `auth/routeAccess.ts`. Проверка:
    ```bash
    grep -rn "|| 'SYSTEM_ADMIN'" frontend/src          # ничего
-   grep -rn "localStorage" frontend/src               # только session.ts (refresh, простой) и LanguageContext
+   grep -rn "localStorage" frontend/src               # только session.ts (refresh, простой) и LanguageContext;
+                                                      # тему (mp_color_mode) пишет MUI, в коде её нет
    ```
 6. **Не редактировать применённые Liquibase changeset'ы** — только новые файлы. Исключения делались
    дважды (P0-6, P1-2) и оба раза согласовывались явно: боевых установок не было, база

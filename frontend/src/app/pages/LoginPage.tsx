@@ -342,7 +342,7 @@ export const LoginPage: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        bgcolor: 'grey.50',
+        bgcolor: 'background.default',
         p: 3,
         backgroundImage: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
       }}
@@ -363,7 +363,8 @@ export const LoginPage: React.FC = () => {
             component="img"
             src={logoUrl}
             alt="MilliKart group"
-            sx={{ display: 'block', width: 180, height: 'auto', mx: 'auto', mb: 3 }}
+            // Знак тёмно-синий и на тёмной теме теряется — подложка белая, как в шапке.
+            sx={{ display: 'block', width: 180, height: 'auto', mx: 'auto', mb: 3, p: 1, boxSizing: 'content-box', borderRadius: 1, bgcolor: 'common.white' }}
           />
           <Typography variant="h4" sx={{ fontWeight: 700, mb: 1, color: 'text.primary' }}>
             {tObj.header.title}

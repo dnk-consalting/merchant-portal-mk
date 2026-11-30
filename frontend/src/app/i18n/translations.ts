@@ -153,6 +153,10 @@ export interface TranslationDictionary {
     display: {
       title: string;
       language: string;
+      theme: string;
+      themeSystem: string;
+      themeLight: string;
+      themeDark: string;
     };
     /** Второй фактор вошедшего: остаток резервных кодов и новый набор по коду из приложения (Р-142). */
     mfa: {
@@ -995,6 +999,10 @@ export const translations: Record<Language, TranslationDictionary> = {
       display: {
         title: 'Interface',
         language: 'System Language',
+        theme: 'Theme',
+        themeSystem: 'Auto (system)',
+        themeLight: 'Light',
+        themeDark: 'Dark',
       },
       mfa: {
         title: 'Second factor',
@@ -1766,6 +1774,10 @@ export const translations: Record<Language, TranslationDictionary> = {
       display: {
         title: 'İnterfeys',
         language: 'Sistem Dili',
+        theme: 'Mövzu',
+        themeSystem: 'Avto (sistem)',
+        themeLight: 'İşıqlı',
+        themeDark: 'Qaranlıq',
       },
       mfa: {
         title: 'İkinci faktor',
@@ -2537,6 +2549,10 @@ export const translations: Record<Language, TranslationDictionary> = {
       display: {
         title: 'Интерфейс',
         language: 'Язык системы',
+        theme: 'Тема',
+        themeSystem: 'Авто (как в системе)',
+        themeLight: 'Светлая',
+        themeDark: 'Тёмная',
       },
       mfa: {
         title: 'Второй фактор',

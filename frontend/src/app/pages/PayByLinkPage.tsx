@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { apiClient } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { canWriteLinks } from '../auth/actionAccess';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LinkPaymentsStats } from '../components/LinkPaymentsStats';
 import { LinkQrCode } from '../components/LinkQrCode';
@@ -231,6 +232,7 @@ export const PayByLinkPage: React.FC = () => {
   // Р-132: DMS — если разрешён и пользователю (у администратора не проверяется), и выбранному терминалу.
   // Решает сервер, здесь — подсказка: недоступный DMS гаснет, а выбранный переключается на SMS.
   const { user } = useAuth();
+  const canWrite = canWriteLinks(user?.role);
   const formTerminal = terminals.find(t => t.id === (form.terminalId ? Number(form.terminalId) : terminals[0]?.id));
   const dmsForbiddenToUser = user?.role !== 'SYSTEM_ADMIN' && user?.dmsLinksAllowed !== true;
   const dmsForbiddenOnTerminal = formTerminal?.dmsAllowed === false;
@@ -410,15 +412,17 @@ export const PayByLinkPage: React.FC = () => {
             {tObj.payByLink.subtitle}
           </Typography>
         </Box>
-        <Button
-          variant="contained"
-          size="large"
-          startIcon={<AddIcon />}
-          onClick={() => setCreateOpen(true)}
-          sx={{ fontWeight: 600 }}
-        >
-          {tObj.payByLink.createButton}
-        </Button>
+        {canWrite && (
+          <Button
+            variant="contained"
+            size="large"
+            startIcon={<AddIcon />}
+            onClick={() => setCreateOpen(true)}
+            sx={{ fontWeight: 600 }}
+          >
+            {tObj.payByLink.createButton}
+          </Button>
+        )}
       </Box>
 
       <Tabs value={tab} onChange={handleTabChange} sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}>
@@ -465,7 +469,7 @@ export const PayByLinkPage: React.FC = () => {
           <TableContainer>
             <Table>
               <TableHead>
-                <TableRow sx={{ bgcolor: 'rgba(0,0,0,0.02)' }}>
+                <TableRow sx={{ bgcolor: 'action.hover' }}>
                   <TableCell sx={{ fontWeight: 600 }}>{tObj.payByLink.table.linkId}</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{tObj.payByLink.table.customer}</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{tObj.payByLink.descriptionLabel.replace(' *', '')}</TableCell>
@@ -489,7 +493,7 @@ export const PayByLinkPage: React.FC = () => {
                       key={link.id}
                       hover
                       onClick={() => navigate(`/pay-by-link/${link.id}`, { state: { link } })}
-                      sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' } }}
+                      sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
                     >
                       <TableCell>
                         <Box>
@@ -610,18 +614,20 @@ export const PayByLinkPage: React.FC = () => {
                               </IconButton>
                             </span>
                           </Tooltip>
-                          <Tooltip title={tObj.payByLink.cancelLinkAction}>
-                            <span>
-                              <IconButton
-                                size="small"
-                                color="error"
-                                onClick={() => setCancelTarget(link)}
-                                disabled={link.status !== 'ACTIVE'}
-                              >
-                                <CancelIcon fontSize="small" />
-                              </IconButton>
-                            </span>
-                          </Tooltip>
+                          {canWrite && (
+                            <Tooltip title={tObj.payByLink.cancelLinkAction}>
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  color="error"
+                                  onClick={() => setCancelTarget(link)}
+                                  disabled={link.status !== 'ACTIVE'}
+                                >
+                                  <CancelIcon fontSize="small" />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          )}
                         </Stack>
                       </TableCell>
                     </TableRow>
@@ -653,7 +659,7 @@ export const PayByLinkPage: React.FC = () => {
 
       <Dialog open={createOpen} onClose={handleCloseCreate} maxWidth="sm" fullWidth scroll="paper">
         <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5, pb: 1 }}>
-          <Box sx={{ p: 1, borderRadius: 1.5, bgcolor: 'primary.light', color: 'white', display: 'flex' }}>
+          <Box sx={{ p: 1, borderRadius: 1.5, bgcolor: 'primary.main', color: 'primary.contrastText', display: 'flex' }}>
             <LinkIcon />
           </Box>
           <Box>
