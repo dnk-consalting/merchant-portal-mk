@@ -228,7 +228,7 @@ export const HomePage: React.FC = () => {
           <TableContainer sx={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>
-                <TableRow sx={{ bgcolor: 'rgba(0,0,0,0.02)' }}>
+                <TableRow sx={{ bgcolor: 'action.hover' }}>
                   <TableCell sx={{ fontWeight: 600 }}>{tObj.ecommerce.columns.createdAt}</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{tObj.ecommerce.columns.orderId}</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{tObj.ecommerce.columns.ridByMerchant}</TableCell>

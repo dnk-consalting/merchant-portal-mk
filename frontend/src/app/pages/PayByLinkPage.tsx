@@ -465,7 +465,7 @@ export const PayByLinkPage: React.FC = () => {
           <TableContainer>
             <Table>
               <TableHead>
-                <TableRow sx={{ bgcolor: 'rgba(0,0,0,0.02)' }}>
+                <TableRow sx={{ bgcolor: 'action.hover' }}>
                   <TableCell sx={{ fontWeight: 600 }}>{tObj.payByLink.table.linkId}</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{tObj.payByLink.table.customer}</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{tObj.payByLink.descriptionLabel.replace(' *', '')}</TableCell>
@@ -489,7 +489,7 @@ export const PayByLinkPage: React.FC = () => {
                       key={link.id}
                       hover
                       onClick={() => navigate(`/pay-by-link/${link.id}`, { state: { link } })}
-                      sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' } }}
+                      sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
                     >
                       <TableCell>
                         <Box>
@@ -653,7 +653,7 @@ export const PayByLinkPage: React.FC = () => {
 
       <Dialog open={createOpen} onClose={handleCloseCreate} maxWidth="sm" fullWidth scroll="paper">
         <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5, pb: 1 }}>
-          <Box sx={{ p: 1, borderRadius: 1.5, bgcolor: 'primary.light', color: 'white', display: 'flex' }}>
+          <Box sx={{ p: 1, borderRadius: 1.5, bgcolor: 'primary.main', color: 'primary.contrastText', display: 'flex' }}>
             <LinkIcon />
           </Box>
           <Box>

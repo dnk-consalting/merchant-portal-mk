@@ -249,7 +249,7 @@ export const TransactionDetailPage: React.FC = () => {
           p: 3, 
           borderBottom: '1px solid',
           borderColor: 'divider',
-          bgcolor: 'grey.50'
+          bgcolor: 'action.hover'
         }}>
           <Typography variant="h6" sx={{ fontWeight: 700, color: 'text.primary' }}>
             Transaction Information
@@ -473,7 +473,7 @@ export const TransactionDetailPage: React.FC = () => {
                   px: 1.5,
                   py: 0.75,
                   bgcolor: 'primary.main',
-                  color: 'white',
+                  color: 'primary.contrastText',
                   borderRadius: 1,
                   fontFamily: 'monospace',
                   fontWeight: 700,

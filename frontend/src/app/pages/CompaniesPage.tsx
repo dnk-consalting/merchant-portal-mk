@@ -395,7 +395,7 @@ export const CompaniesPage: React.FC = () => {
         <TableContainer>
           <Table>
             <TableHead>
-              <TableRow sx={{ bgcolor: 'rgba(0,0,0,0.02)' }}>
+              <TableRow sx={{ bgcolor: 'action.hover' }}>
                 <TableCell sx={{ fontWeight: 700 }}>{tObj.companies.companyId}</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>{tObj.companies.name}</TableCell>
                 {isAdmin && <TableCell sx={{ fontWeight: 700 }}>{tObj.companies.providerLogin}</TableCell>}

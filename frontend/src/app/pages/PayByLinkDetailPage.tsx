@@ -191,7 +191,7 @@ const LinkedTransactions: React.FC<{ link: PaymentLink }> = ({ link }) => {
         <TableContainer>
           <Table size="small">
             <TableHead>
-              <TableRow sx={{ bgcolor: 'rgba(0,0,0,0.02)' }}>
+              <TableRow sx={{ bgcolor: 'action.hover' }}>
                 <TableCell sx={{ fontWeight: 600 }}>{tObj.transactions.columns.providerOrderId}</TableCell>
                 <TableCell sx={{ fontWeight: 600 }}>{tObj.transactions.columns.ridByMerchant}</TableCell>
                 <TableCell sx={{ fontWeight: 600 }}>Date & Time</TableCell>
@@ -215,7 +215,7 @@ const LinkedTransactions: React.FC<{ link: PaymentLink }> = ({ link }) => {
                     hover
                     // Без router state: карточка операции грузит себя сама (P3-7).
                     onClick={() => navigate(`/transactions/${txn.id}`)}
-                    sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(0,0,0,0.04)' } }}
+                    sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
                   >
                     <TableCell>
                       <Typography variant="caption" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>

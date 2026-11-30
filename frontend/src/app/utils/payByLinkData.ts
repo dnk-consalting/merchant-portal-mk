@@ -116,6 +116,7 @@ export const expiryPercent = (link: PaymentLink): number =>
      (link.expiresAt.getTime() - link.createdAt.getTime())) * 100
   ));
 
+// Пары light-dark(): светлая тема, тёмная тема — как в utils/statusColors.ts.
 interface LinkStatusColors {
   color: 'success' | 'info' | 'default' | 'error' | 'warning';
   bgColor: string;
@@ -123,20 +124,20 @@ interface LinkStatusColors {
 }
 
 const LINK_STATUS_COLORS: Record<LinkStatus, LinkStatusColors> = {
-  ACTIVE:    { color: 'success', bgColor: 'rgba(46,125,50,0.1)',  textColor: '#2e7d32' },
-  COMPLETED: { color: 'info',    bgColor: 'rgba(21,101,192,0.1)', textColor: '#1565c0' },
-  EXPIRED:   { color: 'default', bgColor: 'rgba(0,0,0,0.06)',     textColor: '#546e7a' },
-  CANCELED:  { color: 'error',   bgColor: 'rgba(198,40,40,0.1)',  textColor: '#c62828' },
+  ACTIVE:    { color: 'success', bgColor: 'light-dark(rgba(46,125,50,0.1), rgba(102,187,106,0.16))',  textColor: 'light-dark(#2e7d32, #a5d6a7)' },
+  COMPLETED: { color: 'info',    bgColor: 'light-dark(rgba(21,101,192,0.1), rgba(66,165,245,0.16))', textColor: 'light-dark(#1565c0, #90caf9)' },
+  EXPIRED:   { color: 'default', bgColor: 'light-dark(rgba(0,0,0,0.06), rgba(255,255,255,0.08))',     textColor: 'light-dark(#546e7a, #b0bec5)' },
+  CANCELED:  { color: 'error',   bgColor: 'light-dark(rgba(198,40,40,0.1), rgba(239,83,80,0.16))',  textColor: 'light-dark(#c62828, #ef9a9a)' },
   // Янтарный — не спутать ни с активной, ни с отменённой: платить нельзя, но ссылка вернётся
   // после разблокировки терминала.
-  SUSPENDED: { color: 'warning', bgColor: 'rgba(237,108,2,0.12)', textColor: '#ed6c02' },
+  SUSPENDED: { color: 'warning', bgColor: 'light-dark(rgba(237,108,2,0.12), rgba(255,167,38,0.16))', textColor: 'light-dark(#ed6c02, #ffcc80)' },
 };
 
 // Статус вне словаря — серый, чтобы не спутать с активной ссылкой.
 const UNKNOWN_STATUS_COLORS: LinkStatusColors = {
   color: 'default',
   bgColor: 'rgba(158,158,158,0.16)',
-  textColor: '#616161',
+  textColor: 'light-dark(#616161, #e0e0e0)',
 };
 
 /** Зеркало `getStatusColorScheme` из `utils/statusColors.ts` (P2-12). */

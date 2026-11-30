@@ -134,18 +134,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           px: 2,
                           '&.Mui-selected': {
                             bgcolor: 'primary.main',
-                            color: 'white',
+                            color: 'primary.contrastText',
                             '&:hover': {
                               bgcolor: 'primary.dark',
                             },
                             '& .MuiListItemIcon-root': {
-                              color: 'white',
+                              color: 'primary.contrastText',
                             }
                           }
                         }}
                       >
                         <ListItemIcon sx={{ 
-                          color: isActive ? 'white' : 'inherit',
+                          color: isActive ? 'primary.contrastText' : 'inherit',
                           minWidth: 'auto'
                         }}>
                           {item.icon}
@@ -160,18 +160,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         borderRadius: 1,
                         '&.Mui-selected': {
                           bgcolor: 'primary.main',
-                          color: 'white',
+                          color: 'primary.contrastText',
                           '&:hover': {
                             bgcolor: 'primary.dark',
                           },
                           '& .MuiListItemIcon-root': {
-                            color: 'white',
+                            color: 'primary.contrastText',
                           }
                         }
                       }}
                     >
                       <ListItemIcon sx={{ 
-                        color: isActive ? 'white' : 'inherit',
+                        color: isActive ? 'primary.contrastText' : 'inherit',
                         minWidth: 40
                       }}>
                         {item.icon}
@@ -197,18 +197,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 borderRadius: 1,
                                 '&.Mui-selected': {
                                   bgcolor: 'primary.main',
-                                  color: 'white',
+                                  color: 'primary.contrastText',
                                   '&:hover': {
                                     bgcolor: 'primary.dark',
                                   },
                                   '& .MuiListItemIcon-root': {
-                                    color: 'white',
+                                    color: 'primary.contrastText',
                                   }
                                 }
                               }}
                             >
                               <ListItemIcon sx={{ 
-                                color: childActive ? 'white' : 'inherit',
+                                color: childActive ? 'primary.contrastText' : 'inherit',
                                 minWidth: 40
                               }}>
                                 {child.icon}
@@ -236,18 +236,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   px: isMini ? 2 : 2,
                   '&.Mui-selected': {
                     bgcolor: 'primary.main',
-                    color: 'white',
+                    color: 'primary.contrastText',
                     '&:hover': {
                       bgcolor: 'primary.dark',
                     },
                     '& .MuiListItemIcon-root': {
-                      color: 'white',
+                      color: 'primary.contrastText',
                     }
                   }
                 }}
               >
                 <ListItemIcon sx={{ 
-                  color: isActive ? 'white' : 'inherit',
+                  color: isActive ? 'primary.contrastText' : 'inherit',
                   minWidth: isMini ? 'auto' : 40
                 }}>
                   {item.icon}

@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Box, Card, CardContent, Paper, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useLanguage } from '../context/LanguageContext';
+import { useChartColors } from '../theme';
 import type { Language } from '../i18n/translations';
 import { formatCurrency, formatDateTime } from '../utils/format';
 
@@ -81,6 +82,7 @@ export const DailyNetChart: React.FC<{
   points: { date: string; net: number }[];
 }> = ({ title, currency, points }) => {
   const { language } = useLanguage();
+  const colors = useChartColors();
   const formatDay = useMemo(
     () => new Intl.DateTimeFormat(LOCALES[language], { day: 'numeric', month: 'short', timeZone: 'UTC' }),
     [language]
@@ -90,11 +92,11 @@ export const DailyNetChart: React.FC<{
     <Panel title={currency ? `${title} · ${currency}` : title}>
       <ResponsiveContainer width="100%" height={280}>
         <AreaChart data={data}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#e0e0e0" />
-          <XAxis dataKey="date" stroke="#666" style={{ fontSize: '12px' }} />
-          <YAxis stroke="#666" style={{ fontSize: '12px' }} />
-          <Tooltip formatter={(value: any) => formatCurrency(Number(value), currency)} />
-          <Area type="monotone" dataKey="net" stroke="#1976d2" strokeWidth={2} fill="#1976d2" fillOpacity={0.15} />
+          <CartesianGrid strokeDasharray="3 3" stroke={colors.grid} />
+          <XAxis dataKey="date" stroke={colors.axis} style={{ fontSize: '12px' }} />
+          <YAxis stroke={colors.axis} style={{ fontSize: '12px' }} />
+          <Tooltip {...colors.tooltip} formatter={(value: any) => formatCurrency(Number(value), currency)} />
+          <Area type="monotone" dataKey="net" stroke={colors.line} strokeWidth={2} fill={colors.line} fillOpacity={0.15} />
         </AreaChart>
       </ResponsiveContainer>
     </Panel>
@@ -122,7 +124,7 @@ export function barWidth(top: number, value: number): string {
 }
 
 export const TopBar: React.FC<{ width: string }> = ({ width }) => (
-  <Box sx={{ height: 6, bgcolor: '#e0e0e0', borderRadius: 1, overflow: 'hidden' }}>
-    <Box sx={{ height: '100%', bgcolor: '#1976d2', width }} />
+  <Box sx={{ height: 6, bgcolor: 'action.selected', borderRadius: 1, overflow: 'hidden' }}>
+    <Box sx={{ height: '100%', bgcolor: 'primary.main', width }} />
   </Box>
 );

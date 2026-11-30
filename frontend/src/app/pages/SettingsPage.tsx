@@ -20,6 +20,8 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import type { Language } from '../i18n/translations';
 import type { CompanyDto } from '../types/dto';
+import { useColorScheme } from '@mui/material/styles';
+import type { ColorModeChoice } from '../theme';
 import { useCompanyName } from '../hooks/useCompanyName';
 import { BackupCodesList } from '../components/BackupCodesList';
 
@@ -30,11 +32,12 @@ interface BackupCodesStatus {
   remaining: number;
 }
 
-// Живы название компании, язык и резервные коды второго фактора (Р-142); выдуманные вкладки и настройки не
+// Живы название компании, язык, тема и резервные коды второго фактора (Р-142); выдуманные вкладки и настройки не
 // возвращать (P3-6).
 export const SettingsPage: React.FC = () => {
   const { user } = useAuth();
   const { language, setLanguage, tObj } = useLanguage();
+  const { mode, setMode } = useColorScheme();
   const companyId = user?.companyId;
   // Название меняет только SYSTEM_ADMIN (CompanyService.updateCompany), компания — из claim токена.
   const canEditCompany = user?.role === 'SYSTEM_ADMIN' && Boolean(companyId);
@@ -221,6 +224,17 @@ export const SettingsPage: React.FC = () => {
             <MenuItem value="en">English</MenuItem>
             <MenuItem value="az">Azərbaycan</MenuItem>
             <MenuItem value="ru">Русский</MenuItem>
+          </TextField>
+          <TextField
+            select
+            fullWidth
+            label={tObj.settings.display.theme}
+            value={mode ?? 'system'}
+            onChange={e => setMode(e.target.value as ColorModeChoice)}
+          >
+            <MenuItem value="system">{tObj.settings.display.themeSystem}</MenuItem>
+            <MenuItem value="light">{tObj.settings.display.themeLight}</MenuItem>
+            <MenuItem value="dark">{tObj.settings.display.themeDark}</MenuItem>
           </TextField>
         </Box>
 
