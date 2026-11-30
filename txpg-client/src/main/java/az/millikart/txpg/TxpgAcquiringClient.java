@@ -48,9 +48,35 @@ public class TxpgAcquiringClient implements AcquiringClient {
         this.restClient = restClient;
         this.apiBaseUrl = apiBaseUrl;
         this.gatewayBaseUrl = gatewayBaseUrl;
-        this.createOrderPath = createOrderPath;
-        this.execTranPath = execTranPath;
-        this.getOrderPath = getOrderPath;
+        this.createOrderPath = withoutVariables("create-order path", createOrderPath);
+        this.execTranPath = withOrderId("exec-tran path", execTranPath);
+        this.getOrderPath = withOrderId("get-order path", getOrderPath);
+    }
+
+    static final String ORDER_ID_VARIABLE = "{orderId}";
+
+    // Путь с %s вместо {orderId} не ломал старт, а уводил возврат на /order/%25s/exec-tran: 400 от шлюза
+    // на каждой денежной операции (ДН-04, Р-148). Значение не секрет — его печатаем, чтобы было что чинить.
+    static String withOrderId(String name, String path) {
+        boolean once = path != null && path.contains(ORDER_ID_VARIABLE)
+                && path.indexOf(ORDER_ID_VARIABLE) == path.lastIndexOf(ORDER_ID_VARIABLE);
+        if (!once || hasPlaceholderChars(path.replace(ORDER_ID_VARIABLE, ""))) {
+            throw new IllegalStateException("Provider " + name + " '" + path + "' must contain exactly one "
+                    + ORDER_ID_VARIABLE + " and no other placeholders or '%'");
+        }
+        return path;
+    }
+
+    static String withoutVariables(String name, String path) {
+        if (path == null || path.isBlank() || hasPlaceholderChars(path)) {
+            throw new IllegalStateException("Provider " + name + " '" + path + "' must be a plain path without "
+                    + "placeholders or '%'");
+        }
+        return path;
+    }
+
+    private static boolean hasPlaceholderChars(String path) {
+        return path.indexOf('{') >= 0 || path.indexOf('}') >= 0 || path.indexOf('%') >= 0;
     }
 
     // @Retry здесь безопасен, в отличие от денежных операций: дубль заказа остаётся неоплаченным (P0-7).

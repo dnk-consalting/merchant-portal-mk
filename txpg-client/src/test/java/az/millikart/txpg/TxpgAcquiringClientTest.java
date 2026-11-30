@@ -753,4 +753,55 @@ class TxpgAcquiringClientTest {
                         .noneMatch(event -> event.getFormattedMessage().contains("super-secret-terminal-password")),
                 "the terminal password must never reach the logs");
     }
+
+    // ДН-04 (Р-148): на стенде PROVIDER_EXEC_TRAN_PATH был в старом виде /order/%s/exec-tran — сервис стартовал,
+    // а каждый возврат уходил на /order/%25s/exec-tran и получал 400. Теперь такой путь роняет старт.
+    @Test
+    void anExecTranPathInPrintfForm_failsTheStart() {
+        IllegalStateException thrown = Assertions.assertThrows(IllegalStateException.class,
+                () -> clientWithPaths("/order", "/order/%s/exec-tran", "/order/{orderId}"));
+        Assertions.assertTrue(thrown.getMessage().contains("/order/%s/exec-tran"), thrown.getMessage());
+    }
+
+    @Test
+    void aGetOrderPathWithoutTheOrderId_failsTheStart() {
+        Assertions.assertThrows(IllegalStateException.class,
+                () -> clientWithPaths("/order", "/order/{orderId}/exec-tran", "/order/%s"));
+        Assertions.assertThrows(IllegalStateException.class,
+                () -> clientWithPaths("/order", "/order/{orderId}/exec-tran", "/order"));
+    }
+
+    // buildAndExpand подставляет номер по позиции в любую переменную: {id} и вторая переменная прошли бы
+    // молча и собрали бы не тот адрес.
+    @Test
+    void anotherVariableOrTwoOfThem_failTheStart() {
+        Assertions.assertThrows(IllegalStateException.class,
+                () -> clientWithPaths("/order", "/order/{id}/exec-tran", "/order/{orderId}"));
+        Assertions.assertThrows(IllegalStateException.class,
+                () -> clientWithPaths("/order", "/order/{orderId}/exec-tran/{orderId}", "/order/{orderId}"));
+        Assertions.assertThrows(IllegalStateException.class,
+                () -> clientWithPaths("/order", "/order/{orderId}/{tran}", "/order/{orderId}"));
+    }
+
+    // Адрес создания заказа не раскрывается: переменная или % ушли бы к провайдеру буквально.
+    @Test
+    void aCreateOrderPathWithPlaceholders_orBlank_failsTheStart() {
+        Assertions.assertThrows(IllegalStateException.class,
+                () -> clientWithPaths("/order/%s", "/order/{orderId}/exec-tran", "/order/{orderId}"));
+        Assertions.assertThrows(IllegalStateException.class,
+                () -> clientWithPaths("/order/{orderId}", "/order/{orderId}/exec-tran", "/order/{orderId}"));
+        Assertions.assertThrows(IllegalStateException.class,
+                () -> clientWithPaths(" ", "/order/{orderId}/exec-tran", "/order/{orderId}"));
+    }
+
+    // Пути по умолчанию из application.yaml pbl и ecom проходят — иначе проверка уронила бы обычный старт.
+    @Test
+    void theDefaultPaths_areAccepted() {
+        Assertions.assertDoesNotThrow(() -> clientWithPaths("/order", "/order/{orderId}/exec-tran", "/order/{orderId}"));
+    }
+
+    private static TxpgAcquiringClient clientWithPaths(String createOrderPath, String execTranPath, String getOrderPath) {
+        return new TxpgAcquiringClient(RestClient.builder().build(), "https://api.txpg.example.com",
+                "https://gateway.txpg.example.com", createOrderPath, execTranPath, getOrderPath);
+    }
 }
