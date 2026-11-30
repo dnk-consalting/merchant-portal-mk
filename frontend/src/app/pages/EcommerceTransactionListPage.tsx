@@ -648,7 +648,8 @@ export const EcommerceTransactionListPage: React.FC = () => {
         anchor="right"
         open={openOrderId !== null}
         onClose={closeOrder}
-        slotProps={{ paper: { sx: { width: { xs: '100%', md: 'min(1100px, 92vw)' }, p: { xs: 2, md: 3 } } } }}
+        // Тёмная схема осветляет Paper по высоте тени: панель стала бы светлее карточек заказа внутри (Р-146).
+        slotProps={{ paper: { sx: { width: { xs: '100%', md: 'min(1100px, 92vw)' }, p: { xs: 2, md: 3 }, backgroundImage: 'none' } } }}
       >
         {drawerOrderId && (
           <EcomOrderDetails
