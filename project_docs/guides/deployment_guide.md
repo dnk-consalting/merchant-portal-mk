@@ -1742,7 +1742,7 @@ sudo systemctl restart mp-auth
 | `RECEIPT_PROVIDER_NAME`, `RECEIPT_PROVIDER_TAX_ID` | — | — | **обяз.** | — | нет — название и VÖEN (ровно 10 цифр) платёжного провайдера на чеке плательщика: закон о платёжных услугах, ст. 17.1.1 (Р-130). Значения даёт заказчик; пусто или не 10 цифр — `pbl` не стартует |
 | `PROVIDER_GATEWAY_BASE_URL` | — | — | **обяз.** | **обяз.** | нет — адрес шлюза эквайера (страница оплаты), выдаёт MilliKart; не-HTTPS даёт WARN |
 | `PROVIDER_API_BASE_URL` | — | — | **обяз.** | **обяз.** | нет — адрес e-commerce API эквайера, выдаёт MilliKart; не-HTTPS даёт WARN |
-| `PROVIDER_CREATE_ORDER_PATH`, `PROVIDER_EXEC_TRAN_PATH`, `PROVIDER_GET_ORDER_PATH` | — | — | + | + | `/order`, `/order/{orderId}/exec-tran`, `/order/{orderId}` — пути протокола эквайера, менять не нужно |
+| `PROVIDER_CREATE_ORDER_PATH`, `PROVIDER_EXEC_TRAN_PATH`, `PROVIDER_GET_ORDER_PATH` | — | — | + | + | `/order`, `/order/{orderId}/exec-tran`, `/order/{orderId}` — пути протокола эквайера, менять не нужно. Номер заказа — только `{orderId}`, ровно один раз; `%s`, другая переменная или их нет — сервис не стартует (Р-148) |
 | `PBL_API_TOKEN_ENABLED` | — | — | + | — | `false` — статический токен с ролью `SYSTEM_ADMIN` без пароля; не включать |
 | `PBL_API_TOKEN` | — | — | **обяз.** при включённом флаге | — | пусто |
 | `PBL_DASHBOARD_ZONE` | — | — | + | — | `Asia/Baku` — часовой пояс статистики оплат по ссылкам (вкладка «Статистика» страницы Pay by Link). Пояс главной и выписки — `ECOM_TXPG_ZONE` |
