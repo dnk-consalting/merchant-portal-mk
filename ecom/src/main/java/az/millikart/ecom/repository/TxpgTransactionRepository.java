@@ -209,6 +209,17 @@ public class TxpgTransactionRepository {
         return "   and (o.status is null or o.status not in (:unfinished_statuses))\n";
     }
 
+    // Маска провайдера 401200******7742 несёт BIN — банк-эмитент. Наружу из ecom идут только последние 4
+    // цифры (Р-149), как на чеке (Р-130): экран, ответ API и выгрузка в Excel. Режется при чтении строки,
+    // чтобы первые шесть не держал никто дальше. Маска не той формы — «нет», а не её кусок.
+    static String lastFourOnly(String providerMask) {
+        if (providerMask == null || providerMask.length() < 4) {
+            return null;
+        }
+        String tail = providerMask.substring(providerMask.length() - 4);
+        return tail.chars().allMatch(c -> c >= '0' && c <= '9') ? "*" + tail : null;
+    }
+
     // Литералы — константы EcomOperationKind, не ввод пользователя: только поэтому они подставляются
     // в текст запроса.
     static String anyOf(String alias, List<EcomOperationKind.TypePhase> signs) {
@@ -229,7 +240,7 @@ public class TxpgTransactionRepository {
                 instant(rs, "order_created"),
                 rs.getString("merchant_rid"),
                 rs.getString("merchant_title"),
-                rs.getString("card_mask"),
+                lastFourOnly(rs.getString("card_mask")),
                 rs.getString("tran_id"),
                 rs.getString("rrn"),
                 instant(rs, "tran_time"),

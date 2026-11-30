@@ -241,6 +241,34 @@ class TxpgTransactionRepositoryTest {
         Assertions.assertNull(rows.get(0).orderCreatedAt());
     }
 
+    // Р-149: маска провайдера несёт BIN, из ecom уходят только последние 4 цифры — на экран, в API и в Excel.
+    // Ловит возврат rs.getString("card_mask") без обрезки.
+    @Test
+    void theCardMaskIsCutToTheLastFourDigitsWhenARowIsRead() throws Exception {
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getString("order_id")).thenReturn("175700");
+        when(rs.getString("card_mask")).thenReturn("401200******7742");
+        doAnswer(invocation -> {
+            invocation.getArgument(2, RowCallbackHandler.class).processRow(rs);
+            return null;
+        }).when(jdbc).query(anyString(), any(SqlParameterSource.class), any(RowCallbackHandler.class));
+        List<TxpgStatementRow> rows = new ArrayList<>();
+
+        repository.streamPeriodRows(filter(Instant.parse("2026-09-01T00:00:00Z"), NOW), rows::add);
+
+        Assertions.assertEquals("*7742", rows.get(0).cardMask());
+    }
+
+    // Маска не той формы — «нет», а не кусок маски: на экран не попадает ничего, кроме четырёх цифр.
+    @Test
+    void anOddCardMaskGivesNothing() {
+        Assertions.assertEquals("*3689", TxpgTransactionRepository.lastFourOnly("426863******3689"));
+        Assertions.assertNull(TxpgTransactionRepository.lastFourOnly(null));
+        Assertions.assertNull(TxpgTransactionRepository.lastFourOnly("123"));
+        Assertions.assertNull(TxpgTransactionRepository.lastFourOnly("426863******36XX"));
+        Assertions.assertNull(TxpgTransactionRepository.lastFourOnly("4268 63** **** 3689 "));
+    }
+
     // У прошедшего периода скан по tran.id ограничен сверху; у текущего — нет: там граница упёрлась
     // бы в часы базы и отрезала платежи последних минут.
     @Test
