@@ -70,6 +70,8 @@ import { buildTerminalIndex, terminalLabel, terminalSubLabel } from '../utils/te
 import { linkStatusLabel } from '../i18n/translations';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LinkQrCode } from '../components/LinkQrCode';
+import { useAuth } from '../context/AuthContext';
+import { canWriteLinks } from '../auth/actionAccess';
 
 const InfoRow: React.FC<{ label: string; value: React.ReactNode; mono?: boolean }> = ({ label, value, mono }) => (
   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', py: 1.25, gap: 2 }}>
@@ -354,6 +356,8 @@ export const PayByLinkDetailPage: React.FC = () => {
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
+  const { user } = useAuth();
+  const canWrite = canWriteLinks(user?.role);
   if (!link) {
     return (
       <Box sx={{ textAlign: 'center', py: 10 }}>
@@ -462,7 +466,7 @@ export const PayByLinkDetailPage: React.FC = () => {
           >
             {tObj.payByLink.qrCode}
           </Button>
-          {isActive && (
+          {isActive && canWrite && (
             <Button
               variant="outlined"
               color="error"
@@ -843,7 +847,7 @@ export const PayByLinkDetailPage: React.FC = () => {
               )}
             </Paper>
 
-            {(link.status === 'EXPIRED' || link.status === 'CANCELED') && (
+            {canWrite && (link.status === 'EXPIRED' || link.status === 'CANCELED') && (
               <Paper elevation={0} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 3 }}>
                 <Typography variant="h6" sx={{ fontWeight: 700, fontSize: '1rem', mb: 2 }}>{tObj.payByLinkDetail.quickActions}</Typography>
                 <Divider sx={{ mb: 2 }} />
