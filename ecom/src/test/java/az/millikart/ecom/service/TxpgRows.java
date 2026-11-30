@@ -47,7 +47,7 @@ public final class TxpgRows {
             Op op = ops[i];
             rows.add(new TxpgStatementRow(
                     orderId, ridByMerchant, status, prevStatus, "test order", new BigDecimal(amount), currency,
-                    created, MERCHANT_RID, "Test Shop", "401200******7742",
+                    created, MERCHANT_RID, "Test Shop", "*7742",
                     "2609" + orderId + i, "6243" + orderId, created.plusSeconds(60L * (i + 1)),
                     op.resultCode(), new BigDecimal(op.tranAmount()),
                     op.clearAmount() != null ? new BigDecimal(op.clearAmount()) : null, currency,
