@@ -48,6 +48,7 @@ import {
   Loop as UsageIcon,
   Done as DoneIcon,
   Warning as WarningIcon,
+  Restore as RestoreIcon,
 } from '@mui/icons-material';
 import {
   formatDateTime,
@@ -356,6 +357,8 @@ export const PayByLinkDetailPage: React.FC = () => {
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
+  const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
   const { user } = useAuth();
   const canWrite = canWriteLinks(user?.role);
   if (!link) {
@@ -403,6 +406,27 @@ export const PayByLinkDetailPage: React.FC = () => {
       // Окно закрывается и после отказа — текст отказа виден в snackbar.
       setCancelBusy(false);
       setCancelDialogOpen(false);
+      fetchLink();
+    }
+  };
+
+  // ПС-06: сервер разрешает CANCELED → ACTIVE, пока срок не истёк; просроченную отменённую ссылку
+  // восстанавливать нечем — для неё «создать такую же». Как отмена: перечитываем карточку при любом исходе.
+  const canRestore = link.status === 'CANCELED' && link.expiresAt.getTime() > Date.now();
+  const handleRestore = async () => {
+    if (!link) return;
+    setRestoreBusy(true);
+    try {
+      await apiClient.patch(`/api/v1/payment-links/${link.id}`, { status: 'ACTIVE' });
+      setSnackbar({ text: tObj.payByLinkDetail.linkRestoredSuccess, error: false });
+    } catch (err: any) {
+      setSnackbar({
+        text: err.response?.data?.message || err.response?.data?.error || tObj.payByLinkDetail.linkRestoreFailed,
+        error: true,
+      });
+    } finally {
+      setRestoreBusy(false);
+      setRestoreDialogOpen(false);
       fetchLink();
     }
   };
@@ -474,6 +498,15 @@ export const PayByLinkDetailPage: React.FC = () => {
               onClick={() => setCancelDialogOpen(true)}
             >
               {tObj.payByLinkDetail.cancelLink}
+            </Button>
+          )}
+          {canRestore && canWrite && (
+            <Button
+              variant="outlined"
+              startIcon={<RestoreIcon />}
+              onClick={() => setRestoreDialogOpen(true)}
+            >
+              {tObj.payByLinkDetail.restoreLink}
             </Button>
           )}
         </Stack>
@@ -910,6 +943,40 @@ export const PayByLinkDetailPage: React.FC = () => {
           </Typography>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>
             {formatCurrency(link.amount, link.currency)}
+          </Typography>
+        </Box>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={restoreDialogOpen}
+        maxWidth="xs"
+        title={tObj.payByLinkDetail.restoreConfirmTitle}
+        question={tObj.payByLinkDetail.restoreConfirmText}
+        confirmLabel={tObj.payByLinkDetail.restoreLink}
+        confirmColor="primary"
+        confirmIcon={<RestoreIcon />}
+        busy={restoreBusy}
+        onConfirm={handleRestore}
+        onCancel={() => setRestoreDialogOpen(false)}
+      >
+        <Box sx={{ mt: 2, p: 2, borderRadius: 1, border: '1px solid', borderColor: 'divider', bgcolor: 'action.hover' }}>
+          <Typography variant="body2" color="text.secondary">
+            {tObj.payByLinkDetail.summary.shortCode}
+          </Typography>
+          <Typography variant="body2" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>
+            {link.shortCode}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            {tObj.payByLink.table.amount}
+          </Typography>
+          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+            {formatCurrency(link.amount, link.currency)}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            {tObj.payByLink.table.expires}
+          </Typography>
+          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+            {formatDateTime(link.expiresAt)}
           </Typography>
         </Box>
       </ConfirmDialog>

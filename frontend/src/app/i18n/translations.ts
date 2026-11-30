@@ -264,6 +264,11 @@ export interface TranslationDictionary {
     subtitle: string;
     copyUrl: string;
     cancelLink: string;
+    restoreLink: string;
+    restoreConfirmTitle: string;
+    restoreConfirmText: string;
+    linkRestoredSuccess: string;
+    linkRestoreFailed: string;
     /**
      * Панель у истёкшей и отменённой ссылки: кнопка открывает форму создания на странице
      * Pay by Link, заполненную полями этой ссылки (терминал — только если он активен).
@@ -1108,6 +1113,11 @@ export const translations: Record<Language, TranslationDictionary> = {
       subtitle: 'Inspect payment link specifications, execution history and DMS status.',
       copyUrl: 'Copy Link URL',
       cancelLink: 'Cancel Link',
+      restoreLink: 'Restore Link',
+      restoreConfirmTitle: 'Restore Payment Link?',
+      restoreConfirmText: 'The link becomes active again: customers can pay with it until it expires.',
+      linkRestoredSuccess: 'Payment link restored',
+      linkRestoreFailed: 'Could not restore the payment link',
       quickActions: 'Quick Actions',
       createSameLink: 'Create New Link (Same Details)',
       tabs: {
@@ -1883,6 +1893,11 @@ export const translations: Record<Language, TranslationDictionary> = {
       subtitle: 'Ödəniş linkinin parametrlərinə, icra tarixçəsinə və DMS statusuna baxın.',
       copyUrl: 'Link URL-ni Kopyala',
       cancelLink: 'Linki Ləğv Et',
+      restoreLink: 'Linki Bərpa Et',
+      restoreConfirmTitle: 'Ödəniş linki bərpa edilsin?',
+      restoreConfirmText: 'Link yenidən aktiv olur: müştərilər onun müddəti bitənədək bu linklə ödəniş edə biləcəklər.',
+      linkRestoredSuccess: 'Ödəniş linki bərpa edildi',
+      linkRestoreFailed: 'Ödəniş linkini bərpa etmək mümkün olmadı',
       quickActions: 'Sürətli Əməliyyatlar',
       createSameLink: 'Eyni Məlumatlarla Yeni Link Yarat',
       tabs: {
@@ -2658,6 +2673,11 @@ export const translations: Record<Language, TranslationDictionary> = {
       subtitle: 'Просмотр спецификаций ссылки, истории ее выполнения и статуса DMS.',
       copyUrl: 'Скопировать URL',
       cancelLink: 'Отменить ссылку',
+      restoreLink: 'Восстановить ссылку',
+      restoreConfirmTitle: 'Восстановить платёжную ссылку?',
+      restoreConfirmText: 'Ссылка снова станет активной: клиенты смогут оплатить по ней до окончания срока действия.',
+      linkRestoredSuccess: 'Платёжная ссылка восстановлена',
+      linkRestoreFailed: 'Не удалось восстановить платёжную ссылку',
       quickActions: 'Быстрые действия',
       createSameLink: 'Создать новую ссылку с теми же данными',
       tabs: {
