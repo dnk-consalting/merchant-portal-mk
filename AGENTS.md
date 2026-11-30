@@ -199,7 +199,9 @@ export JWT_SECRET="$(openssl rand -base64 48)"   # одно значение н�
    после logout, блокировки, удаления или конца сессии.
 5. **Все ответы об ошибках** идут через `common.exception.GlobalExceptionHandler` в формате
    `ErrorResponse { timestamp, status, error, message, path }`. Новые исключения — наследники
-   из `common.exception`, не `ResponseStatusException`.
+   из `common.exception`, не `ResponseStatusException`. Отказ, который экран переводит, несёт ещё `code`
+   (конструктор исключения с кодом; без кода поля в ответе нет, Р-145): `message` остаётся английским, перевод —
+   по коду во фронтенде (`utils/authError.ts`), незнакомый код — текстом сервера.
 
    | Исключение | HTTP |
    |:---|:---|

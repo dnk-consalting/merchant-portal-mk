@@ -17,6 +17,7 @@ import az.millikart.auth.dto.MfaVerifyRequest;
 import az.millikart.auth.dto.PasswordResetConfirmRequest;
 import az.millikart.auth.dto.PasswordResetRequest;
 import az.millikart.auth.dto.RefreshRequest;
+import az.millikart.auth.exception.AuthErrorCode;
 import az.millikart.auth.repository.UserRepository;
 import az.millikart.auth.security.BackupCodes;
 import az.millikart.auth.security.LoginRateLimiter;
@@ -204,25 +205,25 @@ public class AuthService {
         Instant now = Instant.now();
         PasswordResetToken token = passwordReset.findLive(request.token(), now).orElseThrow(() -> {
             log.warn("Password reset refused: unknown, used or expired link");
-            return new BusinessException(INVALID_RESET_LINK);
+            return new BusinessException(AuthErrorCode.INVALID_RESET_LINK.name(), INVALID_RESET_LINK);
         });
         String login = userRepository.findUsernameById(token.getUserId())
-                .orElseThrow(() -> new BusinessException(INVALID_RESET_LINK));
+                .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_RESET_LINK.name(), INVALID_RESET_LINK));
 
         try (LoginRateLimiter.Attempt ignored = rateLimiter.begin(clientIp, login)) {
             User user = userRepository.findForLoginByUsername(login)
-                    .orElseThrow(() -> new BusinessException(INVALID_RESET_LINK));
+                    .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_RESET_LINK.name(), INVALID_RESET_LINK));
             // Роль, статус и фактор — и при подтверждении: за время жизни ссылки учётка могла перестать подходить.
             String refusal = resetRefusal(user);
             if (refusal != null) {
                 auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.PASSWORD_RESET, login,
                         user.getCompanyId(), "Password reset refused: " + refusal);
-                throw new BusinessException(INVALID_RESET_LINK);
+                throw new BusinessException(AuthErrorCode.INVALID_RESET_LINK.name(), INVALID_RESET_LINK);
             }
             if (user.getLockoutUntil() != null && user.getLockoutUntil().isAfter(now)) {
                 auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.PASSWORD_RESET, login,
                         user.getCompanyId(), "Password reset refused: account locked until " + user.getLockoutUntil());
-                throw new BusinessException(ACCOUNT_LOCKED_PREFIX + tryAgainIn(user.getLockoutUntil(), now));
+                throw accountLocked(user.getLockoutUntil(), now);
             }
             if (user.getLockoutUntil() != null) {
                 user.setLockoutUntil(null);
@@ -238,7 +239,7 @@ public class AuthService {
                 registerFailedAttempt(user, login, clientIp, false, now, what);
                 auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.PASSWORD_RESET, login,
                         user.getCompanyId(), "Password reset refused: wrong " + what);
-                throw new BusinessException(INVALID_CODE);
+                throw new BusinessException(AuthErrorCode.INVALID_CODE.name(), INVALID_CODE);
             }
             // Принятый код из приложения не принимается второй раз, даже если пароль ниже отвергнут.
             step.ifPresent(user::setMfaLastStep);
@@ -246,11 +247,11 @@ public class AuthService {
             passwordHistory.requireNotRecent(user, request.newPassword());
             if (!passwordReset.consume(token.getId(), now)) {
                 log.warn("Password reset of user ID {} refused: its link was used by a concurrent request", user.getId());
-                throw new BusinessException(INVALID_RESET_LINK);
+                throw new BusinessException(AuthErrorCode.INVALID_RESET_LINK.name(), INVALID_RESET_LINK);
             }
             if (backupCode.isPresent() && !mfaService.useBackupCode(backupCode.get(), now)) {
                 log.warn("Backup code of user ID {} was used by a concurrent request", user.getId());
-                throw new BusinessException(INVALID_CODE);
+                throw new BusinessException(AuthErrorCode.INVALID_CODE.name(), INVALID_CODE);
             }
 
             passwordHistory.rememberCurrent(user, now);
@@ -330,7 +331,7 @@ public class AuthService {
                 .orElseThrow(() -> {
                     log.warn("Second-factor set-up refused: user {} is not active or must change the password",
                             challenge.getUserId());
-                    return new UnauthorizedException(INVALID_SIGN_IN_STEP);
+                    return new UnauthorizedException(AuthErrorCode.INVALID_SIGN_IN_STEP.name(), INVALID_SIGN_IN_STEP);
                 });
         if (user.getMfaEnabledAt() != null) {
             log.warn("Second-factor set-up refused: user ID {} has it set up already", user.getId());
@@ -350,25 +351,25 @@ public class AuthService {
         Instant now = Instant.now();
         MfaChallenge challenge = liveChallenge(request.mfaToken(), now);
         String login = userRepository.findUsernameById(challenge.getUserId())
-                .orElseThrow(() -> new UnauthorizedException(INVALID_SIGN_IN_STEP));
+                .orElseThrow(() -> new UnauthorizedException(AuthErrorCode.INVALID_SIGN_IN_STEP.name(), INVALID_SIGN_IN_STEP));
 
         try (LoginRateLimiter.Attempt ignored = rateLimiter.begin(clientIp, login)) {
             User user = userRepository.findForLoginByUsername(login)
-                    .orElseThrow(() -> new UnauthorizedException(INVALID_SIGN_IN_STEP));
+                    .orElseThrow(() -> new UnauthorizedException(AuthErrorCode.INVALID_SIGN_IN_STEP.name(), INVALID_SIGN_IN_STEP));
             // Пароль сбросили после шага: его вход принадлежит старому паролю.
             if (user.isPasswordChangeRequired()) {
                 log.warn("Second-factor code refused: user ID {} must change the password", user.getId());
-                throw new UnauthorizedException(INVALID_SIGN_IN_STEP);
+                throw new UnauthorizedException(AuthErrorCode.INVALID_SIGN_IN_STEP.name(), INVALID_SIGN_IN_STEP);
             }
             if (!STATUS_ACTIVE.equals(user.getStatus())) {
                 auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.LOGIN, login, user.getCompanyId(),
                         "Login refused: account status " + user.getStatus());
-                throw new BusinessException(ACCOUNT_NOT_ACTIVE);
+                throw new BusinessException(AuthErrorCode.ACCOUNT_NOT_ACTIVE.name(), ACCOUNT_NOT_ACTIVE);
             }
             if (user.getLockoutUntil() != null && user.getLockoutUntil().isAfter(now)) {
                 auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.LOGIN, login, user.getCompanyId(),
                         "Login refused: account locked until " + user.getLockoutUntil());
-                throw new BusinessException(ACCOUNT_LOCKED_PREFIX + tryAgainIn(user.getLockoutUntil(), now));
+                throw accountLocked(user.getLockoutUntil(), now);
             }
             if (user.getLockoutUntil() != null) {
                 // Локаут истёк: попытка ниже считается с нуля, как у пароля.
@@ -376,7 +377,7 @@ public class AuthService {
                 user.setFailedLoginAttempts(0);
             }
             if (user.getMfaSecret() == null) {
-                throw new BusinessException("Set up the second factor first");
+                throw new BusinessException(AuthErrorCode.MFA_NOT_SET_UP.name(), "Set up the second factor first");
             }
 
             // Не 6 цифр — резервный код (Р-142); им подключение не завершить: до него кодов нет.
@@ -415,7 +416,7 @@ public class AuthService {
         consumeStep(challenge, user, now);
         if (!mfaService.useBackupCode(backupCode.get(), now)) {
             log.warn("Backup code of user ID {} was used by a concurrent sign-in", user.getId());
-            throw new UnauthorizedException(INVALID_SIGN_IN_STEP);
+            throw new UnauthorizedException(AuthErrorCode.INVALID_SIGN_IN_STEP.name(), INVALID_SIGN_IN_STEP);
         }
         clearFailures(user, clientIp, user.getUsername());
         long left = mfaService.backupCodesLeft(user.getId());
@@ -433,14 +434,14 @@ public class AuthService {
         registerFailedAttempt(user, user.getUsername(), clientIp, false, now, "second-factor code");
         auditLogService.logDenied(AuditEntity.AUTH, user.getUsername(), AuditAction.LOGIN, user.getUsername(),
                 user.getCompanyId(), details);
-        return new BusinessException(INVALID_CODE);
+        return new BusinessException(AuthErrorCode.INVALID_CODE.name(), INVALID_CODE);
     }
 
     private void consumeStep(MfaChallenge challenge, User user, Instant now) {
         if (!mfaService.consumeChallenge(challenge.getId(), now)) {
             log.warn("Second-factor code of user ID {} accepted, but its sign-in step is already used or expired",
                     user.getId());
-            throw new UnauthorizedException(INVALID_SIGN_IN_STEP);
+            throw new UnauthorizedException(AuthErrorCode.INVALID_SIGN_IN_STEP.name(), INVALID_SIGN_IN_STEP);
         }
     }
 
@@ -466,14 +467,14 @@ public class AuthService {
                 throw new BusinessException("The second factor is not set up");
             }
             if (user.getLockoutUntil() != null && user.getLockoutUntil().isAfter(now)) {
-                throw new BusinessException(ACCOUNT_LOCKED_PREFIX + tryAgainIn(user.getLockoutUntil(), now));
+                throw accountLocked(user.getLockoutUntil(), now);
             }
             OptionalLong step = mfaService.acceptedStep(user, request.code(), now);
             if (step.isEmpty()) {
                 registerFailedAttempt(user, login, clientIp, false, now, "second-factor code");
                 auditLogService.logDenied(AuditEntity.USER, user.getId().toString(), AuditAction.MFA_BACKUP_CODES,
                         login, user.getCompanyId(), "New backup codes refused: wrong second-factor code");
-                throw new BusinessException(INVALID_CODE);
+                throw new BusinessException(AuthErrorCode.INVALID_CODE.name(), INVALID_CODE);
             }
             user.setMfaLastStep(step.getAsLong());
             clearFailures(user, clientIp, login);
@@ -508,7 +509,7 @@ public class AuthService {
     private MfaChallenge liveChallenge(String rawToken, Instant now) {
         return mfaService.findLiveChallenge(rawToken, now).orElseThrow(() -> {
             log.warn("Second-factor step refused: unknown, used or expired sign-in step");
-            return new UnauthorizedException(INVALID_SIGN_IN_STEP);
+            return new UnauthorizedException(AuthErrorCode.INVALID_SIGN_IN_STEP.name(), INVALID_SIGN_IN_STEP);
         });
     }
 
@@ -529,7 +530,7 @@ public class AuthService {
                 auditLogService.logDenied(AuditEntity.AUTH, cleanEmail, AuditAction.LOGIN, cleanEmail, null,
                         "Login refused: no such account");
                 log.warn("Login failed: username {} not found", cleanEmail);
-                throw new BusinessException(INVALID_CREDENTIALS);
+                throw new BusinessException(AuthErrorCode.INVALID_CREDENTIALS.name(), INVALID_CREDENTIALS);
             }
 
             boolean lockedOut = user.getLockoutUntil() != null && user.getLockoutUntil().isAfter(now);
@@ -544,7 +545,7 @@ public class AuthService {
                 registerFailedAttempt(user, cleanEmail, clientIp, lockedOut, now, "password");
                 auditLogService.logDenied(AuditEntity.AUTH, cleanEmail, AuditAction.LOGIN, cleanEmail, user.getCompanyId(),
                         "Login refused: wrong password");
-                throw new BusinessException(INVALID_CREDENTIALS);
+                throw new BusinessException(AuthErrorCode.INVALID_CREDENTIALS.name(), INVALID_CREDENTIALS);
             }
 
             // Пароль верен: ответы ниже идут владельцу аккаунта и могут быть точными.
@@ -552,13 +553,13 @@ public class AuthService {
                 log.warn("Login blocked: account {} is locked until {}", cleanEmail, user.getLockoutUntil());
                 auditLogService.logDenied(AuditEntity.AUTH, cleanEmail, AuditAction.LOGIN, cleanEmail, user.getCompanyId(),
                         "Login refused: account locked until " + user.getLockoutUntil());
-                throw new BusinessException(ACCOUNT_LOCKED_PREFIX + tryAgainIn(user.getLockoutUntil(), now));
+                throw accountLocked(user.getLockoutUntil(), now);
             }
             if (!STATUS_ACTIVE.equals(user.getStatus())) {
                 log.warn("Login blocked: account {} is in status {}", cleanEmail, user.getStatus());
                 auditLogService.logDenied(AuditEntity.AUTH, cleanEmail, AuditAction.LOGIN, cleanEmail, user.getCompanyId(),
                         "Login refused: account status " + user.getStatus());
-                throw new BusinessException(ACCOUNT_NOT_ACTIVE);
+                throw new BusinessException(AuthErrorCode.ACCOUNT_NOT_ACTIVE.name(), ACCOUNT_NOT_ACTIVE);
             }
 
             // Со вторым фактором неудачи снимает только принятый код: иначе верный пароль между неверными кодами
@@ -634,6 +635,12 @@ public class AuthService {
     }
 
     // Округление вверх: никогда не «попробуйте прямо сейчас».
+    // Остаток блокировки — ещё и в Retry-After: экран переводит фразу, а минуты показывает отдельно (Р-145).
+    private static BusinessException accountLocked(Instant lockoutUntil, Instant now) {
+        return new BusinessException(AuthErrorCode.ACCOUNT_LOCKED.name(),
+                ACCOUNT_LOCKED_PREFIX + tryAgainIn(lockoutUntil, now), Duration.between(now, lockoutUntil));
+    }
+
     private static String tryAgainIn(Instant lockoutUntil, Instant now) {
         long minutes = Math.max(1, (Duration.between(now, lockoutUntil).getSeconds() + 59) / 60);
         return "Please try again in " + minutes + (minutes == 1 ? " minute." : " minutes.");

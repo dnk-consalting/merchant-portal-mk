@@ -16,6 +16,8 @@ import {
 import { Visibility as VisibilityIcon, VisibilityOff as VisibilityOffIcon } from '@mui/icons-material';
 import { confirmPasswordReset } from '../api/passwordReset';
 import { meetsPasswordPolicy } from '../utils/password';
+import { NO_ERROR, readAuthFailure, type AuthFailure } from '../utils/authError';
+import { LockedRetryIn } from '../components/LockedRetryIn';
 import { useLanguage } from '../context/LanguageContext';
 import logoUrl from '../assets/millikart-logo.png';
 
@@ -36,7 +38,9 @@ export const ResetPasswordPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState('');
   const [useBackupCode, setUseBackupCode] = useState(false);
-  const [error, setError] = useState('');
+  const [errorNotice, setErrorNotice] = useState<AuthFailure>(NO_ERROR);
+  const error = errorNotice.text;
+  const setError = (text: string) => setErrorNotice({ text, retryInMinutes: null });
   const [isLoading, setIsLoading] = useState(false);
 
   // Токен не остаётся в адресной строке и истории браузера.
@@ -73,8 +77,8 @@ export const ResetPasswordPage: React.FC = () => {
         setError(tObj.auth.networkError);
         return;
       }
-      const message = axios.isAxiosError(err) ? err.response?.data?.message : undefined;
-      setError(typeof message === 'string' && message ? message : tObj.auth.resetFailed);
+      // Отказ сервера — переводом по коду (Р-145).
+      setErrorNotice(readAuthFailure(err, tObj.auth.serverErrors) ?? { text: tObj.auth.resetFailed, retryInMinutes: null });
     }
   };
 
@@ -109,6 +113,7 @@ export const ResetPasswordPage: React.FC = () => {
         {error && (
           <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>
             {error}
+            <LockedRetryIn minutes={errorNotice.retryInMinutes} />
           </Alert>
         )}
 

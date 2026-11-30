@@ -4,6 +4,7 @@ import type { TerminalStatus } from '../types/dto';
 import type { EcomOperationKind, EcomStatus, EcomPaymentType } from '../types/ecom';
 import type { Role } from '../types/role';
 import type { AuditActionCode, AuditEntityCode, IntegrityProblemKind } from '../types/audit';
+import type { AuthErrorCode } from '../utils/authError';
 
 export type Language = 'en' | 'az' | 'ru';
 
@@ -810,6 +811,10 @@ export interface TranslationDictionary {
     resetUseBackupCode: string;
     resetFailed: string;
     resetRequestFailed: string;
+    /** Отказы сервиса по коду ответа (Р-145): новый код в `utils/authError.ts` — и `tsc` потребует перевод. */
+    serverErrors: Record<AuthErrorCode, string>;
+    /** Подпись к остатку блокировки учётки; число и единица — отдельно, фраз с подстановкой нет. */
+    lockedRetryIn: string;
   };
   errors: {
     forbiddenTitle: string;
@@ -1601,6 +1606,18 @@ export const translations: Record<Language, TranslationDictionary> = {
       resetUseBackupCode: 'No access to your phone? Confirm with a backup code',
       resetFailed: 'Could not change the password. Try again later.',
       resetRequestFailed: 'Could not send the request. Try again later.',
+      serverErrors: {
+        INVALID_CREDENTIALS: 'Invalid email or password.',
+        ACCOUNT_LOCKED: 'The account is temporarily locked after several failed sign-in attempts.',
+        ACCOUNT_NOT_ACTIVE: 'The account is not active. Contact your administrator.',
+        INVALID_CODE: 'Invalid code.',
+        INVALID_RESET_LINK: 'The password reset link is invalid or has expired. Request a new one.',
+        PASSWORD_RECENTLY_USED: 'The new password must differ from your last 4 passwords.',
+        TOO_MANY_ATTEMPTS: 'Too many sign-in attempts. Try again later.',
+        INVALID_SIGN_IN_STEP: 'The sign-in step has expired. Sign in again.',
+        MFA_NOT_SET_UP: 'Set up the second factor first.',
+      },
+      lockedRetryIn: 'You can try again in',
     },
     errors: {
       forbiddenTitle: 'Access denied',
@@ -2360,6 +2377,18 @@ export const translations: Record<Language, TranslationDictionary> = {
       resetUseBackupCode: 'Telefona çıxış yoxdur? Ehtiyat kodla təsdiqləyin',
       resetFailed: 'Parolu dəyişmək alınmadı. Bir az sonra yenidən cəhd edin.',
       resetRequestFailed: 'Sorğunu göndərmək alınmadı. Bir az sonra yenidən cəhd edin.',
+      serverErrors: {
+        INVALID_CREDENTIALS: 'E-poçt və ya parol yanlışdır.',
+        ACCOUNT_LOCKED: 'Bir neçə uğursuz giriş cəhdindən sonra hesab müvəqqəti bloklanıb.',
+        ACCOUNT_NOT_ACTIVE: 'Hesab aktiv deyil. Administratorla əlaqə saxlayın.',
+        INVALID_CODE: 'Kod yanlışdır.',
+        INVALID_RESET_LINK: 'Parolun bərpası linki etibarsızdır və ya vaxtı bitib. Yenisini sorğulayın.',
+        PASSWORD_RECENTLY_USED: 'Yeni parol son 4 parolunuzdan fərqli olmalıdır.',
+        TOO_MANY_ATTEMPTS: 'Həddən artıq giriş cəhdi. Bir az sonra yenidən cəhd edin.',
+        INVALID_SIGN_IN_STEP: 'Giriş addımının vaxtı bitib. Yenidən daxil olun.',
+        MFA_NOT_SET_UP: 'Əvvəlcə ikinci faktoru qoşun.',
+      },
+      lockedRetryIn: 'Yenidən cəhd etmək olar',
     },
     errors: {
       forbiddenTitle: 'Giriş qadağandır',
@@ -3119,6 +3148,18 @@ export const translations: Record<Language, TranslationDictionary> = {
       resetUseBackupCode: 'Нет доступа к телефону? Подтвердить резервным кодом',
       resetFailed: 'Не удалось сменить пароль. Повторите попытку позже.',
       resetRequestFailed: 'Не удалось отправить запрос. Повторите попытку позже.',
+      serverErrors: {
+        INVALID_CREDENTIALS: 'Неверный email или пароль.',
+        ACCOUNT_LOCKED: 'Учётная запись временно заблокирована после нескольких неудачных попыток входа.',
+        ACCOUNT_NOT_ACTIVE: 'Учётная запись не активна. Обратитесь к администратору.',
+        INVALID_CODE: 'Неверный код.',
+        INVALID_RESET_LINK: 'Ссылка для восстановления пароля недействительна или устарела. Запросите новую.',
+        PASSWORD_RECENTLY_USED: 'Новый пароль должен отличаться от четырёх последних.',
+        TOO_MANY_ATTEMPTS: 'Слишком много попыток входа. Повторите позже.',
+        INVALID_SIGN_IN_STEP: 'Шаг входа устарел. Войдите снова.',
+        MFA_NOT_SET_UP: 'Сначала подключите второй фактор.',
+      },
+      lockedRetryIn: 'Повторить можно через',
     },
     errors: {
       forbiddenTitle: 'Нет доступа',

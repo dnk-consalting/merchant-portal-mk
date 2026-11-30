@@ -135,7 +135,8 @@ public class AuthIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginRequest)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is("Invalid username or password")));
+                .andExpect(jsonPath("$.message", is("Invalid username or password")))
+                .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")));
     }
 
     @Test
@@ -551,7 +552,8 @@ public class AuthIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(invalidLogin)))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.message", is(INVALID_CREDENTIALS)));
+                    .andExpect(jsonPath("$.message", is(INVALID_CREDENTIALS)))
+                    .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")));
         }
 
         // Аккаунт заблокирован на 30 минут (PCI-DSS 8.3.4) — без изменений, Р-28.
@@ -565,7 +567,8 @@ public class AuthIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalidLogin)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is(INVALID_CREDENTIALS)));
+                .andExpect(jsonPath("$.message", is(INVALID_CREDENTIALS)))
+                .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")));
 
         // Блокировка при этом не сдвинулась вперёд: 30 минут от 6-го отказа, Р-28.
         Assertions.assertEquals(locked.getLockoutUntil(),
@@ -598,6 +601,7 @@ public class AuthIntegrationTest {
         MvcResult result = login("blocked@comp01.com", "WrongPass123!", "203.0.113.14")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", is(INVALID_CREDENTIALS)))
+                .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")))
                 .andReturn();
 
         assertSaysNothingAboutTheStatus(result);
@@ -614,6 +618,7 @@ public class AuthIntegrationTest {
         MvcResult result = login("blocked@comp01.com", "BlockedPass123!", "203.0.113.15")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", is("Account is not active. Please contact your administrator.")))
+                .andExpect(jsonPath("$.code", is("ACCOUNT_NOT_ACTIVE")))
                 .andReturn();
 
         assertSaysNothingAboutTheStatus(result);
@@ -626,7 +631,8 @@ public class AuthIntegrationTest {
 
         login("admin@millikart.az", "WrongPass123!", "203.0.113.16")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is(INVALID_CREDENTIALS)));
+                .andExpect(jsonPath("$.message", is(INVALID_CREDENTIALS)))
+                .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")));
     }
 
     // Вторая половина пары: доказательство, что блокировка реальна, и принятая остаточная утечка.
@@ -638,6 +644,8 @@ public class AuthIntegrationTest {
         login("admin@millikart.az", ADMIN_PASSWORD, "203.0.113.16")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", containsString("Account is locked due to multiple failed login attempts.")))
+                .andExpect(jsonPath("$.code", is("ACCOUNT_LOCKED")))
+                .andExpect(header().exists("Retry-After"))
                 .andExpect(jsonPath("$.message", containsString("minutes")));
     }
 
@@ -650,7 +658,8 @@ public class AuthIntegrationTest {
 
         login("admin@millikart.az", "WrongPass123!", "203.0.113.161")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is(INVALID_CREDENTIALS)));
+                .andExpect(jsonPath("$.message", is(INVALID_CREDENTIALS)))
+                .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")));
 
         User user = userRepository.findByUsername("admin@millikart.az").orElseThrow();
         Assertions.assertEquals(1, user.getFailedLoginAttempts());
@@ -681,6 +690,7 @@ public class AuthIntegrationTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
                 .andExpect(jsonPath("$.message", is("Too many login attempts. Please try again later.")))
+                .andExpect(jsonPath("$.code", is("TOO_MANY_ATTEMPTS")))
                 .andExpect(jsonPath("$.status", is(429)));
     }
 

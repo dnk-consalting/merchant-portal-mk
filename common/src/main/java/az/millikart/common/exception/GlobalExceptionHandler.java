@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -39,7 +40,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(UnauthorizedException.class)
     public ResponseEntity<ErrorResponse> handleUnauthorized(UnauthorizedException ex, HttpServletRequest request) {
-        return build(HttpStatus.UNAUTHORIZED, ex.getMessage(), request);
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(body(HttpStatus.UNAUTHORIZED, ex.getMessage(), ex.getCode(), request));
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
@@ -47,9 +49,14 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), request);
     }
 
+    // Retry-After у 400 — только у отказа, который сам называет срок: блокировка учётки после неудач (Р-145).
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException ex, HttpServletRequest request) {
-        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.BAD_REQUEST);
+        if (ex.getRetryAfter() != null) {
+            response.header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds(ex.getRetryAfter())));
+        }
+        return response.body(body(HttpStatus.BAD_REQUEST, ex.getMessage(), ex.getCode(), request));
     }
 
     // 502, а не 400: 400 сказал бы мерчанту, что операцию безопасно повторить, а у эквайера она могла
@@ -74,15 +81,19 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), request);
     }
 
-    // Тело 429 без счётчиков и порогов: иначе вызывающий держится прямо под лимитом. Retry-After не
-    // меньше 1: 0 читается как «повторяй сейчас».
+    // Тело 429 без счётчиков и порогов: иначе вызывающий держится прямо под лимитом.
     @ExceptionHandler(TooManyRequestsException.class)
     public ResponseEntity<ErrorResponse> handleTooManyRequests(TooManyRequestsException ex, HttpServletRequest request) {
-        long retryAfterSeconds = Math.max(1, ex.getRetryAfter().toSeconds());
+        long retryAfterSeconds = retryAfterSeconds(ex.getRetryAfter());
         log.warn("Refused {} {} as too frequent; Retry-After: {}s", request.getMethod(), request.getRequestURI(), retryAfterSeconds);
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds))
-                .body(body(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), request));
+                .body(body(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), ex.getCode(), request));
+    }
+
+    // Не меньше 1: 0 читается как «повторяй сейчас».
+    private static long retryAfterSeconds(Duration retryAfter) {
+        return Math.max(1, retryAfter.toSeconds());
     }
 
     @ExceptionHandler(OptimisticLockingFailureException.class)
@@ -266,12 +277,17 @@ public class GlobalExceptionHandler {
 
     // Единая форма любого ответа об ошибке.
     private ErrorResponse body(HttpStatus status, String message, HttpServletRequest request) {
+        return body(status, message, null, request);
+    }
+
+    private ErrorResponse body(HttpStatus status, String message, String code, HttpServletRequest request) {
         return new ErrorResponse(
                 Instant.now(),
                 status.value(),
                 status.getReasonPhrase(),
                 message,
-                request.getRequestURI()
+                request.getRequestURI(),
+                code
         );
     }
 }
