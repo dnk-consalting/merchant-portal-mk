@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
@@ -35,6 +36,9 @@ public class PasswordResetMailer {
 
     // Очередь писем, ждущих отправки. Переполнение — тот же сбой отправки, а не ожидание запроса.
     private static final int QUEUE_CAPACITY = 100;
+
+    // Ответ SMTP-сервера бывает многострочным; в строку лога и в details журнала — одной строкой и не длиннее.
+    private static final int REASON_MAX = 300;
 
     private final ObjectProvider<JavaMailSender> mailSender;
     private final PasswordResetService passwordReset;
@@ -91,7 +95,7 @@ public class PasswordResetMailer {
                 backup code.
                 If you did not request this, ignore this email — your password will not change.
                 """.formatted(url, minutes);
-        submit(to, "Parolun bərpası · Password reset", text, "reset link", tokenId);
+        submit(to, "Parolun bərpası · Password reset", text, "link", tokenId);
     }
 
     // После смены пароля по ссылке: законный владелец узнаёт о захвате сразу, а не при следующем входе.
@@ -109,7 +113,7 @@ public class PasswordResetMailer {
                 Your MilliKart Merchant Portal password was changed with a link sent by email.
                 If this was not you, contact your administrator at once.
                 """;
-        submit(to, "Parolunuz dəyişdirildi · Your password was changed", text, "password-changed notice", null);
+        submit(to, "Parolunuz dəyişdirildi · Your password was changed", text, "notice", null);
     }
 
     private void submit(String to, String subject, String text, String what, UUID tokenIdToVoidOnFailure) {
@@ -145,8 +149,7 @@ public class PasswordResetMailer {
             sender.send(message);
             log.info("Password reset {} sent to {}", what, to);
         } catch (RuntimeException e) {
-            // Текст ошибки SMTP — без тела письма: ссылки в нём нет.
-            failed(to, what, tokenIdToVoidOnFailure, e.getClass().getSimpleName() + ": " + e.getMessage());
+            failed(to, what, tokenIdToVoidOnFailure, reasonOf(e));
         }
     }
 
@@ -170,6 +173,15 @@ public class PasswordResetMailer {
         } else {
             log.warn("Password reset {} to {} not sent: {}", what, to, reason);
         }
+    }
+
+    // Причина — из самой глубокой ошибки: обёртка Spring говорит «Authentication failed», а ответ сервера
+    // («535-5.7.8 Username and Password not accepted») лежит в причине. Тела письма и пароля в ней нет.
+    static String reasonOf(Throwable failure) {
+        Throwable cause = NestedExceptionUtils.getMostSpecificCause(failure);
+        String message = cause.getMessage() == null ? "" : cause.getMessage().replaceAll("\\s+", " ").trim();
+        String reason = cause.getClass().getSimpleName() + (message.isEmpty() ? "" : ": " + message);
+        return reason.length() > REASON_MAX ? reason.substring(0, REASON_MAX) + "…" : reason;
     }
 
     // Один сигнал на окно и на экземпляр: сбой SMTP на сотне запросов — одна тревога, а не сотня.
