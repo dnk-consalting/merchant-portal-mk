@@ -70,12 +70,9 @@ class TxpgTransactionRepositoryTest {
             Assertions.assertFalse(sql.contains("login"), sql);
             // Пустой статус — незнакомый (Р-71): без is null NULL not in (…) прятал заказ из страницы, итогов и
             // карточки (ECOM-NULL-STATUS).
-            Assertions.assertTrue(sql.contains("and (o.status is null or o.status not in (:unfinished_statuses) or "), sql);
-            // Р-76: исключение для Authorized со списанием — во всех трёх, иначе итоги разойдутся со страницей.
-            Assertions.assertTrue(sql.contains("o.status = 'Authorized'"), sql);
+            Assertions.assertTrue(sql.contains("and (o.status is null or o.status not in (:unfinished_statuses))"), sql);
             Assertions.assertEquals(MERCHANTS, query.params().getValue("merchant_rids"));
-            Assertions.assertEquals(List.of("Preparing", "Authorized", "Expired"),
-                    query.params().getValue("unfinished_statuses"));
+            Assertions.assertEquals(List.of("Preparing", "Expired"), query.params().getValue("unfinished_statuses"));
         }
     }
 
@@ -198,17 +195,22 @@ class TxpgTransactionRepositoryTest {
         Assertions.assertTrue(sql.endsWith("order by o.id desc, tr.origtime, tr.ridbyacq"), sql);
     }
 
-    // Р-76: при мультиклиринге заказ после списания остаётся Authorized. Скрыт только Authorized без
-    // одобренного списания — признак строится из EcomOperationKind.CAPTURE_SIGNS, обе пары словаря (Р-86).
+    // Р-147: холд без списания виден в странице, итогах и карточке — иначе его нечем списать из карточки
+    // заказа (Р-125). Ловит возврат Authorized в незавершённые или условие «только со списанием».
     @Test
-    void anAuthorizedOrderIsHiddenOnlyUntilSomethingIsCaptured() {
-        repository.findOrderIds(filter(Instant.parse("2026-09-01T00:00:00Z"), NOW), null, 26);
+    void anAuthorizedOrderIsShownBeforeAnythingIsCaptured() {
+        EcomTransactionFilter filter = filter(Instant.parse("2026-09-01T00:00:00Z"), NOW);
+        repository.findOrderIds(filter, null, 26);
+        repository.findRows(List.of(175533L), MERCHANTS, null);
+        repository.streamPeriodRows(filter, row -> { });
 
-        String sql = capturedQueries().get(0).sql().replaceAll("\\s+", " ");
-        Assertions.assertTrue(sql.contains("o.status not in (:unfinished_statuses) or (o.status = 'Authorized' "
-                + "and exists (select 1 from TXPG.tran c where c.orderid = o.id "
-                + "and ((c.trantype = 'Purchase' and c.phase = 'Clearing') or (c.trantype = 'Capture' and c.phase = 'Charge')) "
-                + "and c.voidkind is null and c.pmoresultcode = 'Approved')))"), sql);
+        List<Captured> queries = capturedQueries();
+        Assertions.assertEquals(3, queries.size());
+        for (Captured query : queries) {
+            String sql = query.sql().replaceAll("\\s+", " ");
+            Assertions.assertFalse(sql.contains("Authorized"), sql);
+            Assertions.assertFalse(((List<String>) query.params().getValue("unfinished_statuses")).contains("Authorized"));
+        }
     }
 
     // Даты шлюза — местное время Баку без пояса: полночь по Баку — это 20:00 UTC накануне.

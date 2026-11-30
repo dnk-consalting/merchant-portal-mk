@@ -20,7 +20,7 @@ public enum EcomOperationKind {
     // Не разобрано: в истории видна, в деньги заказа не входит.
     UNKNOWN;
 
-    // Из этих же списков SQL строит признак списания (Р-76) и фильтр типа оплаты (Р-87): второго
+    // Из этих же списков SQL строит фильтр типа оплаты (Р-87): второго
     // словаря в SQL не заводить, новая пара добавляется только сюда.
     public static final List<TypePhase> AUTHORIZATION_SIGNS = List.of(
             new TypePhase("Purchase", "Auth"),

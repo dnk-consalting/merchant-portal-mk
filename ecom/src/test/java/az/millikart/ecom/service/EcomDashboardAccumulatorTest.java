@@ -50,6 +50,22 @@ class EcomDashboardAccumulatorTest {
         Assertions.assertEquals(1L, statuses.get("PARTIALLY_REFUNDED"));
     }
 
+    // Р-147: живой холд (Authorized без списания) теперь в выписке и на главной. Он заказ, но не выручка:
+    // ловит сборку, которая сочла бы авторизованную сумму списанной.
+    @Test
+    void aLiveHoldIsAnOrderButNotRevenue() {
+        EcomDashboardAccumulator accumulator = accumulate(
+                order("101", "FullyPaid", "Preparing", "10", single("10")),
+                order("102", "Authorized", "Preparing", "20", auth("20")));
+
+        CurrencyTotals azn = only(accumulator.totals(), "AZN");
+        Assertions.assertEquals(2, azn.orderCount());
+        Assertions.assertEquals(1, azn.paidCount());
+        Assertions.assertEquals(new BigDecimal("10.00"), azn.capturedAmount());
+        Assertions.assertEquals(new BigDecimal("10.00"), azn.netAmount());
+        Assertions.assertEquals(1L, accumulator.statusCounts().get("AUTHORIZED"));
+    }
+
     @Test
     void currenciesAreNeverAddedTogether() {
         EcomDashboardAccumulator accumulator = accumulate(

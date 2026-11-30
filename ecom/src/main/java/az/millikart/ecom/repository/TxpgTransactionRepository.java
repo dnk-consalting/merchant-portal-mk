@@ -28,9 +28,9 @@ import org.springframework.stereotype.Repository;
 public class TxpgTransactionRepository {
 
     // Перечислено незавершённое, а не завершённое: заказ с незнакомым статусом виден с кодом
-    // провайдера — пропавший из выписки платёж хуже лишней строки (Р-71). Authorized со списанием —
-    // исключение, см. finishedOrdersOnly (Р-76).
-    public static final List<String> UNFINISHED_ORDER_STATUSES = List.of("Preparing", "Authorized", "Expired");
+    // провайдера — пропавший из выписки платёж хуже лишней строки (Р-71). Authorized сюда не возвращать:
+    // холд без списания виден и списывается из карточки заказа (Р-147).
+    public static final List<String> UNFINISHED_ORDER_STATUSES = List.of("Preparing", "Expired");
 
     // Первая операция проходит, пока заказ жив (неоплаченный провайдер закрывает через 10 минут),
     // поэтому заказы периода ищутся по операциям не дальше суток после его конца.
@@ -203,22 +203,10 @@ public class TxpgTransactionRepository {
                 .formatted(properties.getSchema(), parameter);
     }
 
-    // При мультиклиринге заказ остаётся Authorized и после списания (Р-76). Признак списания —
-    // EcomOperationKind.CAPTURE_SIGNS, тот же список, что считает списание в деньгах (Р-86). Пустой статус —
-    // незнакомый, а не незавершённый: NULL not in (…) в SQL не истина, без is null заказ пропадал (ECOM-NULL-STATUS).
-    private String finishedOrdersOnly() {
-        String captured = anyOf("c", EcomOperationKind.CAPTURE_SIGNS);
-        return """
-                   and (o.status is null
-                        or o.status not in (:unfinished_statuses)
-                        or (o.status = 'Authorized'
-                            and exists (select 1
-                                          from %1$s.tran c
-                                         where c.orderid = o.id
-                                           and (%2$s)
-                                           and c.voidkind is null
-                                           and c.pmoresultcode = 'Approved')))
-                """.formatted(properties.getSchema(), captured);
+    // Пустой статус — незнакомый, а не незавершённый: NULL not in (…) в SQL не истина, без is null заказ
+    // пропадал (ECOM-NULL-STATUS).
+    private static String finishedOrdersOnly() {
+        return "   and (o.status is null or o.status not in (:unfinished_statuses))\n";
     }
 
     // Литералы — константы EcomOperationKind, не ввод пользователя: только поэтому они подставляются
