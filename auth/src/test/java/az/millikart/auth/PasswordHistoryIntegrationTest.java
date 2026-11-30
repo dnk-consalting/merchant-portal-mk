@@ -78,7 +78,8 @@ class PasswordHistoryIntegrationTest {
         // Текущий — FourthPassword4!, прежние — Third, Second, First: все четыре под запретом.
         for (int i = 0; i <= 3; i++) {
             changePassword(CLERK, PASSWORDS[3], PASSWORDS[i]).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.message", is(RECENT)));
+                    .andExpect(jsonPath("$.message", is(RECENT)))
+                    .andExpect(jsonPath("$.code", is("PASSWORD_RECENTLY_USED")));
         }
         changePassword(CLERK, PASSWORDS[3], PASSWORDS[4]).andExpect(status().isOk());
         // Теперь First — пятый назад: снова можно.
@@ -94,7 +95,8 @@ class PasswordHistoryIntegrationTest {
         changeOwnPassword(adminToken, PASSWORDS[1]).andExpect(status().isOk());
 
         changeOwnPassword(tokenOf(ADMIN, PASSWORDS[1]), PASSWORDS[0]).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is(RECENT)));
+                .andExpect(jsonPath("$.message", is(RECENT)))
+                .andExpect(jsonPath("$.code", is("PASSWORD_RECENTLY_USED")));
     }
 
     // Сброс чужого пароля истории не спрашивает — но пароль, который выдал администратор, владелец при
@@ -110,7 +112,8 @@ class PasswordHistoryIntegrationTest {
                 .andExpect(status().isOk());
 
         changePassword(CLERK, PASSWORDS[0], PASSWORDS[1]).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is(RECENT)));
+                .andExpect(jsonPath("$.message", is(RECENT)))
+                .andExpect(jsonPath("$.code", is("PASSWORD_RECENTLY_USED")));
         changePassword(CLERK, PASSWORDS[0], PASSWORDS[2]).andExpect(status().isOk());
     }
 

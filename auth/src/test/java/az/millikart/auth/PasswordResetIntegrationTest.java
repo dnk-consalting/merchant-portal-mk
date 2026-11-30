@@ -11,6 +11,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -166,7 +167,8 @@ class PasswordResetIntegrationTest {
         assertTrue(refreshTokenService.find(session.token()).orElseThrow().isRevoked(), "every session must end");
         assertEquals(0, liveLinks(account.id()));
         confirm(token, "AnotherPassword789!", nextCodeOf(account.secret())).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is(INVALID_LINK)));
+                .andExpect(jsonPath("$.message", is(INVALID_LINK)))
+                .andExpect(jsonPath("$.code", is("INVALID_RESET_LINK")));
 
         List<MimeMessage> emails = awaitEmails(2);
         assertTrue(emails.get(1).getSubject().contains("Your password was changed"));
@@ -236,7 +238,8 @@ class PasswordResetIntegrationTest {
         String second = linkTokenOf(awaitEmails(2).get(1));
 
         confirm(first, NEW_PASSWORD, codeOf(account.secret())).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is(INVALID_LINK)));
+                .andExpect(jsonPath("$.message", is(INVALID_LINK)))
+                .andExpect(jsonPath("$.code", is("INVALID_RESET_LINK")));
         confirm(second, NEW_PASSWORD, codeOf(account.secret())).andExpect(status().isNoContent());
     }
 
@@ -247,7 +250,8 @@ class PasswordResetIntegrationTest {
         String token = requestLink(account);
 
         confirm(token, NEW_PASSWORD, wrongCodeFor(account.secret())).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is("Invalid code")));
+                .andExpect(jsonPath("$.message", is("Invalid code")))
+                .andExpect(jsonPath("$.code", is("INVALID_CODE")));
         assertEquals(1, user(account.login()).getFailedLoginAttempts());
         assertEquals(1, liveLinks(account.id()), "a wrong code leaves the link alive");
         for (int i = 0; i < 5; i++) {
@@ -256,7 +260,9 @@ class PasswordResetIntegrationTest {
 
         assertNotNull(user(account.login()).getLockoutUntil());
         confirm(token, NEW_PASSWORD, codeOf(account.secret())).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", containsString("Account is locked")));
+                .andExpect(jsonPath("$.message", containsString("Account is locked")))
+                .andExpect(jsonPath("$.code", is("ACCOUNT_LOCKED")))
+                .andExpect(header().exists("Retry-After"));
         assertTrue(passwordEncoder.matches(PASSWORD, user(account.login()).getPasswordHash()));
         assertEquals(1, records("AUTH", "LOCKOUT", AuditOutcome.DENIED).size());
     }
@@ -282,9 +288,11 @@ class PasswordResetIntegrationTest {
         String token = requestLink(account);
 
         confirm(token, PASSWORD, wrongCodeFor(account.secret())).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is("Invalid code")));
+                .andExpect(jsonPath("$.message", is("Invalid code")))
+                .andExpect(jsonPath("$.code", is("INVALID_CODE")));
         confirm(token, PASSWORD, codeOf(account.secret())).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", containsString("must differ")));
+                .andExpect(jsonPath("$.message", containsString("must differ")))
+                .andExpect(jsonPath("$.code", is("PASSWORD_RECENTLY_USED")));
 
         assertEquals(1, liveLinks(account.id()));
         confirm(token, NEW_PASSWORD, nextCodeOf(account.secret())).andExpect(status().isNoContent());
@@ -301,11 +309,14 @@ class PasswordResetIntegrationTest {
         jdbcTemplate.update("UPDATE users SET role = 'SYSTEM_ADMIN' WHERE id = ?", promoted.id());
 
         confirm("not-a-link-token", NEW_PASSWORD, codeOf(expired.secret())).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is(INVALID_LINK)));
+                .andExpect(jsonPath("$.message", is(INVALID_LINK)))
+                .andExpect(jsonPath("$.code", is("INVALID_RESET_LINK")));
         confirm(expiredToken, NEW_PASSWORD, codeOf(expired.secret())).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is(INVALID_LINK)));
+                .andExpect(jsonPath("$.message", is(INVALID_LINK)))
+                .andExpect(jsonPath("$.code", is("INVALID_RESET_LINK")));
         confirm(promotedToken, NEW_PASSWORD, codeOf(promoted.secret())).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is(INVALID_LINK)));
+                .andExpect(jsonPath("$.message", is(INVALID_LINK)))
+                .andExpect(jsonPath("$.code", is("INVALID_RESET_LINK")));
 
         assertTrue(passwordEncoder.matches(PASSWORD, user(promoted.login()).getPasswordHash()));
         assertTrue(detailsOf(records("AUTH", "PASSWORD_RESET", AuditOutcome.DENIED), promoted.login())

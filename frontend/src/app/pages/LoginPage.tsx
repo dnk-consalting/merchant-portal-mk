@@ -11,6 +11,8 @@ import {
 } from '../auth/session';
 import { returnPathFrom } from '../auth/guards';
 import { meetsPasswordPolicy } from '../utils/password';
+import { NO_ERROR, readAuthFailure, type AuthFailure } from '../utils/authError';
+import { LockedRetryIn } from '../components/LockedRetryIn';
 import { QrCodeSvg, buildQrMatrix } from '../components/QrCodeSvg';
 import { BackupCodesList } from '../components/BackupCodesList';
 import { getPasswordResetConfig, requestPasswordReset, type PasswordResetConfig } from '../api/passwordReset';
@@ -47,7 +49,12 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
+  const [errorNotice, setErrorNotice] = useState<AuthFailure>(NO_ERROR);
+  const error = errorNotice.text;
+  const setError = (text: string) => setErrorNotice({ text, retryInMinutes: null });
+  // Отказ сервера — переводом по коду (Р-145); без ответа и текста — общий текст экрана.
+  const showServerError = (err: unknown, fallback: string) =>
+    setErrorNotice(readAuthFailure(err, tObj.auth.serverErrors) ?? { text: fallback, retryInMinutes: null });
   const [isLoading, setIsLoading] = useState(false);
   // Пароль задал не владелец (PCI DSS 8.3.5, Р-100): после верного пароля — форма смены, сессия после неё.
   // Второй фактор (PCI DSS 8.4.2, Р-141): после пароля — подключение по QR-коду или ввод кода, сессия после кода.
@@ -114,7 +121,11 @@ export const LoginPage: React.FC = () => {
       setNow(Date.now());
       setMode('resetSent');
     } catch (err: unknown) {
-      setError(axios.isAxiosError(err) && !err.response ? tObj.auth.networkError : (serverMessageOf(err) ?? tObj.auth.resetRequestFailed));
+      if (axios.isAxiosError(err) && !err.response) {
+        setError(tObj.auth.networkError);
+        return;
+      }
+      showServerError(err, tObj.auth.resetRequestFailed);
     } finally {
       setIsLoading(false);
     }
@@ -159,7 +170,7 @@ export const LoginPage: React.FC = () => {
         setError(tObj.auth.networkError);
         return;
       }
-      setError(serverMessageOf(err) ?? tObj.auth.authFailed);
+      showServerError(err, tObj.auth.authFailed);
     }
   };
 
@@ -195,7 +206,7 @@ export const LoginPage: React.FC = () => {
         setError(tObj.auth.networkError);
         return;
       }
-      setError(serverMessageOf(err) ?? tObj.auth.authFailed);
+      showServerError(err, tObj.auth.authFailed);
     }
   };
 
@@ -258,7 +269,7 @@ export const LoginPage: React.FC = () => {
         return;
       }
       setCode('');
-      setError(serverMessageOf(err) ?? tObj.auth.authFailed);
+      showServerError(err, tObj.auth.authFailed);
     }
   };
 
@@ -383,6 +394,7 @@ export const LoginPage: React.FC = () => {
         {error && (
           <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>
             {error}
+            <LockedRetryIn minutes={errorNotice.retryInMinutes} />
           </Alert>
         )}
 
@@ -669,7 +681,3 @@ export const LoginPage: React.FC = () => {
   );
 };
 
-const serverMessageOf = (err: unknown): string | null => {
-  const message = axios.isAxiosError(err) ? (err.response?.data?.message || err.response?.data?.error) : undefined;
-  return typeof message === 'string' && message ? message : null;
-};

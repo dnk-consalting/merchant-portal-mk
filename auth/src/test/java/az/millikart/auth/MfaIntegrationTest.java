@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -128,7 +129,8 @@ class MfaIntegrationTest {
         String mfaToken = step.get("mfaToken").asText();
 
         verify(mfaToken, "123456").andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is("Set up the second factor first")));
+                .andExpect(jsonPath("$.message", is("Set up the second factor first")))
+                .andExpect(jsonPath("$.code", is("MFA_NOT_SET_UP")));
 
         JsonNode setup = body(setup(mfaToken).andExpect(status().isOk()));
         String secret = setup.get("secret").asText();
@@ -155,7 +157,8 @@ class MfaIntegrationTest {
 
         // Шаг входа одноразовый, а подключённый фактор заново не выдаётся — знающий пароль не подменит телефон.
         verify(mfaToken, codeOf(secret)).andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.message", is(INVALID_STEP)));
+                .andExpect(jsonPath("$.message", is(INVALID_STEP)))
+                .andExpect(jsonPath("$.code", is("INVALID_SIGN_IN_STEP")));
         String next = body(login(MANAGER, PASSWORD).andExpect(jsonPath("$.mfaSetupRequired", is(false))))
                 .get("mfaToken").asText();
         setup(next).andExpect(status().isConflict());
@@ -169,7 +172,8 @@ class MfaIntegrationTest {
 
         String mfaToken = body(login(MANAGER, PASSWORD)).get("mfaToken").asText();
         verify(mfaToken, codeAt(secret, enrolledAt)).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is("Invalid code")));
+                .andExpect(jsonPath("$.message", is("Invalid code")))
+                .andExpect(jsonPath("$.code", is("INVALID_CODE")));
         verify(mfaToken, codeAt(secret, enrolledAt + 1)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isNotEmpty())
                 .andExpect(jsonPath("$.backupCodes", nullValue()));
@@ -194,9 +198,13 @@ class MfaIntegrationTest {
 
         assertNotNull(user(MANAGER).getLockoutUntil(), "six failures lock the account");
         verify(second, codeOf(secret)).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", containsString("Account is locked")));
+                .andExpect(jsonPath("$.message", containsString("Account is locked")))
+                .andExpect(jsonPath("$.code", is("ACCOUNT_LOCKED")))
+                .andExpect(header().exists("Retry-After"));
         login(MANAGER, PASSWORD).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", containsString("Account is locked")));
+                .andExpect(jsonPath("$.message", containsString("Account is locked")))
+                .andExpect(jsonPath("$.code", is("ACCOUNT_LOCKED")))
+                .andExpect(header().exists("Retry-After"));
         assertEquals(1, records("AUTH", "LOCKOUT").size());
         assertEquals(6, records("AUTH", "LOGIN").stream()
                 .filter(r -> "Login refused: wrong second-factor code".equals(r.getDetails())).count());
@@ -217,7 +225,8 @@ class MfaIntegrationTest {
     @Test
     void anUnknownOrExpiredStep_isRefused() throws Exception {
         verify("no-such-step", "123456").andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.message", is(INVALID_STEP)));
+                .andExpect(jsonPath("$.message", is(INVALID_STEP)))
+                .andExpect(jsonPath("$.code", is("INVALID_SIGN_IN_STEP")));
         setup("no-such-step").andExpect(status().isUnauthorized());
 
         String mfaToken = body(login(MANAGER, PASSWORD)).get("mfaToken").asText();
@@ -321,7 +330,8 @@ class MfaIntegrationTest {
 
         String step = stepOf(MANAGER);
         verify(step, codes.get(0)).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is("Invalid code")));
+                .andExpect(jsonPath("$.message", is("Invalid code")))
+                .andExpect(jsonPath("$.code", is("INVALID_CODE")));
         verify(step, "ABCD-EFGH").andExpect(status().isBadRequest());
         assertEquals(2, user(MANAGER).getFailedLoginAttempts(), "a used or wrong backup code is a failed sign-in");
         assertEquals(2, records("AUTH", "LOGIN").stream()
@@ -345,7 +355,8 @@ class MfaIntegrationTest {
         regenerate(MANAGER, oldCode).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", is("Code must be 6 digits")));
         regenerate(MANAGER, wrongCodeFor(enrolled.secret())).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is("Invalid code")));
+                .andExpect(jsonPath("$.message", is("Invalid code")))
+                .andExpect(jsonPath("$.code", is("INVALID_CODE")));
         assertEquals(1, user(MANAGER).getFailedLoginAttempts());
         assertEquals(1, records("USER", "MFA_BACKUP_CODES").stream()
                 .filter(r -> r.getOutcome() == AuditOutcome.DENIED).count());

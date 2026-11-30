@@ -107,10 +107,12 @@ class PasswordChangeIntegrationTest {
 
         // Смена — тот же вход: неверный текущий пароль считается неудачной попыткой.
         changePassword(CLERK, "WrongPassword123!", OWN_PASSWORD).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is("Invalid username or password")));
+                .andExpect(jsonPath("$.message", is("Invalid username or password")))
+                .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")));
         assertEquals(1, clerk().getFailedLoginAttempts());
         changePassword(CLERK, ISSUED_PASSWORD, ISSUED_PASSWORD).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", is("The new password must differ from the last 4 passwords")));
+                .andExpect(jsonPath("$.message", is("The new password must differ from the last 4 passwords")))
+                .andExpect(jsonPath("$.code", is("PASSWORD_RECENTLY_USED")));
         changePassword(CLERK, ISSUED_PASSWORD, "short").andExpect(status().isBadRequest());
         assertTrue(clerk().isPasswordChangeRequired(), "a refused change leaves the requirement in place");
 

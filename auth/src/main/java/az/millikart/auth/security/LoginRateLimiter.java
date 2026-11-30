@@ -1,5 +1,6 @@
 package az.millikart.auth.security;
 
+import az.millikart.auth.exception.AuthErrorCode;
 import az.millikart.common.exception.TooManyRequestsException;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -98,7 +99,7 @@ public class LoginRateLimiter {
         synchronized (this) {
             if (login != null && inFlightLogins.contains(login)) {
                 log.info("Refused a login attempt for {}: another attempt for this login is in progress", login);
-                throw new TooManyRequestsException(MESSAGE, Duration.ofSeconds(1));
+                throw new TooManyRequestsException(AuthErrorCode.TOO_MANY_ATTEMPTS.name(), MESSAGE, Duration.ofSeconds(1));
             }
             if (clientIp != null) {
                 int failed = Optional.ofNullable(failures.getIfPresent(clientIp)).orElse(0);
@@ -107,7 +108,7 @@ public class LoginRateLimiter {
                     Duration retryAfter = failed >= maxFailures ? remainingWindow(clientIp) : Duration.ofSeconds(1);
                     log.warn("{}: {} failed and {} running login attempts from {} — refusing further attempts for {}",
                             LOGIN_RATE_LIMITED_MARKER, failed, inFlight, clientIp, retryAfter);
-                    throw new TooManyRequestsException(MESSAGE, retryAfter);
+                    throw new TooManyRequestsException(AuthErrorCode.TOO_MANY_ATTEMPTS.name(), MESSAGE, retryAfter);
                 }
                 inFlightByAddress.merge(clientIp, 1, Integer::sum);
             }

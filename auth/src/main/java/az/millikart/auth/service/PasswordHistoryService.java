@@ -2,6 +2,7 @@ package az.millikart.auth.service;
 
 import az.millikart.auth.domain.PasswordHistory;
 import az.millikart.auth.domain.User;
+import az.millikart.auth.exception.AuthErrorCode;
 import az.millikart.auth.repository.PasswordHistoryRepository;
 import az.millikart.common.exception.BusinessException;
 import java.time.Instant;
@@ -29,12 +30,12 @@ public class PasswordHistoryService {
 
     public void requireNotRecent(User user, String newPassword) {
         if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
-            throw new BusinessException(RECENT_PASSWORD);
+            throw new BusinessException(AuthErrorCode.PASSWORD_RECENTLY_USED.name(), RECENT_PASSWORD);
         }
         List<PasswordHistory> previous = repository.findByUserIdOrderByReplacedAtDesc(user.getId());
         for (PasswordHistory entry : previous.subList(0, Math.min(previous.size(), REMEMBERED - 1))) {
             if (passwordEncoder.matches(newPassword, entry.getPasswordHash())) {
-                throw new BusinessException(RECENT_PASSWORD);
+                throw new BusinessException(AuthErrorCode.PASSWORD_RECENTLY_USED.name(), RECENT_PASSWORD);
             }
         }
     }

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,6 +16,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -119,6 +121,47 @@ class GlobalExceptionHandlerTest {
 
         assertEquals(expected >= 500, !atLevel(Level.ERROR).isEmpty(),
                 exception.getClass().getSimpleName() + " logged " + atLevel(Level.ERROR));
+    }
+
+    // Код отказа переводит экран (Р-145): он доходит до тела, а у отказа без кода поля нет вовсе —
+    // ответы directory, pbl и ecom не меняются.
+    @Test
+    void aRefusalCode_reachesTheBody_andIsAbsentWithoutOne() throws Exception {
+        controller.next = new BusinessException("INVALID_CODE", "Invalid code");
+        mockMvc.perform(get("/boom"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CODE"))
+                .andExpect(jsonPath("$.message").value("Invalid code"))
+                .andExpect(header().doesNotExist("Retry-After"));
+
+        controller.next = new UnauthorizedException("INVALID_SIGN_IN_STEP", "Sign in again");
+        mockMvc.perform(get("/boom"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_SIGN_IN_STEP"));
+
+        controller.next = new BusinessException("refused");
+        mockMvc.perform(get("/boom"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").doesNotExist());
+    }
+
+    // Блокировка называет срок (Р-145): минуты экран берёт из Retry-After, а не из английской фразы.
+    @Test
+    void aRefusalWithATerm_carriesRetryAfter_roundedUpToASecond() throws Exception {
+        controller.next = new BusinessException("ACCOUNT_LOCKED", "locked", Duration.ofMinutes(12));
+        mockMvc.perform(get("/boom"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Retry-After", "720"))
+                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"));
+
+        controller.next = new BusinessException("ACCOUNT_LOCKED", "locked", Duration.ofMillis(10));
+        mockMvc.perform(get("/boom")).andExpect(header().string("Retry-After", "1"));
+
+        controller.next = new TooManyRequestsException("TOO_MANY_ATTEMPTS", "slow down", Duration.ofSeconds(30));
+        mockMvc.perform(get("/boom"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "30"))
+                .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"));
     }
 
     // Маркер ищет мониторинг (deployment_guide, grep по PAYMENT_OUTCOME_UNKNOWN): без него неподтверждённый
