@@ -806,6 +806,10 @@ export interface TranslationDictionary {
     resetDone: string;
     resetLinkMissing: string;
     backToSignIn: string;
+    /** Свои тексты экранов восстановления: ключи входа говорят «войти», а здесь пароль меняют (Р-144). */
+    resetUseBackupCode: string;
+    resetFailed: string;
+    resetRequestFailed: string;
   };
   errors: {
     forbiddenTitle: string;
@@ -1594,6 +1598,9 @@ export const translations: Record<Language, TranslationDictionary> = {
       resetDone: 'Your password has been changed and every session has ended. Sign in with the new password.',
       resetLinkMissing: 'The link is incomplete. Open it from the email again or request a new one.',
       backToSignIn: 'Back to sign in',
+      resetUseBackupCode: 'No access to your phone? Confirm with a backup code',
+      resetFailed: 'Could not change the password. Try again later.',
+      resetRequestFailed: 'Could not send the request. Try again later.',
     },
     errors: {
       forbiddenTitle: 'Access denied',
@@ -2350,6 +2357,9 @@ export const translations: Record<Language, TranslationDictionary> = {
       resetDone: 'Parolunuz dəyişdirildi, bütün sessiyalar bağlandı. Yeni parolla daxil olun.',
       resetLinkMissing: 'Link natamamdır. Onu məktubdan yenidən açın və ya yenisini sorğulayın.',
       backToSignIn: 'Girişə qayıt',
+      resetUseBackupCode: 'Telefona çıxış yoxdur? Ehtiyat kodla təsdiqləyin',
+      resetFailed: 'Parolu dəyişmək alınmadı. Bir az sonra yenidən cəhd edin.',
+      resetRequestFailed: 'Sorğunu göndərmək alınmadı. Bir az sonra yenidən cəhd edin.',
     },
     errors: {
       forbiddenTitle: 'Giriş qadağandır',
@@ -3106,6 +3116,9 @@ export const translations: Record<Language, TranslationDictionary> = {
       resetDone: 'Пароль изменён, все сессии завершены. Войдите с новым паролем.',
       resetLinkMissing: 'Ссылка неполная. Откройте её из письма ещё раз или запросите новую.',
       backToSignIn: 'Вернуться ко входу',
+      resetUseBackupCode: 'Нет доступа к телефону? Подтвердить резервным кодом',
+      resetFailed: 'Не удалось сменить пароль. Повторите попытку позже.',
+      resetRequestFailed: 'Не удалось отправить запрос. Повторите попытку позже.',
     },
     errors: {
       forbiddenTitle: 'Нет доступа',

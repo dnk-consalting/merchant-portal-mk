@@ -114,7 +114,7 @@ export const LoginPage: React.FC = () => {
       setNow(Date.now());
       setMode('resetSent');
     } catch (err: unknown) {
-      setError(axios.isAxiosError(err) && !err.response ? tObj.auth.networkError : (serverMessageOf(err) ?? tObj.auth.authFailed));
+      setError(axios.isAxiosError(err) && !err.response ? tObj.auth.networkError : (serverMessageOf(err) ?? tObj.auth.resetRequestFailed));
     } finally {
       setIsLoading(false);
     }
