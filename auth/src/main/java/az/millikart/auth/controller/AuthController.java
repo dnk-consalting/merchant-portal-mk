@@ -25,8 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-// Весь /api/v1/auth публичен (PublicEndpoints.PUBLIC_API): до входа предъявлять нечего, а refresh
-// и logout зовут, когда access-токен потерян или истёк.
+// Весь контроллер открыт без токена: до входа его нет, а при refresh и logout он мог истечь.
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
@@ -41,45 +40,44 @@ public class AuthController {
         this.passwordReset = passwordReset;
     }
 
-    // Адрес — только через ClientIp: по нему считается лимит попыток, и ручной разбор X-Forwarded-For
-    // отдал бы ключ лимитера вызывающему.
+    // Адрес брать только через ClientIp: иначе лимит входа обойдут подделкой X-Forwarded-For.
     @PostMapping("/login")
     public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         return authService.login(request, ClientIp.resolve(httpRequest, trustedProxies.addresses()));
     }
 
-    // Обязательная смена пароля, пока сессии нет (Р-100); лимит и локаут — как у входа.
+    // Смена пароля до входа; лимит и блокировка как у входа.
     @PostMapping("/change-password")
     public LoginResponse changePassword(@Valid @RequestBody ChangePasswordRequest request, HttpServletRequest httpRequest) {
         return authService.changePassword(request, ClientIp.resolve(httpRequest, trustedProxies.addresses()));
     }
 
-    // Второй фактор (Р-141): шаг входа выдают /login и /change-password после верного пароля.
+    // Токен шага выдают /login и /change-password после верного пароля.
     @PostMapping("/mfa/setup")
     public MfaSetupResponse setupMfa(@Valid @RequestBody MfaSetupRequest request) {
         return authService.setupMfa(request);
     }
 
-    // Лимит и локаут — как у входа: неверный код считается неудачей.
+    // Неверный код считается неудачным входом: лимит и блокировка те же.
     @PostMapping("/mfa/verify")
     public LoginResponse verifyMfa(@Valid @RequestBody MfaVerifyRequest request, HttpServletRequest httpRequest) {
         return authService.verifyMfa(request, ClientIp.resolve(httpRequest, trustedProxies.addresses()));
     }
 
-    // Восстановление пароля по почте (Р-144): включено ли и его сроки — для формы входа; отвечает и выключенное.
+    // Отвечает и при выключенном восстановлении: по ответу форма входа решает, показывать ли ссылку.
     @GetMapping("/password-reset/config")
     public PasswordResetConfigResponse passwordResetConfig() {
         return passwordReset.config();
     }
 
-    // Всегда 202 без тела: ответ не различает существующий логин, его роль и лимит.
+    // Всегда 202 без тела: ответ не должен выдавать логин, его роль и лимит.
     @PostMapping("/password-reset/request")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public void requestPasswordReset(@Valid @RequestBody PasswordResetRequest request, HttpServletRequest httpRequest) {
         authService.requestPasswordReset(request, ClientIp.resolve(httpRequest, trustedProxies.addresses()));
     }
 
-    // Лимит и локаут — как у входа: неверный код считается неудачей. Сессии не выдаёт: дальше — обычный вход.
+    // Неверный код считается неудачным входом. Сессию не выдаёт, дальше обычный вход.
     @PostMapping("/password-reset/confirm")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void confirmPasswordReset(@Valid @RequestBody PasswordResetConfirmRequest request,
@@ -92,7 +90,7 @@ public class AuthController {
         return authService.refresh(request);
     }
 
-    // Всегда 204 (AuthService.logout); нет тела — как неизвестный токен.
+    // Всегда 204, даже без тела запроса.
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(@RequestBody(required = false) LogoutRequest request) {

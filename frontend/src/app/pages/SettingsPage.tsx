@@ -32,25 +32,24 @@ interface BackupCodesStatus {
   remaining: number;
 }
 
-// Живы название компании, язык, тема и резервные коды второго фактора (Р-142); выдуманные вкладки и настройки не
-// возвращать (P3-6).
+// Выдуманные вкладки и настройки сюда не добавлять.
 export const SettingsPage: React.FC = () => {
   const { user } = useAuth();
   const { language, setLanguage, tObj } = useLanguage();
   const { mode, setMode } = useColorScheme();
   const companyId = user?.companyId;
-  // Название меняет только SYSTEM_ADMIN (CompanyService.updateCompany), компания — из claim токена.
+  // Название меняет только SYSTEM_ADMIN.
   const canEditCompany = user?.role === 'SYSTEM_ADMIN' && Boolean(companyId);
 
   const [companyName, setCompanyName] = useState('');
   const [loadedName, setLoadedName] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  // null — ошибки нет; пустая строка — отказ без текста от бэкенда, показываем свой.
+  // null — ошибки нет, пустая строка — отказ без текста, показываем свой.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Одна компания по id из токена: список GET /companies остальным ролям — 403 и отказ в журнале.
+  // Берём одну компанию по id: на список компаний остальным ролям приходит 403 и отказ в журнале.
   const company = useCompanyName(companyId);
   useEffect(() => {
     if (company.name !== null) {
@@ -61,7 +60,7 @@ export const SettingsPage: React.FC = () => {
   }, [company.name, company.error]);
 
   const trimmedName = companyName.trim();
-  // Пустое имя бэкенд молча пропускает и отвечает 200 — «сохранено» было бы неправдой.
+  // Пустое имя сервер молча пропустит и ответит 200, хотя ничего не сохранит.
   const canSave = canEditCompany && !saving && trimmedName.length > 0 && trimmedName !== loadedName;
 
   const handleSaveCompany = async () => {
@@ -85,7 +84,7 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  // Резервные коды (Р-142): остаток и новый набор по свежему коду из приложения. Коды — только в состоянии окна.
+  // Резервные коды держим только в состоянии окна.
   const [mfaStatus, setMfaStatus] = useState<BackupCodesStatus | null>(null);
   const [mfaLoadFailed, setMfaLoadFailed] = useState(false);
   const [codesDialogOpen, setCodesDialogOpen] = useState(false);

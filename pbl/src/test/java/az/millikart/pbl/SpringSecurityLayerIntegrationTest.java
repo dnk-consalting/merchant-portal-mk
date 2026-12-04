@@ -22,10 +22,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 
-// Закрепляет половину P1-1, приходящуюся на Spring Security, отдельно. По умолчанию отказывают два
-// независимых слоя: JwtAuthFilter и anyRequest().authenticated() в SecurityConfig. Избыточность
-// намеренная, но обычные тесты не отличают их друг от друга. Поэтому фильтр здесь подменён на
-// пропускающий всех: отвечает только Spring Security, и без его правила класс краснеет.
+// Доступ закрывают два слоя. Фильтр здесь отключён, чтобы проверить Spring Security отдельно.
 @SpringBootTest(properties = "spring.main.allow-bean-definition-overriding=true")
 @AutoConfigureMockMvc
 @Import(SpringSecurityLayerIntegrationTest.PassThroughFilterConfig.class)
@@ -37,9 +34,7 @@ class SpringSecurityLayerIntegrationTest {
     @Autowired
     private JwtProvider jwtProvider;
 
-    // Доказательство, что подмена сработала: с настоящим фильтром валидный токен был бы принят и
-    // здесь было бы 200 или 403, но не 401. Если тест упал — бин не переопределён, и всё остальное
-    // в классе меряет не то.
+    // Если тест упал, фильтр не отключён и остальные тесты класса ничего не доказывают.
     @Test
     void tokenFilterIsNeutralised_soEvenAValidTokenAuthenticatesNobody() throws Exception {
         String token = "Bearer " + jwtProvider.generateToken(
@@ -49,7 +44,7 @@ class SpringSecurityLayerIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
-    // Регрессионный сторож SecurityConfig: без него здесь вернётся 404, а не 401.
+    // 404 вместо 401 значит, что Spring Security пропускает всё подряд.
     @Test
     void unknownPath_isRejectedByspringSecurityAlone() throws Exception {
         mockMvc.perform(get("/some/unmapped/path"))
@@ -59,21 +54,19 @@ class SpringSecurityLayerIntegrationTest {
                 .andExpect(jsonPath("$.path").value("/some/unmapped/path"));
     }
 
-    // Тот же сторож для путей, которые старая проверка префикса пропускала по построению.
     @Test
     void springdocPaths_areRejectedBySpringSecurityAlone() throws Exception {
         mockMvc.perform(get("/v3/api-docs")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/swagger-ui.html")).andExpect(status().isUnauthorized());
     }
 
-    // А разрешённые пути разрешает сам Spring Security, а не только фильтр.
     @Test
     void publicPaths_arePermittedBySpringSecurityAlone() throws Exception {
-        // Доходит до контроллера и получает ответ по существу, а не отказ из-за отсутствия токена.
+        // Запрос должен дойти до контроллера.
         mockMvc.perform(get("/api/v1/payment-links/redirect/{tx}", "00000000-0000-0000-0000-000000000000"))
                 .andExpect(status().isOk());
 
-        // Разрешено матчером actuator-путей; на основном порту там ничего не замаплено.
+        // Путь разрешён, но на основном порту по нему ничего нет.
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isNotFound());
     }
@@ -81,8 +74,7 @@ class SpringSecurityLayerIntegrationTest {
     @TestConfiguration
     static class PassThroughFilterConfig {
 
-        // Имя бина совпадает с Component, поэтому он заменяет его, а не добавляется: два фильтра
-        // работали бы оба, и настоящий продолжал бы сторожить.
+        // Имя бина должно совпадать с настоящим фильтром: иначе работали бы оба.
         @Bean("jwtAuthFilter")
         JwtAuthFilter jwtAuthFilter(JwtProvider jwtProvider, SecurityErrorResponder responder) {
             return new JwtAuthFilter(jwtProvider, responder, "", false, false) {

@@ -10,8 +10,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 
-// При SWAGGER_ENABLED=true документация доступна без токена — состояние, в котором работают
-// приёмщики. Оба слоя слушают один флаг; будь так только у одного, здесь был бы 401.
+// С включённым флагом swagger открывается без токена: флаг должны учитывать оба слоя защиты.
 @SpringBootTest(properties = {
         "springdoc.api-docs.enabled=true",
         "springdoc.swagger-ui.enabled=true"
@@ -38,7 +37,7 @@ class SwaggerEnabledIntegrationTest {
                 .andExpect(jsonPath("$.openapi").exists());
     }
 
-    // Включение документации не должно включать ничего другого.
+    // Вместе с документацией не открывается ничего другого.
     @Test
     void unknownPath_withSwaggerOn_stillReturns401() throws Exception {
         mockMvc.perform(get("/some/unmapped/path"))

@@ -29,10 +29,7 @@ const PageLoader = () => (
 
 const page = (element: React.ReactNode) => <Suspense fallback={<PageLoader />}>{element}</Suspense>;
 
-/**
- * Роутер создаётся один раз, на уровне модуля: не пересоздавать в `useMemo` от состояния — каждый
- * `createBrowserRouter` оставляет свой `popstate`-listener. Списка операций портала нет (Р-65).
- */
+/** Роутер создавать один раз, не в useMemo: каждый новый оставляет лишний слушатель popstate. */
 export const router = createBrowserRouter([
   {
     path: '/login',
@@ -43,7 +40,7 @@ export const router = createBrowserRouter([
       </PublicOnlyRoute>
     )
   },
-  // Ссылка из письма восстановления пароля (Р-144): без входа и без PublicOnlyRoute — вошедшего тоже не уводить.
+  // Ссылка из письма открывается без входа; вошедшего с неё тоже не уводить.
   {
     path: '/reset-password',
     errorElement: <RouteErrorPage />,
@@ -51,7 +48,7 @@ export const router = createBrowserRouter([
   },
   {
     path: '/',
-    // Исключение при рендере вложенной страницы — страница ошибки, а не белый экран.
+    // При сбое страницы показываем ошибку, а не белый экран.
     errorElement: <RouteErrorPage />,
     element: (
       <ProtectedRoute>
@@ -60,13 +57,13 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: page(<HomePage />) },
-      // Выписка сервиса ecom (Р-65); карточка заказа — по номеру у провайдера.
+      // Выписка провайдера; заказ открывается по номеру у провайдера.
       { path: 'transactions/ecommerce', element: page(<EcommerceTransactionListPage />) },
       { path: 'transactions/ecommerce/:orderId', element: page(<EcommerceOrderDetailPage />) },
       { path: 'transactions/:id', element: page(<TransactionDetailPage />) },
       { path: 'pay-by-link', element: page(<PayByLinkPage />) },
       { path: 'pay-by-link/:id', element: page(<PayByLinkDetailPage />) },
-      // Ролевые guard'ы — UX, не безопасность; роли общие с сайдбаром (auth/routeAccess.ts).
+      // Проверка роли здесь только для удобства, права проверяет бэкенд.
       {
         path: 'companies',
         element: <RoleRoute allow={ROUTE_ACCESS['/companies']}>{page(<CompaniesPage />)}</RoleRoute>
@@ -81,7 +78,7 @@ export const router = createBrowserRouter([
         element: <RoleRoute allow={ROUTE_ACCESS['/audit-logs']}>{page(<AuditLogsPage />)}</RoleRoute>
       },
       { path: 'settings', element: page(<SettingsPage />) },
-      // 404 внутри лейаута; не вошедшего ProtectedRoute уже увёл на /login.
+      // Сюда попадает только вошедший: остальных уже увели на /login.
       { path: '*', element: <NotFoundPage /> }
     ]
   }

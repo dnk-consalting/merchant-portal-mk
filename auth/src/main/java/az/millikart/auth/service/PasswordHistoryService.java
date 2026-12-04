@@ -10,13 +10,12 @@ import java.util.List;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-// PCI DSS 8.3.7 (Р-102): новый пароль владельца не повторяет ни один из четырёх последних — текущий и три
-// из password_history. Проверка — только когда пароль задаёт сам владелец: на сбросе чужого пароля она
-// сказала бы администратору, какие пароли пользователь недавно использовал.
+// Повтор проверяем, только когда пароль меняет сам владелец (PCI DSS 8.3.7): иначе администратор узнал бы недавние
+// пароли пользователя.
 @Service
 public class PasswordHistoryService {
 
-    // Сколько последних паролей нельзя повторить, считая текущий. Не подкручивать: так требует 8.3.7.
+    // Считая текущий. Не менять: так требует PCI DSS 8.3.7.
     static final int REMEMBERED = 4;
     static final String RECENT_PASSWORD = "The new password must differ from the last " + REMEMBERED + " passwords";
 
@@ -40,7 +39,7 @@ public class PasswordHistoryService {
         }
     }
 
-    // Текущий пароль уходит в историю перед заменой; старше трёх прежних не хранится ничего.
+    // Звать перед заменой пароля. Храним только три прежних.
     public void rememberCurrent(User user, Instant now) {
         repository.save(PasswordHistory.builder()
                 .userId(user.getId())

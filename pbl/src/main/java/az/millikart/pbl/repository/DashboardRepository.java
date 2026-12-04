@@ -11,15 +11,12 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
-// Статистика оплат по ссылкам (P3-7, Р-91). Пояса в SQL нет намеренно: created_at без пояса (UTC на
-// PostgreSQL, часы JVM на H2), и сутки из SQL были бы верны на одном движке. База режет по часам, сутки
-// и час в поясе отчёта считает DashboardService.foldBuckets.
+// Сутки в SQL не считать: created_at без пояса, и H2 с PostgreSQL дали бы разное. Это делает DashboardService.
 @org.springframework.stereotype.Repository
 public interface DashboardRepository extends Repository<Transaction, UUID> {
 
-    // Одна группировка на все итоги — суммы по дням сходятся с итогом. Денежных CASE нет: целый литерал
-    // в CASE роняет копейки, PAID_STATUSES сворачивает сервис. При :unscoped список :terminalIds всё
-    // равно связывается — сервис передаёт несуществующий id.
+    // CASE с суммами не писать: целое число в нём отбрасывает копейки. Список :terminalIds нужно передать и при
+    // :unscoped.
     @Query("""
             SELECT MIN(t.createdAt),
                    pl.currency,
@@ -37,8 +34,7 @@ public interface DashboardRepository extends Repository<Transaction, UUID> {
                                          @Param("unscoped") boolean unscoped,
                                          @Param("terminalIds") Collection<Integer> terminalIds);
 
-    // [terminalId, валюта, статус, число, сумма]. Имени нет: у PaymentLink голый terminal_id, имена
-    // сервис добирает одним findAllById по готовому топу.
+    // [терминал, валюта, статус, число, сумма]
     @Query("""
             SELECT pl.terminalId,
                    pl.currency,
@@ -55,8 +51,7 @@ public interface DashboardRepository extends Repository<Transaction, UUID> {
                                        @Param("unscoped") boolean unscoped,
                                        @Param("terminalIds") Collection<Integer> terminalIds);
 
-    // [начало корзины, валюта, сумма] — возвраты, проведённые в окне, по времени возврата (Р-89):
-    // возврат по старому платежу уменьшает сегодняшнюю выручку. Корзины часовые — см. заголовок.
+    // [начало часа, валюта, сумма]: по времени возврата, а не оплаты.
     @Query("""
             SELECT MIN(r.refundedAt),
                    pl.currency,
@@ -71,7 +66,7 @@ public interface DashboardRepository extends Repository<Transaction, UUID> {
                                        @Param("unscoped") boolean unscoped,
                                        @Param("terminalIds") Collection<Integer> terminalIds);
 
-    // Р-89: [terminalId, валюта, сумма возвратов] — те же возвраты окна по терминалам.
+    // [терминал, валюта, сумма возвратов]
     @Query("""
             SELECT pl.terminalId,
                    pl.currency,
@@ -86,10 +81,8 @@ public interface DashboardRepository extends Repository<Transaction, UUID> {
                                      @Param("unscoped") boolean unscoped,
                                      @Param("terminalIds") Collection<Integer> terminalIds);
 
-    // Р-128: [создано, открыто, начата оплата, оплачено] по ссылкам, созданным в окне, — когорта: попытки
-    // считаются любые, и после окна тоже. Открыта — есть попытка: её заводит только открытие, дошедшее до
-    // провайдера. Оплата начата, если карта отправлена или деньги взяты: старые строки могли не попасть
-    // под разметку pbl/016. Пустое окно даёт null в суммах.
+    // [создано, открыто, начата оплата, оплачено] по ссылкам периода. Взятые деньги — тоже «начата»: у старых строк
+    // может не быть отметки карты.
     @Query("""
             SELECT COUNT(pl),
                    SUM(CASE WHEN EXISTS (SELECT 1 FROM Transaction opened WHERE opened.link = pl)
@@ -110,8 +103,7 @@ public interface DashboardRepository extends Repository<Transaction, UUID> {
                               @Param("terminalIds") Collection<Integer> terminalIds,
                               @Param("paidStatuses") Collection<TransactionStatus> paidStatuses);
 
-    // Р-128: [создание ссылки, начало оплаченной попытки] по ссылкам типа :usageType из окна. Момента
-    // оплаты у нас нет — начало оплаченной попытки отстаёт от него на минуты сессии плательщика.
+    // [создание ссылки, начало оплаченной попытки]: время самой оплаты не хранится.
     @Query("""
             SELECT pl.createdAt, MIN(t.createdAt)
             FROM Transaction t JOIN t.link pl
@@ -128,8 +120,7 @@ public interface DashboardRepository extends Repository<Transaction, UUID> {
                                  @Param("usageType") UsageType usageType,
                                  @Param("paidStatuses") Collection<TransactionStatus> paidStatuses);
 
-    // [статус ссылки, тип платежа, тип использования, число ссылок]. Одна группировка на три
-    // разбиения: комбинаций не больше двух десятков, сворачивает их сервис.
+    // [статус ссылки, тип платежа, тип использования, число ссылок]
     @Query("""
             SELECT pl.status, pl.paymentType, pl.usageType, COUNT(pl)
             FROM PaymentLink pl

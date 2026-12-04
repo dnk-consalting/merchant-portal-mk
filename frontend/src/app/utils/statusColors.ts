@@ -1,7 +1,7 @@
 import type { TransactionStatus } from '../types/transaction';
 import type { EcomStatus } from '../types/ecom';
 
-// light и contrastText — фон и текст чипа, light-dark() выбирает пару по действующей теме (color-scheme на <html>).
+// Фон и текст чипа; light-dark() сам выбирает пару по теме.
 const colorSchemes = {
   success: {
     main: '#4caf50',
@@ -33,21 +33,21 @@ const colorSchemes = {
     dark: '#c62828',
     contrastText: 'light-dark(#b71c1c, #ef9a9a)'
   },
-  /** Частичная оплата выписки (Р-78): деньги пришли, но не все — рядом с успехом, но не он. */
+  /** Частичная оплата: деньги пришли, но не все. */
   teal: {
     main: '#009688',
     light: 'light-dark(#e0f2f1, rgba(0,150,136,0.16))',
     dark: '#00695c',
     contrastText: 'light-dark(#004d40, #80cbc4)'
   },
-  /** Отмена в выписке (Р-75, Р-77): одобрено, но денег нет — не отказ и не «неизвестный статус». */
+  /** Отмена: платёж одобрен, но денег нет. Это не отказ. */
   slate: {
     main: '#607d8b',
     light: 'light-dark(#eceff1, rgba(96,125,139,0.16))',
     dark: '#455a64',
     contrastText: 'light-dark(#263238, #b0bec5)'
   },
-  /** Статус, которого нет в словаре бэкенда: серый, чтобы его нельзя было спутать с реальным. */
+  /** Незнакомый статус — серый, чтобы не спутать с настоящим. */
   neutral: {
     main: '#9e9e9e',
     light: 'light-dark(#f5f5f5, rgba(158,158,158,0.16))',

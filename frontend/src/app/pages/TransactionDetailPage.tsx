@@ -36,7 +36,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { statusLabel, type TranslationDictionary } from '../i18n/translations';
 import { MoneyActionsPanel } from '../components/MoneyActionsPanel';
 
-// Денежное событие подписано действием (списание, возврат): состояние после него видно по цвету.
+// Денежное событие подписываем действием, состояние видно по цвету.
 const eventLabel = (tObj: TranslationDictionary, entry: StatusHistoryEntry): string => {
   if (entry.type === 'CAPTURED') return tObj.transactions.detail.eventCaptured;
   if (entry.type === 'REFUNDED') return tObj.transactions.detail.eventRefunded;
@@ -53,10 +53,10 @@ export const TransactionDetailPage: React.FC = () => {
 
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [statusChecked, setStatusChecked] = useState(false);
-  /** Сбой самой проверки статуса. Не исход денежной операции — `actionError` не трогает. */
+  /** Не удалась сама проверка статуса; исход денежной операции она не меняет. */
   const [checkError, setCheckError] = useState<string | null>(null);
-  // Ответ `GET /transactions/{id}` — единственный источник карточки (Р-65). Разбор — в `useMemo`:
-  // подпись терминала подтягивается с индексом терминалов без второго запроса операции.
+  // Карточка строится только из ответа сервера. Разбор в useMemo, чтобы подпись терминала появилась без второго
+  // запроса.
   const [rawTx, setRawTx] = useState<unknown>(null);
   const [loadingTx, setLoadingTx] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -67,10 +67,10 @@ export const TransactionDetailPage: React.FC = () => {
     [rawTx, terminalIndex]
   );
 
-  // Прямой заход по адресу истории не имеет — тогда «назад» ведёт на главную.
+  // При прямом заходе истории нет, тогда «назад» ведёт на главную.
   const goBack = () => (location.key === 'default' ? navigate('/') : navigate(-1));
 
-  // В `options` есть и заблокированные (Р-45): платёж через снятый терминал сохраняет подпись.
+  // В списке есть и заблокированные терминалы, чтобы у старых платежей осталась подпись.
   useEffect(() => {
     const controller = new AbortController();
     apiClient.get('/api/v1/terminals/options', { signal: controller.signal })
@@ -97,7 +97,7 @@ export const TransactionDetailPage: React.FC = () => {
     return () => controller.abort();
   }, [id]);
 
-  /** Перечитать операцию после денежного действия: статус и суммы на карточке — с сервера. */
+  /** После денежного действия статус и суммы берём с сервера. */
   const reload = async () => {
     if (!id) return;
     try {
@@ -108,8 +108,7 @@ export const TransactionDetailPage: React.FC = () => {
     }
   };
 
-  // Свежий статус у эквайера. Запрет на повтор после неподтверждённого исхода он не снимает — это делает
-  // администратор (Р-123); сбой самой проверки — свой `checkError`, не исход операции.
+  // Проверка статуса не снимает запрет на повтор после неизвестного исхода: его снимает администратор.
   const handleCheckStatus = async () => {
     if (!transaction) return;
     setCheckingStatus(true);
@@ -200,7 +199,7 @@ export const TransactionDetailPage: React.FC = () => {
             <Typography variant="h4" sx={{ fontWeight: 700 }}>
               {tObj.transactions.detail.title}
             </Typography>
-            {/* Идентификаторы, по которым мерчант узнаёт платёж (Р-58); внутренний UUID — внизу карточки. */}
+            {/* По этим номерам мерчант узнаёт платёж. */}
             <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
               <Typography variant="body2" color="text.secondary">
                 {tObj.transactions.detail.providerOrderId}:{' '}
@@ -370,7 +369,7 @@ export const TransactionDetailPage: React.FC = () => {
                 </Typography>
               </Box>
 
-              {/* Комиссии в системе нет — строк «комиссия» и «к получению» тоже (Р-48). */}
+              {/* Комиссии в системе нет, таких строк не добавлять. */}
               {transaction.capturedAmount !== undefined && transaction.capturedAmount !== transaction.amount && (
                 <Box>
                   <Typography variant="caption" sx={{
@@ -388,7 +387,7 @@ export const TransactionDetailPage: React.FC = () => {
                 </Box>
               )}
 
-              {/* Без суммы возвратов исчезнувшая кнопка возврата выглядела бы поломкой. */}
+              {/* Без суммы возвратов пропавшая кнопка возврата выглядела бы поломкой. */}
               {refundedSoFar > 0 && (
                 <Box>
                   <Typography variant="caption" sx={{
@@ -522,7 +521,7 @@ export const TransactionDetailPage: React.FC = () => {
                 </Typography>
               </Box>
             </Box>
-            {/* Причина отказа словами эквайера (Р-24). */}
+            {/* Причина отказа словами эквайера. */}
             {transaction.failureReason && (
               <Alert severity="error" sx={{ mt: 3 }}>{transaction.failureReason}</Alert>
             )}
@@ -576,7 +575,7 @@ export const TransactionDetailPage: React.FC = () => {
                 </Typography>
               </Box>
 
-              {/* «Merchant Reference» не показывается (Р-60): у ссылок портала он всегда пуст. */}
+              {/* Merchant Reference не показываем: у ссылок портала он всегда пуст. */}
 
               <Box>
                 <Typography variant="caption" sx={{
@@ -620,7 +619,7 @@ export const TransactionDetailPage: React.FC = () => {
 
           <Divider sx={{ my: 4 }} />
 
-          {/* Внутренний UUID — последним: мерчанту он ничего не говорит, но по нему ищут в логах и в поддержке. */}
+          {/* Внутренний номер нужен только для поиска в логах и поддержке, поэтому он последний. */}
           <Box>
             <Typography variant="caption" sx={{
               color: 'text.secondary',
@@ -638,7 +637,7 @@ export const TransactionDetailPage: React.FC = () => {
         </Box>
       </Paper>
 
-      {/* Возврат и списание — как решил сервер (Р-123): выключенная кнопка говорит почему. */}
+      {/* Кнопки решает сервер; выключенная объясняет почему. */}
       {transaction.actions && (
         <MoneyActionsPanel
           actions={transaction.actions}
@@ -739,7 +738,7 @@ export const TransactionDetailPage: React.FC = () => {
                 </Box>
               </Box>
             ))}
-            {/* Пустая шкала без слов читалась бы как поломка: пусто — значит, ответ событий не принёс. */}
+            {/* Пустая история без слов выглядит как поломка. */}
             {transaction.statusHistory.length === 0 && (
               <Typography variant="body2" color="text.secondary">
                 {tObj.transactions.detail.historyEmpty}

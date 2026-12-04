@@ -13,9 +13,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface TerminalRepository extends JpaRepository<Terminal, Integer> {
 
-    // companyId — скоуп, а не поиск: null — глобальный читатель (P3-1). left join — терминал без
-    // компании остаётся в списке. Без escape '!' введённый % вернёт всю таблицу. cast у параметра обязателен:
-    // null внутри lower() Hibernate шлёт как bytea, и PostgreSQL — 500.
+    // companyId — права, а не поиск; null — видит все компании. Без escape '!' введённый % вернёт всю таблицу. Без
+    // cast пустой поиск даст 500 на PostgreSQL.
     @Query("""
             select t from Terminal t
             left join Company c on c.id = t.companyId
@@ -28,7 +27,7 @@ public interface TerminalRepository extends JpaRepository<Terminal, Integer> {
                    or lower(t.companyId) like lower(cast(:search as string)) escape '!'
                    or lower(c.name) like lower(cast(:search as string)) escape '!')
             """)
-    // restricted — скоуп сотрудника (Р-131): только terminalIds. Список связывается и без него — IN () невалиден.
+    // restricted — сотрудник видит только terminalIds. Список передаётся всегда: пустой IN () — ошибка.
     Page<Terminal> search(@Param("companyId") String companyId,
                           @Param("restricted") boolean restricted,
                           @Param("terminalIds") java.util.Collection<Integer> terminalIds,
@@ -44,7 +43,7 @@ public interface TerminalRepository extends JpaRepository<Terminal, Integer> {
     @Query("select t.merchantRid from Terminal t where t.merchantRid is not null")
     List<String> findAllMerchantRids();
 
-    // Явно, а не @GeneratedValue: иначе save заменил бы заданный номер терминала новым (Р-81).
+    // Не @GeneratedValue: с ним save заменил бы заданный номер терминала новым.
     @Query(value = "SELECT nextval('terminals_id_seq')", nativeQuery = true)
     long nextId();
 }

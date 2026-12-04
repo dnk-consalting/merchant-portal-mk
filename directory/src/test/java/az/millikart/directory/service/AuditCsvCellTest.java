@@ -4,8 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
-// Р-137: ячейка CSV выгрузки журнала. Ловит значение, которое Excel запустил бы формулой (логин неудачного входа —
-// чужой ввод), и разделитель или перевод строки в деталях, ломающие колонки.
+// Ячейка CSV не должна запускаться в Excel как формула и ломать колонки разделителем.
 class AuditCsvCellTest {
 
     @Test

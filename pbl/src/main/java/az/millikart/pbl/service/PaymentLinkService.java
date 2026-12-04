@@ -87,12 +87,11 @@ public class PaymentLinkService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentLinkService.class);
 
-    // Незнакомый или внешний статус заказа — WARN один раз на пару «транзакция, статус»: сверка спрашивает
-    // раз в 2 минуты до 7 дней (Р-98). Память процесса: после рестарта — ещё раз.
+    // О странном статусе пишем WARN один раз: сверка спрашивает его каждые 2 минуты.
     private static final int NOTICED_STATUSES_CEILING = 10_000;
     private final Map<UUID, String> noticedProviderStatuses = new ConcurrentHashMap<>();
 
-    // entityId отказа в создании ссылки: номера у неё ещё нет (как у терминала в directory).
+    // У новой ссылки номера ещё нет.
     private static final String NEW_LINK = "NEW";
 
     private final PaymentLinkRepository paymentLinkRepository;
@@ -155,7 +154,7 @@ public class PaymentLinkService {
 
         String terminalCompanyId = validateAccess(request.terminal(), principal, LINK_WRITE_ROLES).getCompanyId();
 
-        // На заблокированном терминале ссылка родилась бы нерабочей: открытие её отвергнет (Р-38).
+        // На заблокированном терминале ссылка не откроется.
         Terminal terminal = terminalRepository.findById(request.terminal())
                 .orElseThrow(() -> new ResourceNotFoundException("Terminal not found: " + request.terminal()));
         if (terminal.isBlocked()) {
@@ -163,9 +162,7 @@ public class PaymentLinkService {
             throw new BusinessException("terminal " + request.terminal()
                     + " is blocked and cannot take new payments; unblock it or use another terminal");
         }
-        // Р-132: DMS-ссылку создаёт пользователь с правом на неё (claim токена, у администратора не проверяется) и
-        // только на терминале, где DMS разрешён. Уже созданные DMS-ссылки запрет не трогает: открытие и списание
-        // холда идут как прежде, как у заблокированного терминала (Р-38).
+        // Запрет DMS — только для новых ссылок: уже созданные открываются и списываются.
         if (request.paymentType() == PaymentType.DMS) {
             if (UserPrincipal.getRole(principal) != Role.SYSTEM_ADMIN && !UserPrincipal.isDmsLinksAllowed(principal)) {
                 log.warn("Refusing a DMS link on terminal {}: the user may not create DMS links", request.terminal());
@@ -180,7 +177,7 @@ public class PaymentLinkService {
                         + "; create an SMS link or ask the system administrator to allow DMS on the terminal");
             }
         }
-        // Без кредов компании и номера терминала ссылка тоже родилась бы нерабочей (Р-93, Р-96).
+        // Без логина компании и номера терминала ссылка не откроется.
         providerCredentials.forTerminal(terminal);
         providerCredentials.terminalRidOf(terminal);
 
@@ -189,7 +186,7 @@ public class PaymentLinkService {
         String customerPhone = normalizedPhone(customer);
         String providerRef = "RID-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase();
 
-        // Срок есть у каждой ссылки (P1-9): без него планировщик не находит просроченных.
+        // Срок обязателен: без него планировщик не найдёт просроченную ссылку.
         Instant createdAt = Instant.now();
         Instant expiresAt = request.expiresAt() != null
                 ? validateExpiresAt(request.expiresAt(), createdAt)
@@ -210,7 +207,6 @@ public class PaymentLinkService {
                 .paymentType(request.paymentType())
                 .usageType(request.usageType())
                 .maxPayments(request.usageType() == UsageType.MULTIPLE ? request.maxPayments() : null)
-                // Дальше колонку переписывает счёт по PAID_STATUSES — то же число, что отдаёт API (P2-16).
                 .currentPaymentsCount(0)
                 .status(PaymentLinkStatus.ACTIVE)
                 .metadata(request.metadata())
@@ -219,7 +215,7 @@ public class PaymentLinkService {
 
         PaymentLink saved = txTemplate.execute(status -> paymentLinkRepository.saveAndFlush(link));
 
-        // txTemplate закоммитил запись выше, поэтому fallbackExecution пишет событие сразу (Р-35).
+        // Транзакция уже закрыта, поэтому событие запишется сразу.
         eventPublisher.publishEvent(AuditEvent.of(AuditEntity.PAYMENT_LINK, saved.getId().toString(), AuditAction.CREATE,
                 UserPrincipal.getUsername(principal), terminalCompanyId,
                 "Created " + saved.getUsageType() + " " + saved.getPaymentType() + " link for "
@@ -230,8 +226,8 @@ public class PaymentLinkService {
         return mapper.toResponse(saved, 0, 0, null);
     }
 
-    // Статусы попыток, замораживающие сумму ссылки (P2-9): плательщику уже показали цену. Перечислены
-    // ЗАПИРАЮЩИЕ, а не «всё кроме FAILED»: новый статус TransactionStatus по умолчанию запрещает правку.
+    // С такими попытками сумму менять нельзя: плательщик уже видел цену. Новый статус, запрещающий правку, добавить
+    // сюда.
     private static final Set<TransactionStatus> AMOUNT_LOCKING_STATUSES = EnumSet.of(
             TransactionStatus.PENDING,
             TransactionStatus.AUTHORIZED,
@@ -239,14 +235,13 @@ public class PaymentLinkService {
             TransactionStatus.PARTIALLY_REFUNDED,
             TransactionStatus.REFUNDED);
 
-    // Возвращённая часть PAID_STATUSES — только для счётчика возвратов, использованием платёж быть не
-    // перестаёт (P2-16, Р-50). В списочный ответ не добавлять: счётчик на строку — N+1 (P2-15).
+    // Только для счётчика возвратов: место в лимите они не освобождают. В список ссылок не добавлять: запрос на каждую
+    // строку.
     private static final Set<TransactionStatus> REFUNDED_STATUSES = EnumSet.of(
             TransactionStatus.REFUNDED,
             TransactionStatus.PARTIALLY_REFUNDED);
 
-    // Использования — PAID_STATUSES, возвращённые тоже (Р-49): это currentPaymentsCount в API, колонка
-    // и база для лимита.
+    // Возвращённые платежи тоже считаются использованием.
     private long usedCount(UUID linkId) {
         return transactionRepository.countByLinkIdAndStatusIn(linkId, TransactionStatus.PAID_STATUSES);
     }
@@ -255,7 +250,7 @@ public class PaymentLinkService {
         return (int) transactionRepository.countByLinkIdAndStatusIn(linkId, REFUNDED_STATUSES);
     }
 
-    // Только для одиночных эндпоинтов; в списке — lastPaidAtByLink на всю страницу (P2-15, Р-46).
+    // Только для одной ссылки; для списка — lastPaidAtByLink.
     private Instant lastPaidAt(UUID linkId) {
         return transactionRepository
                 .findFirstByLinkIdAndStatusInOrderByCreatedAtDesc(linkId, TransactionStatus.PAID_STATUSES)
@@ -263,8 +258,7 @@ public class PaymentLinkService {
                 .orElse(null);
     }
 
-    // Один группирующий запрос на страницу (P2-15): вызов на строку — N+1, сторож —
-    // PaymentLinkListPaginationTest. Пустую страницу не запрашивать: IN () — невалидный SQL.
+    // Один запрос на страницу. Для пустой не вызывать: IN () — ошибка SQL.
     private Map<UUID, Instant> lastPaidAtByLink(List<PaymentLink> links) {
         if (links.isEmpty()) {
             return Collections.emptyMap();
@@ -277,9 +271,8 @@ public class PaymentLinkService {
         return byLink;
     }
 
-    // Ручные переходы статуса (P2-9); остального нет, иначе просроченная ссылка воскресала бы одним
-    // PATCH. CANCELED → ACTIVE — только со сроком впереди. SUSPENDED ставит и снимает только
-    // блокировка терминала (P2-8, Р-39).
+    // Разрешённые ручные переходы. CANCELED → ACTIVE — только со сроком впереди; SUSPENDED меняет лишь блокировка
+    // терминала.
     private static final Map<PaymentLinkStatus, Set<PaymentLinkStatus>> ALLOWED_STATUS_TRANSITIONS = Map.of(
             PaymentLinkStatus.ACTIVE, EnumSet.of(PaymentLinkStatus.CANCELED),
             PaymentLinkStatus.EXPIRED, EnumSet.of(PaymentLinkStatus.CANCELED),
@@ -287,8 +280,7 @@ public class PaymentLinkService {
             PaymentLinkStatus.COMPLETED, EnumSet.noneOf(PaymentLinkStatus.class),
             PaymentLinkStatus.SUSPENDED, EnumSet.noneOf(PaymentLinkStatus.class));
 
-    // Под замком ссылки, как открытие, списание и возврат (LINK-PATCH-LOCK): без него незакоммиченная
-    // попытка открытия не видна, и сумма менялась, пока открытие заводило заказ по старой (обход Р-31).
+    // Под замком ссылки: иначе сумму поменяют, пока плательщику заводят заказ по старой.
     @Transactional
     public PaymentLinkResponse update(UUID id, UpdatePaymentLinkRequest request, UserPrincipal principal) {
         log.debug("Request to update payment link {}", id);
@@ -303,10 +295,10 @@ public class PaymentLinkService {
 
         long usedCount = usedCount(id);
 
-        // Сдвинутые поля — одной записью журнала на PATCH (P2-9).
+        // Все изменения — одной записью журнала.
         List<String> changes = new ArrayList<>();
 
-        // Сумма, равная текущей, — не правка: PATCH с объектом целиком не должен падать на несдвинутом поле.
+        // Та же сумма — не правка: запрос может прислать объект целиком.
         if (request.amount() != null && request.amount().compareTo(link.getAmount()) != 0) {
             if (transactionRepository.existsByLinkIdAndStatusIn(id, AMOUNT_LOCKING_STATUSES)) {
                 log.warn("Refusing to change the amount of link {}: it already has payment attempts", id);
@@ -324,7 +316,7 @@ public class PaymentLinkService {
             CustomerDto customer = request.customer();
             requireCustomerAllowed(link.getUsageType(), customer);
             String phone = normalizedPhone(customer);
-            // В аудит — только имена полей: значения здесь персональные данные.
+            // В журнал — только имена полей: значения персональные.
             if (customer.fullName() != null && !customer.fullName().equals(link.getCustomerName())) {
                 changes.add("customerName");
                 link.setCustomerName(customer.fullName());
@@ -339,8 +331,7 @@ public class PaymentLinkService {
             }
         }
         if (request.expiresAt() != null) {
-            // Потолок — от created_at, а не от now (P1-9): иначе цепочка PATCH'ей продлевала бы срок
-            // бесконечно.
+            // Предел срока — от создания ссылки: иначе её продлевали бы бесконечно.
             Instant expiresAt = validateExpiresAt(request.expiresAt(), link.getCreatedAt());
             if (!expiresAt.equals(link.getExpiresAt())) {
                 changes.add("expiresAt " + link.getExpiresAt() + " -> " + expiresAt);
@@ -352,8 +343,7 @@ public class PaymentLinkService {
                 log.warn("Cannot set maxPayments on SINGLE use link {}", id);
                 throw new BusinessException("maxPayments can only be set when usageType is MULTIPLE");
             }
-            // Лимит ниже занятых слотов дал бы «3 из 2 использовано» (P2-9): возвращённый платёж — тоже
-            // использование (P2-16), холд станет платежом при списании (MAXPAY-HOLDS) — счёт как у открытия.
+            // Лимит не ниже занятых мест: возвращённые платежи и холды тоже их занимают.
             long occupiedSlots = transactionRepository.countByLinkIdAndStatusIn(id, TransactionStatus.SLOT_OCCUPYING_STATUSES);
             if (request.maxPayments() < occupiedSlots) {
                 log.warn("Refusing to lower maxPayments of link {} to {}: {} slots are taken",
@@ -371,14 +361,14 @@ public class PaymentLinkService {
             changes.add("metadata");
             link.setMetadata(request.metadata());
         }
-        // Статус — последним: ACTIVE проверяется по сроку из того же PATCH.
+        // Статус — последним: для ACTIVE нужен срок из этого же запроса.
         if (request.status() != null) {
             applyStatusChange(link, request.status(), changes);
         }
 
         PaymentLink saved = paymentLinkRepository.save(link);
 
-        // CANCEL — только сама отмена: правка описания уже отменённой ссылки — UPDATE (AUDIT-CANCEL-KIND).
+        // CANCEL — только сама отмена; правка уже отменённой ссылки — UPDATE.
         boolean cancelled = statusBefore != PaymentLinkStatus.CANCELED && saved.getStatus() == PaymentLinkStatus.CANCELED;
         eventPublisher.publishEvent(AuditEvent.of(AuditEntity.PAYMENT_LINK, saved.getId().toString(),
                 cancelled ? AuditAction.CANCEL : AuditAction.UPDATE,
@@ -390,13 +380,13 @@ public class PaymentLinkService {
         return mapper.toResponse(saved, (int) usedCount, refundedCount(id), lastPaidAt(id));
     }
 
-    // Тот же статус — не правка и не ошибка: PATCH с объектом целиком не должен падать (P2-9).
+    // Тот же статус — не ошибка: запрос может прислать объект целиком.
     private void applyStatusChange(PaymentLink link, PaymentLinkStatus target, List<String> changes) {
         PaymentLinkStatus current = link.getStatus();
         if (target == current) {
             return;
         }
-        // У SUSPENDED свой текст отказа: причина — в заблокированном терминале, а не в ссылке.
+        // Свой текст отказа: причина в терминале, а не в ссылке.
         if (current == PaymentLinkStatus.SUSPENDED) {
             log.warn("Refusing status change of suspended link {}: {} -> {}", link.getId(), current, target);
             throw new BusinessException("payment link is suspended because its terminal " + link.getTerminalId()
@@ -412,7 +402,7 @@ public class PaymentLinkService {
             throw new BusinessException("payment link status cannot be changed from " + current
                     + " to " + target);
         }
-        // Просроченную ссылку в ACTIVE не возвращать: она была бы неоплачиваемой до прохода планировщика.
+        // Просроченную ссылку в ACTIVE не возвращать: оплатить её всё равно нельзя.
         if (target == PaymentLinkStatus.ACTIVE
                 && link.getExpiresAt() != null && !link.getExpiresAt().isAfter(Instant.now())) {
             log.warn("Refusing to reactivate link {}: it expired at {}", link.getId(), link.getExpiresAt());
@@ -423,8 +413,7 @@ public class PaymentLinkService {
         link.setStatus(target);
     }
 
-    // Клиент — только у одноразовой ссылки: у многоразовой платят разные люди (Р-96). Отказ, а не
-    // молчаливый пропуск: отправитель должен знать, что данные не сохранены.
+    // У многоразовой ссылки клиента нет: платят разные люди. Отказ, чтобы отправитель знал, что данные не сохранены.
     private static void requireCustomerAllowed(UsageType usageType, CustomerDto customer) {
         if (usageType == UsageType.MULTIPLE && customer != null
                 && (hasText(customer.fullName()) || hasText(customer.email()) || hasText(customer.phone()))) {
@@ -432,7 +421,7 @@ public class PaymentLinkService {
         }
     }
 
-    // Хранится как +994XXXXXXXXX (Р-96): провайдер ждёт код страны и номер раздельно.
+    // Хранится как +994XXXXXXXXX: провайдеру код страны и номер уходят раздельно.
     private static String normalizedPhone(CustomerDto customer) {
         if (customer == null || !hasText(customer.phone())) {
             return null;
@@ -445,14 +434,13 @@ public class PaymentLinkService {
         return value != null && !value.isBlank();
     }
 
-    // Обе границы — отказ с 400, а не тихое подрезание: ссылка не должна умереть в момент, которого
-    // мерчант не просил (P1-9). createdAt — точка отсчёта потолка, при правке — created_at ссылки.
+    // Неверный срок — отказ, а не обрезка: ссылка не должна закрыться, когда мерчант этого не просил.
     private Instant validateExpiresAt(Instant expiresAt, Instant createdAt) {
         if (!expiresAt.isAfter(Instant.now())) {
             log.warn("Refusing expiresAt {}: it is not in the future", expiresAt);
             throw new BusinessException("expiresAt must be in the future");
         }
-        // created_at есть всегда (@CreationTimestamp); запасной now даёт сломанной строке 400, а не NPE.
+        // createdAt пуст только у испорченной строки: вернём 400 вместо NPE.
         Instant ceiling = (createdAt != null ? createdAt : Instant.now()).plus(maxLinkTtl);
         if (expiresAt.isAfter(ceiling)) {
             log.warn("Refusing expiresAt {}: the ceiling for this link is {} ({} from its creation time)",
@@ -463,7 +451,7 @@ public class PaymentLinkService {
         return expiresAt;
     }
 
-    // Срок словами: Duration.toString() показал бы мерчанту PT2160H.
+    // Duration.toString() показал бы мерчанту PT2160H.
     private static String formatTtl(Duration ttl) {
         if (ttl.toDays() > 0 && ttl.minusDays(ttl.toDays()).isZero()) {
             return ttl.toDays() + (ttl.toDays() == 1 ? " day" : " days");
@@ -507,7 +495,7 @@ public class PaymentLinkService {
                 Page<PaymentLink> emptyPage = new PageImpl<>(Collections.emptyList(), pageable, 0);
                 return PagedResponse.of(emptyPage, Collections.emptyList());
             }
-            // Сотруднику — только назначенные терминалы (Р-131).
+            // Сотруднику — только назначенные терминалы.
             allowedTerminals = terminalScope.companyTerminalIds(principal);
 
             log.debug("Found allowed terminals for company {}: {}", companyId, allowedTerminals);
@@ -529,8 +517,7 @@ public class PaymentLinkService {
         return PagedResponse.of(page, content);
     }
 
-    // Блокировку терминала не проверять (Р-38): отказ оставил бы холд висеть на карте держателя — Void
-    // у нас нет, и мерчант не смог бы ни списать его, ни отменить. Три шага — PreparedOperation (Р-123).
+    // Блокировку терминала не проверять: холд остался бы висеть на карте плательщика.
     public PaymentLinkResponse completeDms(UUID transactionId, CompleteDmsRequest request, UserPrincipal principal) {
         log.info("Request to complete DMS: transactionId={}, amount={}", transactionId, request.amount());
         PreparedOperation operation = txTemplate.execute(status -> prepareCapture(transactionId, request, principal));
@@ -546,7 +533,7 @@ public class PaymentLinkService {
         String terminalCompanyId = validateAccess(link.getTerminalId(), principal, MoneyActionRoles.CAPTURE).getCompanyId();
         requireNoOpenAttempt(transactionId);
 
-        // Повторное списание SUCCESS дважды сняло бы деньги с держателя карты (P0-8).
+        // Повторное списание сняло бы деньги дважды.
         if (transaction.getStatus() == TransactionStatus.SUCCESS) {
             log.warn("Refusing repeat capture of transaction {}: it is already SUCCESS", transactionId);
             throw new BusinessException("Transaction has already been captured");
@@ -558,11 +545,10 @@ public class PaymentLinkService {
         }
 
         if (transaction.getStatus() == TransactionStatus.PENDING) {
-            // Наша копия отстаёт: холд, поставленный после единственного опроса страницы возврата, здесь
-            // ещё PENDING (P0-2). PaymentOutcomeUnknownException опроса не ловить: списывать по
-            // непрочитанному статусу нельзя.
+            // Холд мог появиться позже: спрашиваем эквайера. PaymentOutcomeUnknownException не ловить: без точного
+            // статуса списывать нельзя.
             log.info("Transaction {} is PENDING; polling the acquirer before deciding on the capture", transactionId);
-            // Возвращаются те же управляемые экземпляры: link выше остаётся той же сущностью.
+            // Вернутся те же объекты сессии, поэтому link остаётся актуальной.
             transaction = refreshStatus(transaction).transaction();
 
             if (transaction.getStatus() == TransactionStatus.SUCCESS) {
@@ -570,14 +556,14 @@ public class PaymentLinkService {
                 throw new BusinessException("Transaction has already been captured");
             }
             if (transaction.getStatus() != TransactionStatus.AUTHORIZED) {
-                // Отказ откатит обновлённый статус — безвредно: деньги не двигались, строку добьёт сверка.
+                // Отказ откатит новый статус, это безопасно: деньги не двигались, строку обновит сверка.
                 log.warn("Cannot complete DMS. Transaction {} is still {} at the acquirer", transactionId, transaction.getStatus());
                 throw new BusinessException("Transaction is in status " + transaction.getStatus()
                         + " and has not been authorized by the acquirer yet. Capture is only possible for an authorized payment.");
             }
         }
 
-        // Сумма уходит эквайеру — проверяется до отправки (P0-8); ноль и минус отсёк @Positive на DTO.
+        // Сумму проверить до отправки эквайеру.
         assertCapturableScale(request.amount(), "Capture");
         if (request.amount().compareTo(transaction.getAmount()) > 0) {
             log.warn("Refusing capture of transaction {}: requested {} exceeds the authorized amount {}",
@@ -591,7 +577,7 @@ public class PaymentLinkService {
     private PaymentLinkResponse recordConfirmedCapture(PreparedOperation operation, MoneyOperationResult capture) {
         Transaction transaction = lockLinkAndLoadTransaction(operation.transactionId(), true);
         PaymentLink link = transaction.getLink();
-        // Свидетельство списания — под своим ключом: в споре нужны идентификаторы эквайера.
+        // Номера операции от эквайера нужны для спора.
         PaymentLink savedLink = applyCapture(transaction, link, operation.amount(), capture.raw(),
                 moneyOperationRecord(capture, operation.amount(), Instant.now()));
         attemptRepository.deleteById(operation.transactionId());
@@ -609,8 +595,8 @@ public class PaymentLinkService {
                 lastPaidAt(savedLink.getId()));
     }
 
-    // amount остаётся авторизованной суммой; потолок возврата читает capturedAmount (P0-8). Частичное
-    // списание — тоже SUCCESS. Сырое тело — только через ProviderPayloads.withoutSecrets (P0-9).
+    // amount не менять: это сумма холда, потолок возврата — capturedAmount. Ответ эквайера хранить только через
+    // withoutSecrets.
     private PaymentLink applyCapture(Transaction transaction, PaymentLink link, BigDecimal amount,
                                      Map<String, Object> raw, Map<String, Object> evidence) {
         Map<String, Object> mergedResponse = new HashMap<>();
@@ -627,8 +613,7 @@ public class PaymentLinkService {
         transactionRepository.save(transaction);
         PaymentLinkStatus linkBefore = link.getStatus();
 
-        // Использования, а не строки SUCCESS (P2-16): возвращённый платёж держит свой слот. В колонку —
-        // то же число, что в API.
+        // Возвращённый платёж тоже занимает место в лимите.
         long usedCount = usedCount(link.getId());
         link.setCurrentPaymentsCount((int) usedCount);
         if (link.getUsageType() == UsageType.SINGLE) {
@@ -645,8 +630,7 @@ public class PaymentLinkService {
         return paymentLinkRepository.save(link);
     }
 
-    // Блокировку терминала не проверять (Р-38): покупатель не получил бы возврат, пока терминал
-    // не разблокируют. Три шага — PreparedOperation (Р-123).
+    // Блокировку терминала не проверять: покупатель не получил бы возврат.
     public RefundResponse refund(UUID transactionId, RefundRequest request, UserPrincipal principal) {
         log.info("Request to refund transaction: transactionId={}, amount={}", transactionId, request.amount());
         PreparedOperation operation = txTemplate.execute(status -> prepareRefund(transactionId, request, principal));
@@ -688,12 +672,12 @@ public class PaymentLinkService {
     private RefundResponse recordConfirmedRefund(PreparedOperation operation, MoneyOperationResult result) {
         Transaction transaction = lockLinkAndLoadTransaction(operation.transactionId(), true);
 
-        // Нет tranActionId — нет и refundId: выдуманный номер возврата в споре хуже никакого (§5.7).
+        // Номер возврата не выдумывать: в споре это хуже, чем никакого.
         if (result.tranActionId() == null) {
             log.warn("Acquirer confirmed the refund of transaction {} (ridByPmo {}) without a tranActionId; "
                     + "the refund response will carry no refundId", operation.transactionId(), result.ridByPmo());
         }
-        // Один момент на свидетельство и строку возврата: статистика и история операции не расходятся (Р-89).
+        // Одно время на обе записи, чтобы статистика и история не расходились.
         Instant refundedAt = Instant.now();
         applyRefund(transaction, operation.amount(), refundedAt, result.ridByPmo(), result.raw(),
                 moneyOperationRecord(result, operation.amount(), refundedAt));
@@ -717,8 +701,7 @@ public class PaymentLinkService {
         );
     }
 
-    // Возвраты копятся списком под REFUNDS_KEY: частичных бывает несколько. По refunded_at статистика по
-    // ссылкам вычитает возвраты периода (Р-89).
+    // Возвраты хранятся списком: частичных бывает несколько.
     private void applyRefund(Transaction transaction, BigDecimal amount, Instant refundedAt, String ridByPmo,
                              Map<String, Object> raw, Map<String, Object> evidence) {
         Map<String, Object> mergedResponse = new HashMap<>();
@@ -755,11 +738,8 @@ public class PaymentLinkService {
                 .build());
     }
 
-    // Денежная операция — три шага (Р-123). 1: под замком ссылки (NOWAIT) проверки и строка попытки — она и
-    // держит операцию на время вызова: второй возврат или списание — 409. 2: вызов эквайера без транзакции и
-    // замка — соединение пула не ждёт эквайера. 3: под ждущим замком итог по перечитанной операции и удаление
-    // строки. Строка без итога — исход неизвестен: её снимает только SYSTEM_ADMIN (resolveOutcome).
-    // reason — причина возврата для журнала (Р-126), null у списания и у возврата без причины.
+    // Шаги: проверки и строка попытки под замком; вызов эквайера без транзакции; запись итога. Строка без итога не
+    // даёт повторить операцию.
     private record PreparedOperation(UUID transactionId, MoneyOperationAttempt.Kind kind, BigDecimal amount,
                                      String providerOrderId, ProviderCredentials credentials, String currency,
                                      String actor, String terminalCompanyId, String reason) {
@@ -777,7 +757,7 @@ public class PaymentLinkService {
                     log.error("Terminal {} configuration missing for transaction {}", link.getTerminalId(), transaction.getId());
                     return new BusinessException("Terminal configuration not found");
                 });
-        // Креды — до строки попытки: их отсутствие — отказ (400), а не неизвестный исход (Р-93).
+        // Логин и пароль получить до строки попытки: их отсутствие — отказ, а не неизвестный исход.
         ProviderCredentials credentials = providerCredentials.forTerminal(terminal);
         String actor = UserPrincipal.getUsername(principal);
         attemptRepository.save(MoneyOperationAttempt.builder()
@@ -793,12 +773,11 @@ public class PaymentLinkService {
                 link.getCurrency(), actor, terminalCompanyId, reason);
     }
 
-    // Пустая причина — её нет; пробелы по краям не храним.
     private static String reasonOf(String raw) {
         return raw == null || raw.isBlank() ? null : raw.strip();
     }
 
-    // Пока исход прошлой операции не записан, новая не уходит: та могла уже двинуть деньги (Р-123).
+    // Пока исход прошлой операции не записан, новую не отправлять: деньги могли уже уйти.
     private void requireNoOpenAttempt(UUID transactionId) {
         attemptRepository.findById(transactionId).ifPresent(attempt -> {
             boolean unknown = attempt.outcomeUnknown(Instant.now());
@@ -811,7 +790,7 @@ public class PaymentLinkService {
         });
     }
 
-    // Возвращается только подтверждённый результат (tran.match.ridByPmo), иначе 502 (P1-8b).
+    // Нет подтверждения эквайера — 502, а не успех.
     private MoneyOperationResult callAcquirer(PreparedOperation operation, Supplier<MoneyOperationResult> call) {
         try {
             return call.get();
@@ -825,10 +804,9 @@ public class PaymentLinkService {
                             + "it with the provider and resolve it before another money operation." + operation.reasonSuffix());
             throw e;
         } catch (RuntimeException e) {
-            // Отказ эквайера или разомкнутый breaker: деньги не двигались, запрет снимается.
+            // Деньги не двигались: снимаем запрет на повтор.
             releaseAttempt(operation.transactionId());
-            // Отказ шлюза — BusinessException классификатора; в журнал, чтобы попытка не пропала (Р-134).
-            // Разомкнутый breaker вызова не делал — записи нет.
+            // Отказ эквайера пишем в журнал. Разомкнутый breaker ничего не отправлял, записи нет.
             if (e instanceof BusinessException) {
                 auditLogService.logDeclined(AuditEntity.TRANSACTION, operation.transactionId().toString(),
                         auditActionOf(operation.kind()), operation.actor(), operation.terminalCompanyId(),
@@ -840,13 +818,12 @@ public class PaymentLinkService {
         }
     }
 
-    // Эквайер подтвердил, а записать не вышло: деньги ушли, итога у нас нет. Не 500 — исход для мерчанта
-    // неизвестен, строка попытки остаётся и держит запрет до разрешения исхода.
+    // Деньги ушли, а записать не вышло: исход неизвестен, а не 500. Строка попытки остаётся и не даёт повторить.
     private <T> T recordOutcome(PreparedOperation operation, Supplier<T> record) {
         try {
             return txTemplate.execute(status -> record.get());
         } catch (RuntimeException e) {
-            // Стектрейс напечатает GlobalExceptionHandler под маркером PAYMENT_OUTCOME_UNKNOWN — здесь без него (Р-98).
+            // Без стектрейса: его напечатает GlobalExceptionHandler.
             log.error("The acquirer confirmed the {} of {} on transaction {}, but recording it failed: {}",
                     operation.kind(), operation.amount(), operation.transactionId(), e.getMessage());
             markAttemptUnknown(operation.transactionId());
@@ -862,7 +839,7 @@ public class PaymentLinkService {
                 attemptRepository.save(attempt);
             }));
         } catch (RuntimeException e) {
-            // Строка останется IN_PROGRESS и через STALE_AFTER всё равно прочтётся как неизвестная.
+            // Не страшно: через STALE_AFTER исход и так будет считаться неизвестным.
             log.error("Could not mark the money operation on transaction {} as of unknown outcome", transactionId, e);
         }
     }
@@ -876,8 +853,8 @@ public class PaymentLinkService {
         }
     }
 
-    // Итог сверки SYSTEM_ADMIN с провайдером (Р-123): executed — операция записывается как подтверждённая, но
-    // без идентификаторов эквайера; иначе запрет просто снимается. «Идёт» моложе STALE_AFTER не разрешается.
+    // Администратор сверил операцию с провайдером: прошла — записываем, нет — снимаем запрет на повтор. Ещё идущую не
+    // трогать.
     @Transactional
     public TransactionResponse resolveOutcome(UUID transactionId, boolean executed, UserPrincipal principal) {
         Transaction transaction = lockLinkAndLoadTransaction(transactionId);
@@ -925,9 +902,8 @@ public class PaymentLinkService {
         return kind == MoneyOperationAttempt.Kind.CAPTURE ? "Capture" : "Refund";
     }
 
-    // Блокировка ссылки — ДО чтения транзакции и похода к эквайеру: иначе два возврата пройдут потолок
-    // на одном снимке, два списания уйдут в шлюз, а конфликт @Version на коммите откатит подтверждённое
-    // списание. Порядок «ссылка, потом транзакция» — как у открытия: взаимной блокировки нет.
+    // Сначала замок ссылки, потом чтение транзакции: иначе два возврата или списания пройдут сразу. Другой порядок
+    // грозит взаимной блокировкой.
     private Transaction lockLinkAndLoadTransaction(UUID transactionId) {
         return lockLinkAndLoadTransaction(transactionId, false);
     }
@@ -944,8 +920,7 @@ public class PaymentLinkService {
                 .orElseThrow(() -> new ResourceNotFoundException("Transaction not found: " + transactionId));
     }
 
-    // Идентификаторы эквайера (§5.5-5.7), сумма и время — строками, сумма в той форме, что ушла эквайеру.
-    // UNNECESSARY не бросит: длиннее двух знаков отверг assertCapturableScale.
+    // Сумма — в том виде, в каком ушла эквайеру; лишние знаки отсечены раньше.
     private static Map<String, Object> moneyOperationRecord(MoneyOperationResult result, BigDecimal amount, Instant at) {
         Map<String, Object> evidence = new HashMap<>();
         evidence.put("tranActionId", result.tranActionId());
@@ -956,20 +931,18 @@ public class PaymentLinkService {
         return evidence;
     }
 
-    // Потолок возврата: у DMS — списанная сумма, у SMS — авторизованная. amount у DMS нельзя:
-    // авторизовали 1500, списали 500 — вернуть можно только 500 (P0-8).
+    // Вернуть можно не больше списанного: у DMS списать могли меньше суммы холда.
     private static BigDecimal refundableBase(Transaction tx) {
         return tx.getCapturedAmount() != null ? tx.getCapturedAmount() : tx.getAmount();
     }
 
-    // Оплаченный DMS без списанной суммы: списан мимо портала, а история заказа не прочлась (Р-139). Возврат
-    // закрыт — потолок от авторизованной суммы против P0-8. То же правило — в MoneyActions.
+    // Списанная сумма неизвестна — возврат закрыт, иначе вернут лишнее. То же правило — в MoneyActions.
     private static boolean capturedAmountUnknown(Transaction tx) {
         return tx.getLink() != null && tx.getLink().getPaymentType() == PaymentType.DMS
                 && tx.getCapturedAmount() == null && TransactionStatus.PAID_STATUSES.contains(tx.getStatus());
     }
 
-    // Сумма списания DMS из истории заказа (Р-139); больше авторизации — «не знаем», а не потолок возврата.
+    // Списано больше холда — считаем сумму неизвестной.
     private static Optional<BigDecimal> capturedAmountOf(Transaction tx, Map<String, Object> orderDetails) {
         Optional<BigDecimal> captured = ProviderOrderDetails.capturedAmount(orderDetails)
                 .filter(amount -> amount.compareTo(tx.getAmount()) <= 0);
@@ -978,14 +951,13 @@ public class PaymentLinkService {
                     + "authorized {}", tx.getId(), tx.getProviderOrderId(), captured.get(), tx.getAmount());
         } else {
             log.warn("Transaction {} (providerOrderId {}): the captured amount of this DMS payment cannot be read from "
-                    + "the acquirer's order history; refunds stay closed until a status check reads it (Р-139)",
+                    + "the acquirer's order history; refunds stay closed until a status check reads it",
                     tx.getId(), tx.getProviderOrderId());
         }
         return captured;
     }
 
-    // TxpgAcquiringClient форматирует сумму с UNNECESSARY, чтобы ничего не округлилось за спиной
-    // мерчанта: третий знак — 400 здесь, а не исключение в клиенте.
+    // Третий знак — отказ здесь: клиент сумму не округляет и бросил бы исключение.
     private static void assertCapturableScale(BigDecimal amount, String operation) {
         if (amount.scale() > 2) {
             log.warn("Refusing {} of {}: more than two decimal places", operation.toLowerCase(), amount);
@@ -993,8 +965,7 @@ public class PaymentLinkService {
         }
     }
 
-    // Опрос — под замком ссылки, как списание и возврат: без него он сохранял бы снимок, прочитанный до чужого
-    // подтверждённого списания, и затирал бы его (Р-109). Занята — 409 до похода к эквайеру.
+    // Опрос — под замком ссылки: иначе старые данные затрут только что подтверждённое списание.
     @Transactional
     public TransactionResponse checkAndStatusUpdate(String identifier, UserPrincipal principal) {
 
@@ -1011,9 +982,8 @@ public class PaymentLinkService {
         return mapToTransactionResponse(refreshed, actionsOf(refreshed, principal));
     }
 
-    // Опрос оплаченного DMS без списанной суммы (Р-139) только дописывает её и статус не трогает: при
-    // мультиклиринге эквайер и после списания отвечает Authorized (Р-76), и refreshStatus откатил бы SUCCESS в
-    // холд. mpCapture и mpRefunds у такой строки нет — свежий payload заменяет прежний без потерь.
+    // Только дописать сумму, статус не трогать: эквайер и после списания может ответить Authorized, и оплата стала бы
+    // холдом.
     private Transaction recoverCapturedAmount(Transaction tx) {
         Map<String, Object> orderDetails = acquiringClient.getOrderStatus(tx.getProviderOrderId(), tx.getProviderPassword(),
                 providerCredentials.forTerminal(statusCheckTerminal(tx)));
@@ -1044,9 +1014,8 @@ public class PaymentLinkService {
                 });
     }
 
-    // Номера заказов провайдера идут подряд: 403 на чужой при 404 на несуществующий выдавал перебором
-    // портальные заказы и номера чужих терминалов. Чужой — тот же 404, а отказ — в журнал без компании:
-    // под компанией актора его прочли бы руководитель и менеджер, и перебор шёл бы через журнал (Р-114).
+    // Чужой заказ — 404, как несуществующий: иначе номера найдут перебором. В журнал — без компании, чтобы перебор не
+    // шёл через него.
     private void requireStatusReadable(String identifier, Integer terminalId, UserPrincipal principal) {
         Role role = UserPrincipal.getRole(principal);
         if (role == null || !READ_ROLES.contains(role) || isGlobalReader(role)) {
@@ -1065,8 +1034,7 @@ public class PaymentLinkService {
                             + identifier + " on terminal " + terminalId + " of another company");
             throw new ResourceNotFoundException("Transaction not found: " + identifier);
         }
-        // Свой терминал, не назначенный сотруднику (Р-131), — тот же 404; отказ с компанией: перебора чужих
-        // номеров здесь нет, а руководитель должен видеть, куда заглядывает сотрудник.
+        // Тоже 404, но отказ с компанией: руководитель должен его видеть.
         if (!terminalScope.allows(principal, terminal)) {
             log.warn("Status of transaction {} refused: terminal {} is not assigned to the employee; answered as "
                     + "not found", identifier, terminalId);
@@ -1078,10 +1046,8 @@ public class PaymentLinkService {
         }
     }
 
-    // Страница возврата плательщика: владение не проверяется — ключ случайный ridByMerchant, его не
-    // перебрать. Ответ — чек по закону (Р-130), без лишнего; пусто вместо ошибки — не выдать, есть ли операция.
-    // Опрос — в своей транзакции под замком ссылки: занятый замок или недоступный эквайер не должны
-    // портить страницу, тогда она рисуется последним известным состоянием.
+    // Страница публичная, ключ случайный. Сбой опроса её не ломает: покажем последнее состояние. Пусто — не выдаём,
+    // есть ли операция.
     public Optional<PaymentReceiptView> refreshByRidByMerchant(UUID ridByMerchant) {
         Optional<UUID> found = transactionRepository.findIdByRidByMerchant(ridByMerchant);
         if (found.isEmpty()) {
@@ -1094,7 +1060,7 @@ public class PaymentLinkService {
             return Optional.of(txTemplate.execute(status ->
                     paymentReceipts.of(refreshStatus(lockLinkAndLoadTransaction(transactionId)).transaction())));
         } catch (OptimisticLockingFailureException e) {
-            // Версию ссылки поднял запрос без её замка: повторяет контроллер — свежий опрос лучше старого состояния.
+            // Повтор делает контроллер.
             throw e;
         } catch (PessimisticLockingFailureException e) {
             log.info("Transaction {} is being changed by another request; the return page shows the last known state",
@@ -1105,33 +1071,31 @@ public class PaymentLinkService {
         return txTemplate.execute(status -> transactionRepository.findById(transactionId).map(paymentReceipts::of));
     }
 
-    // Метка в providerResponse: платёж закончил этот сервис, а не эквайер.
+    // Платёж закрыл портал, а не эквайер.
     static final String RECONCILIATION_OUTCOME_KEY = "reconciliationOutcome";
 
-    // Значение метки для платежа, к которому плательщик так и не вернулся.
+    // Плательщик так и не вернулся.
     static final String OUTCOME_ABANDONED_TIMEOUT = "ABANDONED_TIMEOUT";
 
-    // Метка на каждом опросе: как этот сервис классифицировал слово эквайера.
+    // Как портал понял статус эквайера.
     static final String STATUS_OUTCOME_KEY = "mpStatusOutcome";
 
-    // Метка для UNKNOWN и SETTLED_OTHER: сырой status эквайера дословно, для ручного разбора.
+    // Статус эквайера дословно, для ручного разбора.
     static final String PROVIDER_STATUS_KEY = "mpProviderStatus";
 
-    // Свидетельство DMS-списания после подтверждённого клиринга (P1-8b).
+    // Данные подтверждённого списания.
     static final String CAPTURE_KEY = "mpCapture";
 
-    // Список подтверждённых возвратов той же формы, что CAPTURE_KEY (P1-8b).
+    // Подтверждённые возвраты, формат как у CAPTURE_KEY.
     static final String REFUNDS_KEY = "mpRefunds";
 
-    // Причина отказа эквайера — TransactionResponse.failureReason (P1-8b).
     static final String DECLINE_REASON_KEY = "mpDeclineReason";
 
-    // По outcome reconcileOne решает, можно ли гасить платёж по таймауту.
+    // По outcome решаем, можно ли закрыть платёж по таймауту.
     public record StatusRefresh(Transaction transaction, ProviderOrderOutcome outcome) {}
 
-    // Своя транзакция: сбой на одной записи не откатывает пакет. FAILED — только если опрос удался,
-    // вернул NON_FINAL и запись старше maxAge (Р-20). Под замком ссылки (Р-109): занята —
-    // PessimisticLockingFailureException, и строку возьмёт следующий проход.
+    // Своя транзакция: сбой одной строки не откатит остальные. FAILED — только если эквайер ответил NON_FINAL и срок
+    // вышел. Занятая ссылка ждёт следующего прохода.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void reconcileOne(UUID transactionId, Duration maxAge) {
         if (transactionRepository.findLinkIdById(transactionId).isEmpty()) {
@@ -1148,7 +1112,7 @@ public class PaymentLinkService {
         try {
             refresh = refreshStatus(tx);
         } catch (RuntimeException e) {
-            // Эквайер недоступен или отказал: строка остаётся PENDING до следующего прохода.
+            // Эквайер не ответил или отказал: остаётся PENDING до следующего прохода.
             log.warn("Reconciliation could not reach the acquirer for transaction {}: {}. Leaving it PENDING.",
                     transactionId, e.getMessage());
             return;
@@ -1160,16 +1124,14 @@ public class PaymentLinkService {
             return;
         }
 
-        // По таймауту гасится только NON_FINAL; остальное — человеку, каким бы старым ни было. WARN о
-        // самом статусе уже дал refreshStatus.
+        // По таймауту закрывать только NON_FINAL, остальное разбирает человек.
         ProviderOrderOutcome outcome = refresh.outcome();
         if (outcome == ProviderOrderOutcome.UNKNOWN || outcome == ProviderOrderOutcome.SETTLED_OTHER) {
             log.debug("Reconciliation leaves transaction {} PENDING: outcome {} is never timed out", transactionId, outcome);
             return;
         }
         if (outcome != ProviderOrderOutcome.NON_FINAL) {
-            // PAID, AUTHORIZED и FAILED_FINAL сюда не доходят; сторож от нового outcome, молча получившего
-            // право на таймаут.
+            // Защита: новый outcome не должен молча получить право на закрытие по таймауту.
             log.warn("Reconciliation is leaving transaction {} PENDING: outcome {} is not eligible for the "
                     + "abandonment timeout", transactionId, outcome);
             return;
@@ -1186,7 +1148,7 @@ public class PaymentLinkService {
         if (tx.getProviderResponse() != null) {
             mergedResponse.putAll(tx.getProviderResponse());
         }
-        // Метка отличает при разборе спора наш таймаут от отказа эквайера.
+        // Отличает наш таймаут от отказа эквайера.
         mergedResponse.put(RECONCILIATION_OUTCOME_KEY, OUTCOME_ABANDONED_TIMEOUT);
         mergedResponse.put("reconciledAt", Instant.now().toString());
         tx.setProviderResponse(mergedResponse);
@@ -1195,12 +1157,12 @@ public class PaymentLinkService {
         statusChanges.transaction(tx.getId(), companyOfTerminal(tx.getLink().getTerminalId()), TransactionStatus.PENDING,
                 TransactionStatus.FAILED, "abandoned by the payer: the acquirer order is still non-final after " + maxAge);
 
-        // Ссылку не трогать: одноразовая остаётся ACTIVE для новой попытки.
+        // Ссылку не трогать: её можно оплатить новой попыткой.
         log.info("Transaction {} abandoned by the payer (older than {}, acquirer still non-final); marked FAILED",
                 transactionId, maxAge);
     }
 
-    // Только номер: саму транзакцию читают после замка ссылки, иначе в сессии остался бы снимок до него.
+    // Только номер: саму транзакцию читать после замка ссылки, иначе данные устареют.
     private UUID resolveTransactionId(String identifier) {
         try {
             UUID uuid = UUID.fromString(identifier);
@@ -1216,9 +1178,7 @@ public class PaymentLinkService {
                 });
     }
 
-    // Один опрос эквайера; финальный статус возвращается без опроса. Блокировку терминала не проверять
-    // (Р-38): платежи, шедшие в момент блокировки, застряли бы в PENDING навсегда. Пакетный доступ —
-    // для OpenLinkService: прошлую попытку он спрашивает у эквайера, а не гасит.
+    // Блокировку терминала не проверять: начатые платежи навсегда застряли бы в PENDING.
     StatusRefresh refreshStatus(Transaction tx) {
         if (tx.getStatus() == TransactionStatus.SUCCESS || tx.getStatus() == TransactionStatus.FAILED
                 || tx.getStatus() == TransactionStatus.REFUNDED || tx.getStatus() == TransactionStatus.PARTIALLY_REFUNDED) {
@@ -1234,12 +1194,10 @@ public class PaymentLinkService {
         Map<String, Object> orderDetails = acquiringClient.getOrderStatus(tx.getProviderOrderId(), tx.getProviderPassword(),
                 providerCredentials.forTerminal(terminal));
         if (orderDetails == null) {
-            // Пустое тело так же неинформативно, как неизвестное слово, и так же заметно.
             log.warn("Acquirer returned no order payload for transaction {} (providerOrderId {}); "
                     + "treating the status as unknown", transactionId, tx.getProviderOrderId());
         }
-        // Без приведения к String: число или объект под "status" уронили бы денежный поток
-        // ClassCastException. Всё, кроме известной строки, — UNKNOWN.
+        // К String не приводить: неожиданный тип уронил бы денежную операцию.
         Object raw = orderDetails != null ? orderDetails.get("status") : null;
         ProviderOrderOutcome outcome = ProviderOrderStatus.classify(raw);
         log.debug("Provider order status check result: transactionId={}, providerStatus=\"{}\", outcome={}",
@@ -1251,11 +1209,10 @@ public class PaymentLinkService {
             case PAID -> {
                 tx.setStatus(TransactionStatus.SUCCESS);
                 if (link.getPaymentType() == PaymentType.DMS && tx.getCapturedAmount() == null) {
-                    // Списан мимо портала или до первого опроса: сумма — из истории заказа (Р-139).
+                    // Списали мимо портала или до первого опроса: сумму берём из истории заказа.
                     capturedAmountOf(tx, orderDetails).ifPresent(tx::setCapturedAmount);
                 }
-                // Эта транзакция уже в счёте: auto-flush перед JPQL. «+ 1» здесь посчитает её дважды и
-                // закроет двухплатёжную ссылку после первого платежа (P1-7). Счёт по PAID_STATUSES (P2-16).
+                // «+ 1» не добавлять: Hibernate уже записал эту транзакцию в базу, она посчиталась бы дважды.
                 long usedCount = usedCount(link.getId());
                 link.setCurrentPaymentsCount((int) usedCount);
                 if (link.getUsageType() == UsageType.SINGLE) {
@@ -1270,23 +1227,21 @@ public class PaymentLinkService {
             case AUTHORIZED -> tx.setStatus(TransactionStatus.AUTHORIZED);
             case FAILED_FINAL -> tx.setStatus(TransactionStatus.FAILED);
             case NON_FINAL -> {
-                // Ещё не оплачено: менять нечего, по таймауту добьёт reconcileOne.
+                // Ещё не оплачено: по таймауту закроет reconcileOne.
             }
             case SETTLED_OTHER -> {
                 if ((tx.getStatus() == TransactionStatus.AUTHORIZED || tx.getStatus() == TransactionStatus.PENDING)
                         && ProviderOrderDetails.isReleasedAuthorization(orderDetails)) {
-                    // Холд снял банк без списания (Closed ← Authorized, Р-75): денег нет, слот ссылки
-                    // свободен. Иначе транзакция навсегда осталась бы AUTHORIZED.
+                    // Банк снял холд без списания: денег нет, место в лимите свободно.
                     log.info("Acquirer released the authorization of transaction {} (providerOrderId {}) "
                             + "without a capture; marking it FAILED", transactionId, tx.getProviderOrderId());
                     tx.setStatus(TransactionStatus.FAILED);
                     holdReleased = true;
                 } else {
-                    // Реверсал, возврат или закрытие мимо портала: статус не трогать — сумм мы не знаем,
-                    // и REFUNDED записал бы выдуманный refunded_amount. Разбор — руками (AGENTS.md §10).
+                    // Отменили, вернули или закрыли мимо портала. Сумм не знаем: статус не менять, разбирать вручную.
                     if (firstNotice(transactionId, raw)) {
                         log.warn("Transaction {} (provider order {}) stays {}: the acquirer reports \"{}\", set outside "
-                                + "this service — never timed out, review the money by hand (AGENTS.md §10)",
+                                + "this service — never timed out, review the money by hand",
                                 transactionId, tx.getProviderOrderId(), tx.getStatus(), raw);
                     }
                 }
@@ -1294,7 +1249,7 @@ public class PaymentLinkService {
             case UNKNOWN -> {
                 if (firstNotice(transactionId, raw)) {
                     log.warn("Transaction {} (provider order {}) stays {}: unknown acquirer status \"{}\" — never timed "
-                            + "out; if legitimate, add it to ProviderOrderStatus (Р-20)",
+                            + "out; if legitimate, add it to ProviderOrderStatus",
                             transactionId, tx.getProviderOrderId(), tx.getStatus(), raw);
                 }
             }
@@ -1303,15 +1258,13 @@ public class PaymentLinkService {
             noticedProviderStatuses.remove(transactionId);
         }
 
-        // Копия: payload бывает неизменяемым. При orderDetailLevel=2 он несёт пароль заказа —
-        // withoutSecrets на каждом опросе, а не только при создании (P0-9).
+        // Копия: ответ бывает неизменяемым. В нём есть пароль заказа, сохранять только через withoutSecrets.
         Map<String, Object> stored = new HashMap<>();
         if (orderDetails != null) {
-            // Свежий payload заменяет прежний: устаревший mpProviderStatus не переживёт известный статус.
+            // Новый ответ заменяет прежний вместе со старой меткой статуса.
             stored.putAll(ProviderPayloads.withoutSecrets(orderDetails));
         } else if (tx.getProviderResponse() != null) {
-            // Ответа нет — прежний payload сохраняется для ручного разбора. Через withoutSecrets всё
-            // равно: строка, записанная до P0-9, может нести пароль.
+            // Ответа нет — храним прежний. withoutSecrets нужен и здесь: в старых строках может быть пароль.
             stored.putAll(ProviderPayloads.withoutSecrets(tx.getProviderResponse()));
         }
         stored.put(STATUS_OUTCOME_KEY, outcome.name());
@@ -1319,7 +1272,7 @@ public class PaymentLinkService {
             stored.put(PROVIDER_STATUS_KEY, String.valueOf(raw));
         }
         if (outcome == ProviderOrderOutcome.FAILED_FINAL) {
-            // Причина отказа из custAttrs (§5.8.7): мерчант видит «Invalid PAN», а не голый FAILED (P1-8b).
+            // Мерчант увидит причину отказа, а не просто FAILED.
             ProviderDeclineReason.extract(orderDetails).ifPresent(reason -> {
                 log.info("Acquirer decline reason for transaction {}: \"{}\"", transactionId, reason);
                 stored.put(DECLINE_REASON_KEY, reason);
@@ -1328,13 +1281,13 @@ public class PaymentLinkService {
         if (holdReleased) {
             stored.put(DECLINE_REASON_KEY, "Authorization released by the acquirer without capture");
         }
-        // Только ставится: опрос без ответа или с урезанным payload не отменяет уже увиденную карту (Р-128).
+        // Отметку не снимать: в этом ответе данных о карте может не быть.
         if (ProviderOrderDetails.hasCardOperation(orderDetails)) {
             tx.setCardSubmitted(true);
         }
         tx.setProviderResponse(stored);
         tx = transactionRepository.save(tx);
-        // Опрос без перемены — не событие: сверка делает их сотнями в день.
+        // Без смены статуса не пишем: сверка опрашивает сотни раз в день.
         if (tx.getStatus() != before) {
             log.info("Transaction {} is now {} (was {}), acquirer status \"{}\"", tx.getId(), tx.getStatus(), before, raw);
             statusChanges.transaction(tx.getId(), terminal.getCompanyId(), before, tx.getStatus(),
@@ -1351,12 +1304,12 @@ public class PaymentLinkService {
         return new StatusRefresh(tx, outcome);
     }
 
-    // Компания записи журнала — компания терминала ссылки (Р-104); терминала нет — запись без компании.
+    // Терминала нет — запись журнала без компании.
     private String companyOfTerminal(Integer terminalId) {
         return terminalRepository.findById(terminalId).map(Terminal::getCompanyId).orElse(null);
     }
 
-    // Потолок — чтобы память не росла без конца, если такие строки никто не разбирает.
+    // Потолок, чтобы память не росла бесконечно.
     private boolean firstNotice(UUID transactionId, Object raw) {
         if (noticedProviderStatuses.size() >= NOTICED_STATUSES_CEILING) {
             noticedProviderStatuses.clear();
@@ -1385,7 +1338,7 @@ public class PaymentLinkService {
                 log.warn("Missing companyId claim for non-admin user: {}", userId);
                 return PagedResponse.of(new PageImpl<>(Collections.emptyList(), pageable, 0), Collections.emptyList());
             }
-            // Сотруднику — только назначенные терминалы (Р-131).
+            // Сотруднику — только назначенные терминалы.
             List<Integer> allowedTerminals = terminalScope.companyTerminalIds(principal);
 
             log.debug("Found allowed terminals for company {}: {}", companyId, allowedTerminals);
@@ -1401,7 +1354,7 @@ public class PaymentLinkService {
         return PagedResponse.of(page, content);
     }
 
-    // Читать транзакции ссылки — то же, что читать саму ссылку (P0-4).
+    // Доступ к транзакциям ссылки — как к самой ссылке.
     @Transactional(readOnly = true)
     public List<TransactionResponse> getTransactionsByLinkId(UUID linkId, UserPrincipal principal) {
         PaymentLink link = findLinkOrThrow(linkId);
@@ -1411,7 +1364,7 @@ public class PaymentLinkService {
                 .toList();
     }
 
-    // Без обращения к эквайеру (P3-7): за свежим исходом — /{identifier}/status.
+    // Эквайера не спрашивает: свежий статус — в /{identifier}/status.
     @Transactional(readOnly = true)
     public TransactionResponse getTransaction(UUID id, UserPrincipal principal) {
         Transaction tx = transactionRepository.findById(id)
@@ -1423,13 +1376,12 @@ public class PaymentLinkService {
         return mapToTransactionResponse(tx, actionsOf(tx, principal));
     }
 
-    // Маска карты, RRN и код авторизации — на лету из providerResponse через ProviderOrderDetails (P1-16).
-    // Своих колонок нет намеренно: payload транзакции в финальном статусе опрос не переписывает.
+    // Карта, RRN и код авторизации читаются из ответа эквайера, своих колонок нет намеренно.
     private TransactionResponse mapToTransactionResponse(Transaction tx) {
         return mapToTransactionResponse(tx, null);
     }
 
-    // Кнопки карточки (Р-123): терминал, креды его компании и строка попытки — только для одной операции.
+    // Только для одной операции, не для списка.
     private OperationActions actionsOf(Transaction tx, UserPrincipal principal) {
         PaymentLink link = tx.getLink();
         Optional<Terminal> terminal = link != null ? terminalRepository.findById(link.getTerminalId()) : Optional.empty();
@@ -1479,9 +1431,8 @@ public class PaymentLinkService {
         );
     }
 
-    // Только записанное (Р-48, Р-63): createdAt, mpCapture.at, каждое mpRefunds[i].at. STATUS со
-    // временем updatedAt — последним и лишь когда текущий статус выше не объяснён: после возврата
-    // updatedAt принадлежит возврату, и STATUS приписал бы переходу чужое время.
+    // Только записанные события. STATUS — последним и лишь если статус ими не объяснён: после возврата updatedAt —
+    // время возврата.
     private List<TransactionResponse.TransactionEvent> statusHistoryOf(Transaction tx, Map<String, Object> resp) {
         List<TransactionResponse.TransactionEvent> events = new ArrayList<>();
 
@@ -1520,7 +1471,7 @@ public class PaymentLinkService {
             }
         }
 
-        // События без времени сортировать не по чему, и показывать их как датированные нельзя.
+        // Событие без времени не показываем.
         events.removeIf(event -> event.at() == null);
         events.sort(Comparator.comparing(TransactionResponse.TransactionEvent::at));
 
@@ -1539,7 +1490,7 @@ public class PaymentLinkService {
         return (Map<String, Object>) raw;
     }
 
-    // Нечитаемое время — «времени нет», а не падение карточки: такое событие отсеется.
+    // Нечитаемое время не должно ронять карточку.
     private static Instant instantOf(Object raw) {
         String text = ProviderPayloads.scalarText(raw);
         if (text == null) {
@@ -1571,22 +1522,19 @@ public class PaymentLinkService {
         return reason != null ? String.valueOf(reason) : null;
     }
 
-    // public: этими же воротами ходит DashboardService — своей копии правил доступа у статистики быть
-    // не должно (AGENTS §12, п. 8).
+    // public для DashboardService: своих правил доступа у статистики быть не должно.
     public static final Set<Role> READ_ROLES = EnumSet.allOf(Role.class);
 
-    // Создание и правка ссылок; списание холда — MoneyActionRoles.CAPTURE, тот же набор.
     private static final Set<Role> LINK_WRITE_ROLES =
             EnumSet.of(Role.SYSTEM_ADMIN, Role.COMPANY_HEAD, Role.COMPANY_MANAGER, Role.COMPANY_EMPLOYEE);
 
 
-    // Читают через все компании (Р-1).
+    // Видят данные всех компаний.
     public static boolean isGlobalReader(Role role) {
         return role == Role.SYSTEM_ADMIN || role == Role.AUDITOR;
     }
 
-    // Единственные ворота доступа по терминалу. principal, а не строки: null-principal и нераспознанная
-    // роль кончаются отказом, а не NPE. Компания возвращённого терминала — компания записей журнала (Р-104).
+    // Единственная проверка доступа по терминалу. Нет пользователя или роль неизвестна — отказ.
     private Terminal validateAccess(Integer terminalId, UserPrincipal principal, Set<Role> allowedRoles) {
         Role userRole = UserPrincipal.getRole(principal);
         String rawRole = UserPrincipal.getRawRole(principal);
@@ -1595,8 +1543,7 @@ public class PaymentLinkService {
         log.debug("Validating terminal access: terminalId={}, role={}, companyId={}, allowedRoles={}", terminalId, rawRole, companyId, allowedRoles);
         if (userRole == null || !allowedRoles.contains(userRole)) {
             log.warn("Access denied. Role {} is not in allowed roles: {}", rawRole, allowedRoles);
-            // Отказ — под терминал: всё здесь достигается через компанию терминала. Действие READ, как
-            // в directory, — иначе поиск по журналу не находит одно по другому (P3-2).
+            // Действие READ, как в directory: иначе поиск по журналу найдёт не все отказы.
             auditLogService.logDenied(AuditEntity.TERMINAL, String.valueOf(terminalId), AuditAction.READ,
                     UserPrincipal.getUsername(principal), companyId,
                     "Denied: role " + rawRole + " is not allowed to act on terminal " + terminalId);
@@ -1620,7 +1567,7 @@ public class PaymentLinkService {
             throw new InvalidStateException("Access denied to terminal: " + terminalId);
         }
         if (!terminalScope.allows(principal, terminal)) {
-            // Свой терминал, но не назначенный сотруднику (Р-131): отказ с его компанией — руководитель увидит.
+            // Отказ пишем с компанией терминала, чтобы его увидел руководитель.
             log.warn("Access denied. Terminal {} is not assigned to the employee", terminalId);
             auditLogService.logDenied(AuditEntity.TERMINAL, String.valueOf(terminalId), AuditAction.READ,
                     UserPrincipal.getUsername(principal), companyId,

@@ -8,9 +8,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Assertions;
 
-// Белый список схемы шлюза: только таблицы и колонки из SQL провайдера от 14.09.2026, исполненного на схеме,
-// собранной по нему (Р-74, Р-79, Р-94). Отсутствующая колонка роняет весь запрос (ORA-00904), а опечатку
-// чёрный список не ловит — она ни на что запрещённое не похожа. Новая колонка — сюда, со ссылкой на источник.
+// Только таблицы и колонки из SQL провайдера: несуществующая роняет весь запрос. Новую колонку добавлять сюда с
+// источником.
 final class TxpgColumns {
 
     private static final Map<String, Set<String>> ALLOWED = Map.of(
@@ -28,7 +27,7 @@ final class TxpgColumns {
     // getHighIdForTime в пакете провайдера нет.
     private static final Set<String> ALLOWED_FUNCTIONS = Set.of("RDX_Action.getLowIdForTime");
 
-    // tk — подзапрос по token в карточке заказа, своей таблицы у него нет.
+    // tk — подзапрос по token, своей таблицы у него нет.
     private static final Map<String, String> DERIVED_ALIASES = Map.of("tk", "token");
 
     private static final Set<String> KEYWORDS = Set.of("where", "on", "join", "left", "group", "order");

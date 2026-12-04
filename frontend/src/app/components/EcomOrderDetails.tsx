@@ -24,7 +24,7 @@ import { ecomTerminalLabel, fetchEcomOrder, fetchEcomTerminals, operationApprove
 import { formatCurrency } from '../utils/format';
 import { getStatusColorScheme } from '../utils/statusColors';
 
-// Время операций — до секунд: авторизация и списание нередко идут в одну минуту.
+// До секунд: авторизация и списание часто идут в одну минуту.
 const formatSeconds = (date: Date | null): string => {
   if (!date) return '—';
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -55,17 +55,15 @@ const Field: React.FC<{ label: string; mono?: boolean; children: React.ReactNode
 );
 
 /**
- * Заказ из выписки провайдера со всей историей операций (`project_docs/modules/ecom.md` §2.7): панель поверх
- * выписки и страница `/transactions/ecommerce/:orderId`. Возврат и списание (Р-125) — те же кнопки, что у
- * операции портала (`MoneyActionsPanel`); заказ, заведённый порталом, проводится через свою операцию `pbl`.
- * `actions` — над заголовком: «назад» или «закрыть».
+ * Заказ выписки с историей операций: панель поверх выписки и отдельная страница. Заказ, заведённый порталом,
+ * проводится через pbl.
  */
 export const EcomOrderDetails: React.FC<{
   orderId: string;
   actions: React.ReactNode;
-  /** Справочник, уже загруженный выпиской; без него карточка запросит свой. */
+  /** Терминалы, уже загруженные выпиской; без них карточка запросит свои. */
   knownTerminals?: EcomTerminal[];
-  /** Деньги по заказу сдвинулись — выписке под панелью пора перечитаться. */
+  /** Деньги по заказу сдвинулись: выписку под панелью нужно перечитать. */
   onMoneyMoved?: () => void;
 }> = ({ orderId, actions, knownTerminals, onMoneyMoved }) => {
   const { tObj } = useLanguage();
@@ -75,7 +73,7 @@ export const EcomOrderDetails: React.FC<{
   const [fetchedTerminals, setFetchedTerminals] = useState<EcomTerminal[]>([]);
   const terminals = knownTerminals ?? fetchedTerminals;
   const [state, setState] = useState<'loading' | 'ready' | 'notFound' | 'failed'>('loading');
-  // Операция портала — у заказа, который завёл портал: кнопки и вызовы — её, у pbl (Р-124).
+  // Если заказ завёл портал, кнопки берём у его операции в pbl.
   const [portalTransaction, setPortalTransaction] = useState<Transaction | null>(null);
 
   useEffect(() => {
@@ -89,7 +87,7 @@ export const EcomOrderDetails: React.FC<{
       .catch(err => {
         if (axios.isCancel(err)) return;
         setOrder(null);
-        // 404 — заказа нет, он чужой или не завершён: для экрана это одно и то же.
+        // 404 — заказа нет, он чужой или не завершён; экрану это одно и то же.
         setState(axios.isAxiosError(err) && err.response?.status === 404 ? 'notFound' : 'failed');
       });
     return () => controller.abort();
@@ -106,7 +104,7 @@ export const EcomOrderDetails: React.FC<{
     return () => controller.abort();
   }, [portalTransactionId]);
 
-  // После действия и после отказа — тихо, без спиннера: кнопки, суммы и история — с сервера.
+  // Перечитываем с сервера и после успеха, и после отказа, без спиннера.
   const reloadAfterMoney = async () => {
     onMoneyMoved?.();
     try {
@@ -121,8 +119,7 @@ export const EcomOrderDetails: React.FC<{
     }
   };
 
-  // Отдельно от заказа: справочник выписки, догрузившийся при открытой панели, не должен повторять запрос
-  // заказа к шлюзу.
+  // Отдельно от загрузки заказа: иначе пришедший справочник повторит запрос к шлюзу.
   useEffect(() => {
     if (knownTerminals) return;
     const controller = new AbortController();
@@ -216,7 +213,7 @@ export const EcomOrderDetails: React.FC<{
         </Paper>
       </Box>
 
-      {/* Возврат и списание (Р-125): кнопки — как решил сервер; у заказа портала — его операции в pbl. */}
+      {/* Кнопки решает сервер; у заказа портала это кнопки его операции в pbl. */}
       {order.portalTransactionId
         ? portalTransaction?.actions && (
             <MoneyActionsPanel
@@ -267,7 +264,7 @@ export const EcomOrderDetails: React.FC<{
                   <TableRow key={operation.tranId ?? index}>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatSeconds(operation.at)}</TableCell>
                     <TableCell sx={{ fontWeight: 600 }}>{t.operationKinds[operation.kind]}</TableCell>
-                    {/* Сырые коды провайдера рядом с разбором: словарь не утверждён, расхождение должно быть видно. */}
+                    {/* Показываем и сырые коды провайдера: наш разбор может с ними расходиться. */}
                     <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.8rem', color: 'text.secondary' }}>
                       {[operation.type, operation.phase, operation.voidKind].filter(Boolean).join(' / ') || '—'}
                     </TableCell>

@@ -7,8 +7,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.repository.Repository;
 
-// Только чтение (Р-42): единственный метод, а не JpaSpecificationExecutor — тот несёт delete(Specification)
-// и стёр бы записи журнала. JpaRepository не добавлять по той же причине.
+// Только чтение. JpaRepository и JpaSpecificationExecutor не наследовать: у них есть delete, а журнал стирать нельзя.
 @org.springframework.stereotype.Repository
 public interface AuditLogQueryRepository extends Repository<AuditLog, UUID> {
 

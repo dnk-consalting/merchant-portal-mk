@@ -4,19 +4,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-// Причина отказа из order.custAttrs (§5.8.7). Порядок свой (Р-24): описание важнее голого кода.
-// Разбор защитный: неожиданная форма даёт Optional.empty(), а не исключение.
+// Описание отказа важнее кода. Неожиданный формат — пусто, а не исключение.
 public final class ProviderDeclineReason {
 
-    // §5.8.7: отказ e-commerce модуля.
+    // Отказ модуля e-commerce.
     static final String DECLINE_DESCRIPTION = "DeclineDescription";
 
-    // §5.8.7: описание и код отказа ядра ПЦ.
+    // Описание и код отказа процессинга.
     static final String PMO_DECLINE_DESCRIPTION = "PmoDeclineDescription";
 
     static final String PMO_RESULT_CODE = "PmoResultCode";
 
-    // §5.8.3: его несёт и успешный заказ — в «причину отказа» не пускать.
+    // Бывает и у успешного заказа: причиной отказа не считать.
     static final String PMO_RESULT_CODE_APPROVED = "Approved";
 
     private ProviderDeclineReason() {

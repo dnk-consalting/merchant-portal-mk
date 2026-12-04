@@ -1,7 +1,6 @@
 package az.millikart.common.web;
 
-// Адрес клиента текущего запроса: кладёт ClientIpFilter, читает прежде всего журнал аудита — чтобы
-// адрес не протаскивался через каждую сигнатуру (Р-36).
+// Чтобы не передавать адрес через каждый метод.
 public final class ClientIpHolder {
 
     private static final ThreadLocal<String> CURRENT = new ThreadLocal<>();
@@ -13,12 +12,12 @@ public final class ClientIpHolder {
         CURRENT.set(clientIp);
     }
 
-    // Вне запроса (планировщик, тест) — null: клиента нет, это не ошибка.
+    // Вне запроса null, это не ошибка.
     public static String get() {
         return CURRENT.get();
     }
 
-    // Только в finally ClientIpFilter: поток из пула унёс бы значение в следующий запрос (Р-36).
+    // Звать только в finally ClientIpFilter: иначе адрес попадёт в следующий запрос.
     public static void clear() {
         CURRENT.remove();
     }

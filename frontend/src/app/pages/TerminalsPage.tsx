@@ -58,19 +58,19 @@ import type {
   ProviderTerminalSyncOutcome,
 } from '../types/dto';
 
-// Подпись — правилом `utils/terminals.ts`: номер терминала у провайдера (Р-96), у заведённых до него — логин.
+// Номер терминала у провайдера, у старых — логин.
 const terminalDtoLabel = (terminal: TerminalDto): string =>
   terminalLabel({ terminalRid: terminal.terminalRid, terminalLogin: terminal.login });
 
 export const TerminalsPage: React.FC = () => {
   const { tObj } = useLanguage();
   const { user } = useAuth();
-  // Справочник провайдера и «Тест» — только администратору; заводит терминалы тоже он (Р-80, Р-93).
+  // Справочник провайдера, «Тест» и заведение терминалов — только администратору.
   const isAdmin = user?.role === 'SYSTEM_ADMIN';
   const canCreate = canCreateTerminals(user?.role);
-  // Кнопки, которым сервер откажет, не показываются (Р-62): роли — `TerminalService.TERMINAL_WRITE_ROLES`.
+  // Не показываем кнопки, которым сервер откажет.
   const canWrite = canWriteTerminals(user?.role);
-  // Компанию выбирает только SYSTEM_ADMIN; остальным список компаний — 403, их компания — из токена.
+  // Компанию выбирает только SYSTEM_ADMIN, у остальных она из токена.
   const choosesCompany = user?.role === 'SYSTEM_ADMIN';
   const ownCompanyId = user?.companyId ?? '';
 
@@ -86,9 +86,9 @@ export const TerminalsPage: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingTerminalId, setEditingTerminalId] = useState<number | null>(null);
-  // dmsAllowed — разрешены ли DMS-ссылки (Р-132); меняет только SYSTEM_ADMIN.
+  // dmsAllowed меняет только SYSTEM_ADMIN.
   const [form, setForm] = useState({ name: '', companyId: '', dmsAllowed: true });
-  /** Ошибка внутри открытого окна (заведение, правка); «Тест» и смена статуса — тоже из окна правки. */
+  /** Ошибка внутри открытого окна. */
   const [error, setError] = useState('');
   const [snackbar, setSnackbar] = useState('');
   const [creating, setCreating] = useState(false);
@@ -96,19 +96,18 @@ export const TerminalsPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [checks, setChecks] = useState<Record<number, TerminalCheckResponse>>({});
   const [checking, setChecking] = useState<number | null>(null);
-  // Справочник терминалов провайдера для формы заведения (Р-67, Р-79).
+  // Справочник терминалов провайдера для формы заведения.
   const [providerTerminals, setProviderTerminals] = useState<ProviderTerminalOption[]>([]);
   const [providerState, setProviderState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   const [selectedProvider, setSelectedProvider] = useState<ProviderTerminalOption | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<ProviderTerminalSyncOutcome | null>(null);
-  // Поиск — серверный: клиентский фильтр видел бы только текущую страницу (P3-1).
+  // Ищет сервер: на клиенте есть только одна страница.
   const debouncedSearch = useDebounced(searchQuery, 300);
-  // `affectedLinks === null` — счёт ещё идёт или не удался. Разблокировка спрашивает наравне
-  // с блокировкой: она тоже трогает чужие ссылки.
+  // affectedLinks === null — число ещё не посчитано. Разблокировку тоже подтверждаем: она меняет статусы ссылок.
   const [statusChange, setStatusChange] = useState<
     { terminal: TerminalDto; nextStatus: TerminalStatus; affectedLinks: number | null } | null>(null);
-  // Правка — только после подтверждения со списком изменений: форма меняет и компанию-владельца.
+  // Правка только через подтверждение: форма меняет и компанию-владельца.
   const [editConfirm, setEditConfirm] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -118,7 +117,7 @@ export const TerminalsPage: React.FC = () => {
 
   const fetchTerminals = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
-    // Итоги «Теста» сбрасываются: на новой странице те же строки — уже другие терминалы.
+    // Итоги «Теста» сбрасываем: на новой странице в тех же строках другие терминалы.
     setChecks({});
     try {
       const params: Record<string, unknown> = { page, size: rowsPerPage };
@@ -139,12 +138,12 @@ export const TerminalsPage: React.FC = () => {
   const fetchCompanies = useCallback(async () => {
     try {
       if (choosesCompany || user?.role === 'AUDITOR') {
-        // Компании нужны для списка и подписей — одной страницей по потолку размера на сервере (200).
+        // 200 — наибольший размер страницы на сервере.
         const res = await apiClient.get('/api/v1/companies', { params: { page: 0, size: 200 } });
         const list = Array.isArray(res.data) ? res.data : (res.data?.content || []);
         setCompanies(Array.isArray(list) ? list : []);
       } else if (ownCompanyId) {
-        // Своя компания — одиночным GET: он открыт всем ролям компании (AGENTS.md §6).
+        // Свою компанию может прочитать любая роль компании.
         const res = await apiClient.get(`/api/v1/companies/${ownCompanyId}`);
         setCompanies(res.data ? [res.data] : []);
       } else {
@@ -157,8 +156,7 @@ export const TerminalsPage: React.FC = () => {
 
   const defaultCompanyId = () => (choosesCompany ? (companies[0]?.id ?? '') : ownCompanyId);
 
-  // Отмена предыдущего запроса при каждом изменении параметров: без неё ответ на «ив» может
-  // прийти позже ответа на «ива» и перезаписать более точный результат.
+  // Прошлый запрос отменяем, иначе его поздний ответ затрёт более свежий.
   useEffect(() => {
     const controller = new AbortController();
     fetchTerminals(controller.signal);
@@ -169,8 +167,7 @@ export const TerminalsPage: React.FC = () => {
     fetchCompanies();
   }, [fetchCompanies]);
 
-  // Только мерчанты логина выбранной компании, ещё не заведённые у нас (Р-96); перечитывается при
-  // смене компании.
+  // Только мерчанты логина выбранной компании, ещё не заведённые у нас.
   const loadProviderTerminals = async (companyId: string) => {
     setSelectedProvider(null);
     if (!companyId) {
@@ -191,7 +188,7 @@ export const TerminalsPage: React.FC = () => {
     }
   };
 
-  // Обновление справочника вне расписания — для терминала, только что заведённого у провайдера.
+  // Обновляет справочник сразу, чтобы увидеть только что заведённый у провайдера терминал.
   const handleSyncDirectory = async () => {
     setSyncing(true);
     setSyncResult(null);
@@ -219,7 +216,7 @@ export const TerminalsPage: React.FC = () => {
   const handleOpenEdit = (term: TerminalDto) => {
     setError('');
     setEditingTerminalId(term.id);
-    // Компания — та, что у терминала: первая из списка молча перевесила бы его при правке названия.
+    // Компанию берём у терминала: иначе правка названия молча перенесёт его в первую из списка.
     setForm({
       name: term.name || '',
       companyId: term.companyId || '',
@@ -228,7 +225,7 @@ export const TerminalsPage: React.FC = () => {
     setEditOpen(true);
   };
 
-  // Название и логин сервер берёт из справочника по merchantRid; пароля у терминала нет (Р-93).
+  // Название и логин сервер возьмёт из справочника сам.
   const handleCreate = async () => {
     if (creating) return;
     if (!selectedProvider || !form.companyId) {
@@ -243,7 +240,7 @@ export const TerminalsPage: React.FC = () => {
         merchantRid: selectedProvider.rid,
         dmsAllowed: form.dmsAllowed,
       });
-      // Перечитываем, а не дописываем: новый терминал может оказаться на другой странице.
+      // Перечитываем список: новый терминал может быть на другой странице.
       fetchTerminals();
       setCreateOpen(false);
       setForm({ name: '', companyId: defaultCompanyId(), dmsAllowed: true });
@@ -255,8 +252,7 @@ export const TerminalsPage: React.FC = () => {
     }
   };
 
-  // «Тест» — пробный заказ с кредами компании (Р-93): исход всегда один из четырёх, даже при неверных
-  // кредах или недоступном провайдере; ошибка — только отказ самого портала.
+  // Пробный заказ у провайдера. Ошибка здесь — отказ портала, а не провайдера.
   const runCheck = async (terminalId: number) => {
     setChecking(terminalId);
     setError('');
@@ -270,7 +266,7 @@ export const TerminalsPage: React.FC = () => {
     }
   };
 
-  // Переключатель DMS — окна заведения и правки; заводит и меняет DMS только SYSTEM_ADMIN (Р-132).
+  // Общий переключатель для окон заведения и правки; DMS меняет только SYSTEM_ADMIN.
   const dmsSwitch = (
     <Box>
       <FormControlLabel
@@ -283,7 +279,7 @@ export const TerminalsPage: React.FC = () => {
     </Box>
   );
 
-  // В заголовках окон — та же подпись; внутренний номер терминала не показывается (Р-81).
+  // Внутренний номер терминала в заголовке окна не показываем.
   const editingTerminal = terminals.find(t => t.id === editingTerminalId);
   const editingLogin = editingTerminal ? terminalDtoLabel(editingTerminal) : '';
 
@@ -294,7 +290,7 @@ export const TerminalsPage: React.FC = () => {
     setError('');
     setEditBusy(true);
     try {
-      // Только изменившееся: PATCH с прежними значениями пишет в журнал «Name changed from X to X».
+      // Только изменённые поля, иначе в журнал попадёт «Name changed from X to X».
       const payload: Record<string, string | boolean> = {};
       if (form.name.trim() !== (original.name || '')) payload.name = form.name.trim();
       if (form.companyId !== (original.companyId || '')) payload.companyId = form.companyId;
@@ -313,12 +309,10 @@ export const TerminalsPage: React.FC = () => {
     }
   };
 
-  // Окно называет, скольких ссылок коснётся смена статуса: `totalElements` из `pbl` — активных перед
-  // блокировкой, приостановленных перед разблокировкой.
+  // Показываем, скольких ссылок коснётся смена статуса.
   const handleAskStatus = async (terminal: TerminalDto, nextStatus: TerminalStatus) => {
     setStatusChange({ terminal, nextStatus, affectedLinks: null });
-    // Число дописывается в окно, только если оно всё ещё открыто про тот же терминал: ответ,
-    // пришедший после «Отмена» (или после подтверждения), иначе открывал бы окно заново.
+    // Число пишем, только если окно ещё открыто про тот же терминал: иначе поздний ответ откроет его заново.
     const applyCount = (affectedLinks: number | null) =>
       setStatusChange(prev => (prev && prev.terminal.id === terminal.id && prev.nextStatus === nextStatus
         ? { ...prev, affectedLinks }
@@ -330,14 +324,14 @@ export const TerminalsPage: React.FC = () => {
       const total = res.data?.totalElements;
       applyCount(typeof total === 'number' ? total : null);
     } catch {
-      // Счёт — справка, а не условие: не смогли посчитать, диалог всё равно показывает, что делает.
+      // Число ссылок — справка: без него окно всё равно работает.
       applyCount(null);
     }
   };
 
   const dmsLabel = (allowed: boolean) => (allowed ? tObj.terminals.dmsAllowed : tObj.terminals.dmsForbidden);
 
-  // Пустой список — PATCH не уходит: даже пустой он оставил бы запись в журнале аудита.
+  // Без изменений запрос не шлём: он всё равно оставит запись в журнале.
   const pendingEditChanges = (): string[] => {
     const original = terminals.find(t => t.id === editingTerminalId);
     if (!original) return [];
@@ -453,7 +447,7 @@ export const TerminalsPage: React.FC = () => {
               {terminals.map((term) => {
                 const active = isTerminalActive(term);
                 return (
-                // Правка, «Тест» и блокировка — в окне по клику на строку, только тем, чьи изменения сервер примет (Р-62).
+                // Окно правки открывается только тем, чьи изменения сервер примет.
                 <TableRow
                   key={term.id}
                   hover={canWrite}
@@ -576,7 +570,7 @@ export const TerminalsPage: React.FC = () => {
             )}
 
             <Box>
-              {/* Один терминал провайдера — одна компания: занятый сервер отклонит с объяснением. */}
+              {/* Один терминал провайдера — одна компания: занятый сервер отклонит. */}
               <Autocomplete
                 options={providerTerminals}
                 value={selectedProvider}
@@ -653,7 +647,7 @@ export const TerminalsPage: React.FC = () => {
         <DialogContent>
           {error && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{error}</Alert>}
           <Stack spacing={2.5} sx={{ mt: 1 }}>
-            {/* Перенос в другую компанию — только SYSTEM_ADMIN, остальным сервер откажет. */}
+            {/* Перенести терминал в другую компанию может только SYSTEM_ADMIN. */}
             {choosesCompany && (
               <TextField
                 select
@@ -680,7 +674,7 @@ export const TerminalsPage: React.FC = () => {
               fullWidth
             />
             {isAdmin && dmsSwitch}
-            {/* «Тест» — пробный заказ с кредами компании (Р-70, Р-93), только администратору; итог — здесь же. */}
+            {/* Пробный заказ у провайдера, только для администратора. */}
             {isAdmin && editingTerminal && (
               <Box>
                 <Button
@@ -702,7 +696,7 @@ export const TerminalsPage: React.FC = () => {
           </Stack>
         </DialogContent>
         <DialogActions sx={{ p: 2.5 }}>
-          {/* Блокировка — из окна правки, со своим подтверждением (Р-37): число затронутых ссылок — в нём. */}
+          {/* У блокировки своё подтверждение с числом затронутых ссылок. */}
           {editingTerminal && (isTerminalActive(editingTerminal) ? (
             <Button color="warning" startIcon={<BlockIcon />} disabled={editBusy || busy}
                     onClick={() => handleAskStatus(editingTerminal, 'BLOCKED')} sx={{ mr: 'auto' }}>

@@ -20,10 +20,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-// P1-1 в directory. Публичного API у сервиса нет вовсе: токен нужен на каждом пути, поверхность
-// целиком «запрещено по умолчанию», а анонимно отвечают только те пути, которых здесь больше нет —
-// actuator ушёл на management-порт, swagger спрятан за флагом. Тот же набор для pbl лежит в
-// az.millikart.pbl.SecurityBoundaryIntegrationTest.
+// В directory без токена закрыто всё.
 @SpringBootTest
 @AutoConfigureMockMvc
 class SecurityBoundaryIntegrationTest {
@@ -45,9 +42,7 @@ class SecurityBoundaryIntegrationTest {
                 "boundary-admin", "boundary-admin@test.com", "SYSTEM_ADMIN", null);
     }
 
-    // --- сам переворот ---
-
-    // Главный тест P1-1: незамапленный путь раньше проходил Spring Security нетронутым.
+    // Неизвестный путь без токена закрыт.
     @Test
     void unknownPath_withoutToken_returns401() throws Exception {
         mockMvc.perform(get("/some/unmapped/path"))
@@ -62,8 +57,6 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
-    // --- actuator убран с публичного порта ---
-
     @Test
     void actuatorHealth_onMainPort_isNotExposed() throws Exception {
         mockMvc.perform(get("/actuator/health"))
@@ -75,8 +68,6 @@ class SecurityBoundaryIntegrationTest {
         mockMvc.perform(get("/actuator/metrics"))
                 .andExpect(status().isNotFound());
     }
-
-    // --- swagger выключен, пока не поднят флаг ---
 
     @Test
     void swaggerUi_withFlagOff_returns404() throws Exception {
@@ -96,23 +87,18 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
-    // --- публичного здесь нет ничего ---
-
     @Test
     void companies_withoutToken_returns401() throws Exception {
         mockMvc.perform(get("/api/v1/companies"))
                 .andExpect(status().isUnauthorized());
     }
 
-    // Публичные паттерны принадлежат другим сервисам и не должны протечь сюда через общую
-    // конфигурацию: directory под ними ничего не мапит, а без токена они отклоняются.
+    // Открытые пути других сервисов здесь тоже закрыты.
     @Test
     void pblPublicPatterns_areNotReachableHere() throws Exception {
         mockMvc.perform(get("/api/v1/payment-links/{id}/open", "some-id"))
                 .andExpect(status().isNotFound());
     }
-
-    // --- один формат отказа, кто бы его ни выдал ---
 
     @Test
     void errorResponseShape_isConsistent() throws Exception {

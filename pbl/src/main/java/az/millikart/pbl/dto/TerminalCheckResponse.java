@@ -2,7 +2,7 @@ package az.millikart.pbl.dto;
 
 import az.millikart.txpg.dto.TerminalCheckResult;
 
-// message — слова провайдера, когда они есть: при отказе это и есть объяснение для администратора.
+// message — текст провайдера, если он есть.
 public record TerminalCheckResponse(
         TerminalCheckResult.Outcome outcome,
         String providerErrorCode,

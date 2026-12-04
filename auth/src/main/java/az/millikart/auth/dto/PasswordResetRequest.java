@@ -4,7 +4,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
-// Запрос ссылки восстановления пароля (Р-144). Ответ всегда один и тот же: логин здесь — недоверенный ввод.
+// Ответ всегда одинаковый. Логину не доверять: его может прислать кто угодно.
 public record PasswordResetRequest(
         @NotBlank(message = "Username is required")
         @Email(message = "Username must be a valid email address")

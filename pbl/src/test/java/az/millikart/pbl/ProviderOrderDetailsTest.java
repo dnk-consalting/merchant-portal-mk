@@ -23,16 +23,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
-// P1-16: маскированный номер карты, RRN и approval code читаются из payload заказа эквайера без
-// Spring. Payload'ы взяты из контракта project_docs/external/TXPG-client-side-integration.md: §5.8.3 (lastTran),
-// §5.8.4 (srcToken), §5.8.5/§5.8.6 (trans[]); правила выбора записи — §5.8.8 (Purchase /
-// Purchase - Void / Refund, кто раньше — говорит regTime).
+// Ответы эквайера взяты из контракта.
 class ProviderOrderDetailsTest {
 
-    // §5.8.4 / §5.8.6: srcToken.displayName.
     private static final String MASKED_CARD = "426863******3689";
 
-    // §5.8.3 / §5.8.5 / §5.8.6: идентификаторы записи покупки.
     private static final String RRN = "629677123123123123";
     private static final String APPROVAL_CODE = "629677";
 
@@ -54,9 +49,7 @@ class ProviderOrderDetailsTest {
         detailsLogger().setLevel(previousLevel);
     }
 
-    // Холд, снятый банком без списания (Р-75): Closed после Authorized и ни одной записи с деньгами.
-    // Ложное «снят» пометило бы оплаченный платёж FAILED и освободило его слот, поэтому любое сомнение —
-    // «нет»: списанная сумма, другой предыдущий статус, нет записей или суммы в них.
+    // Ошибочное «холд снят» пометило бы оплаченный платёж неуспешным, поэтому при любом сомнении ответ «нет».
     @Test
     void releasedAuthorization_isOnlyClosedAfterAuthorizedWithNothingCleared() {
         assertTrue(ProviderOrderDetails.isReleasedAuthorization(order("Closed", "Authorized", List.of(tran("0")))));
@@ -75,9 +68,7 @@ class ProviderOrderDetailsTest {
         assertFalse(ProviderOrderDetails.isReleasedAuthorization(null));
     }
 
-    // Р-130: реквизиты чека. Карта — только последние 4 цифры: первые шесть раскрывают банк-эмитент на
-    // странице, открытой без входа. Время — regTime записи покупки, как пришло; маска не той формы —
-    // «нет», а не её кусок.
+    // На чек идут только последние 4 цифры карты: страница открыта всем. Маску непривычного вида не показываем.
     @Test
     void receiptFacts_carryBrandLastFourRrnApprovalAndTime() {
         ProviderOrderDetails.ReceiptFacts facts = ProviderOrderDetails.receiptFacts(fullOrder());
@@ -96,8 +87,7 @@ class ProviderOrderDetailsTest {
                 ProviderOrderDetails.receiptFacts(null));
     }
 
-    // Р-128: карта отправлена — в order.trans[] есть запись. Брошенный до ввода карты заказ записей не
-    // несёт; пустой список, его отсутствие или не-список — «не отправлена», а не падение.
+    // Карта отправлена, если у заказа есть хотя бы одна операция.
     @Test
     void cardOperation_isAnyRecordInTrans() {
         assertTrue(ProviderOrderDetails.hasCardOperation(order("Rejected", "Preparing", List.of(tran(null)))));
@@ -111,8 +101,7 @@ class ProviderOrderDetailsTest {
         assertFalse(ProviderOrderDetails.hasCardOperation(null));
     }
 
-    // Р-139: списанное по заказу — то, что DMS, списанный мимо портала, кладёт в capturedAmount, а значит потолок
-    // возврата. Холд (clearAmount 0) и неуспешные операции денег не двигали; мультиклиринг — сумма списаний.
+    // От этой суммы зависит, сколько можно вернуть. Холд и неуспешные операции в неё не входят.
     @Test
     void capturedAmount_isTheSumOfSuccessfulCharges() {
         assertEquals(new BigDecimal("5.00"), ProviderOrderDetails.capturedAmount(fullOrder()).orElseThrow());
@@ -131,8 +120,7 @@ class ProviderOrderDetailsTest {
                 "an operation that did not go through moved no money");
     }
 
-    // Ложная сумма — неверный потолок возврата, поэтому любое сомнение — «не знаем», и возврат закрыт: нет
-    // списаний, нечитаемая сумма, реверсал или возврат в истории, итог заказа не сходится, больше двух знаков.
+    // Неверная сумма позволит вернуть лишнее, поэтому при любом сомнении она неизвестна и возврат закрыт.
     @Test
     void capturedAmount_anyDoubtIsUnknown() {
         assertTrue(ProviderOrderDetails.capturedAmount(null).isEmpty());
@@ -159,7 +147,7 @@ class ProviderOrderDetailsTest {
         assertTrue(ProviderOrderDetails.capturedAmount(dmsOrder("n/a", charge("Clearing", 500))).isEmpty());
     }
 
-    // DMS-заказ после списания: trans[] — переданные записи, clearedChargeAmount — итог заказа (null — без него).
+    // clearedChargeAmount — списано по заказу всего, null — поля нет.
     private static Map<String, Object> dmsOrder(Object clearedChargeAmount, Map<?, ?>... trans) {
         Map<String, Object> order = fullOrder();
         order.put("trans", Arrays.asList((Object[]) trans));
@@ -170,7 +158,6 @@ class ProviderOrderDetailsTest {
         return order;
     }
 
-    // Успешная операция по образцу contractPurchase() со своими phase и clearAmount.
     private static Map<String, Object> charge(String phase, Object clearAmount) {
         Map<String, Object> tran = contractPurchase();
         tran.put("phase", phase);
@@ -197,9 +184,6 @@ class ProviderOrderDetailsTest {
         return tran;
     }
 
-    // Payload'ы из самого контракта
-
-    // 1. §5.8.6 — все три уровня детализации: есть и trans[], и srcToken.
     @Test
     void fullResponse_yieldsAllThreeFacts() {
         TransactionFacts facts = ProviderOrderDetails.read(fullOrder());
@@ -207,7 +191,6 @@ class ProviderOrderDetailsTest {
         assertEquals(new TransactionFacts(MASKED_CARD, RRN, APPROVAL_CODE), facts);
     }
 
-    // 2. §5.8.3 — только orderDetailLevel=2: lastTran вместо trans[].
     @Test
     void orderDetailLevelOnly_readsRrnAndApprovalCodeFromLastTran() {
         Map<String, Object> order = orderDetailLevel2();
@@ -220,9 +203,6 @@ class ProviderOrderDetailsTest {
         assertNull(facts.maskedCard(), "§5.8.3 carries no srcToken");
     }
 
-    // Какая запись trans[] выбирается (§5.8.8)
-
-    // 3. В возвращённом заказе есть и покупка, и возврат; идентификаторы берутся у покупки.
     @Test
     void purchaseAndRefund_identifiersComeFromThePurchase() {
         Map<String, Object> order = orderWithTrans(
@@ -235,7 +215,6 @@ class ProviderOrderDetailsTest {
         assertEquals(APPROVAL_CODE, facts.approvalCode());
     }
 
-    // 4. Отменённый заказ: Purchase - Void — не покупка, что бы ни говорил его флаг.
     @Test
     void purchaseAndVoid_identifiersComeFromThePurchase() {
         Map<String, Object> order = orderWithTrans(
@@ -248,7 +227,7 @@ class ProviderOrderDetailsTest {
         assertEquals(APPROVAL_CODE, facts.approvalCode());
     }
 
-    // 5. isReversal: true пропускается, даже если description выглядит покупкой.
+    // Отменённая запись пропускается, даже если по описанию это покупка.
     @Test
     void reversalFlag_isSkipped() {
         Map<String, Object> order = orderWithTrans(
@@ -261,7 +240,7 @@ class ProviderOrderDetailsTest {
         assertEquals(APPROVAL_CODE, facts.approvalCode());
     }
 
-    // 6. Две покупки: побеждает самая ранняя по regTime, порядок в списке не важен.
+    // Порядок в списке не важен: берём самую раннюю покупку.
     @Test
     void twoPurchases_theEarliestByRegTimeWins() {
         Map<String, Object> order = orderWithTrans(
@@ -275,8 +254,7 @@ class ProviderOrderDetailsTest {
         assertEquals(APPROVAL_CODE, facts.approvalCode());
     }
 
-    // 7. Случай DMS, которого нет в контракте: записи без description. Предпочтению Purchase
-    // нечего предпочитать, поэтому берётся самая ранняя запись без реверса.
+    // У DMS записи могут быть без описания: берём самую раннюю неотменённую.
     @Test
     void recordsWithoutDescription_theEarliestNonReversalWins() {
         Map<String, Object> order = orderWithTrans(
@@ -290,7 +268,6 @@ class ProviderOrderDetailsTest {
         assertEquals(APPROVAL_CODE, facts.approvalCode());
     }
 
-    // 8. Только возвраты и реверсы: показывать нечего, но и исключения нет.
     @Test
     void onlyRefundsAndReversals_yieldsNoIdentifiers() {
         Map<String, Object> order = orderWithTrans(
@@ -304,7 +281,6 @@ class ProviderOrderDetailsTest {
         assertEquals(MASKED_CARD, facts.maskedCard(), "the card is still known");
     }
 
-    // 9. Ни trans[], ни lastTran — payload заказа, который ещё никто не оплатил.
     @Test
     void neitherTransNorLastTran_yieldsNoIdentifiers() {
         Map<String, Object> order = new LinkedHashMap<>();
@@ -317,7 +293,6 @@ class ProviderOrderDetailsTest {
         assertEquals(new TransactionFacts(MASKED_CARD, null, null), facts);
     }
 
-    // lastTran проходит те же фильтры: последняя операция возвращённого заказа — возврат.
     @Test
     void lastTranThatIsARefund_isNotTheSource() {
         Map<String, Object> order = orderDetailLevel2();
@@ -329,9 +304,6 @@ class ProviderOrderDetailsTest {
         assertNull(facts.approvalCode());
     }
 
-    // Маскированная карта
-
-    // 10. Нет srcToken: пуста только маска, оба идентификатора на месте.
     @Test
     void noSrcToken_onlyTheMaskIsEmpty() {
         Map<String, Object> order = fullOrder();
@@ -342,7 +314,6 @@ class ProviderOrderDetailsTest {
         assertEquals(new TransactionFacts(null, RRN, APPROVAL_CODE), facts);
     }
 
-    // 11. srcToken без displayName.
     @Test
     void srcTokenWithoutDisplayName_maskIsEmpty() {
         Map<String, Object> order = fullOrder();
@@ -356,15 +327,12 @@ class ProviderOrderDetailsTest {
         assertEquals(RRN, facts.rrn());
     }
 
-    // Маска возвращается как прислал эквайер: последние четыре цифры фронт берёт сам.
+    // Маску отдаём как пришла: последние четыре цифры выделяет экран.
     @Test
     void mask_isNotReformatted() {
         assertEquals("426863******3689", ProviderOrderDetails.read(fullOrder()).maskedCard());
     }
 
-    // Правило скаляра (ProviderPayloads.scalarText)
-
-    // 12. Шлюз, сериализующий RRN числом, всё равно называет операцию.
     @Test
     void rrnAsNumber_isReturnedAsText() {
         Map<String, Object> order = orderWithTrans(record("Purchase", false, "2023-03-14 10:30:39", 629677123123123123L, APPROVAL_CODE));
@@ -372,7 +340,7 @@ class ProviderOrderDetailsTest {
         assertEquals("629677123123123123", ProviderOrderDetails.read(order).rrn());
     }
 
-    // 13. Структура вместо RRN — это «нет значения», а не "{...}" на экране мерчанта.
+    // Объект вместо RRN — «нет значения»: мерчант не должен видеть на экране "{...}".
     @Test
     void rrnAsObject_isEmpty() {
         Map<String, Object> order = orderWithTrans(record("Purchase", false, "2023-03-14 10:30:39", Map.of("id", "x"), APPROVAL_CODE));
@@ -383,7 +351,6 @@ class ProviderOrderDetailsTest {
         assertEquals(APPROVAL_CODE, facts.approvalCode(), "the other field of the same record is unaffected");
     }
 
-    // Пробельная строка — тоже отсутствие: пустой id ничего не идентифицирует.
     @Test
     void blankApprovalCode_isEmpty() {
         Map<String, Object> order = orderWithTrans(record("Purchase", false, "2023-03-14 10:30:39", RRN, "   "));
@@ -391,9 +358,6 @@ class ProviderOrderDetailsTest {
         assertNull(ProviderOrderDetails.read(order).approvalCode());
     }
 
-    // Оборонительный разбор: ничто здесь не имеет права бросить исключение
-
-    // 14. trans не список, элементы не карты, payload вовсе отсутствует.
     @Test
     void malformedPayloads_yieldEmptyFactsWithoutThrowing() {
         assertEquals(new TransactionFacts(null, null, null), assertDoesNotThrow(() -> ProviderOrderDetails.read(null)));
@@ -418,7 +382,6 @@ class ProviderOrderDetailsTest {
         assertEquals(new TransactionFacts(null, null, null), assertDoesNotThrow(() -> ProviderOrderDetails.read(lastTranIsAList)));
     }
 
-    // Элемент-карта среди не-карт всё равно читается, мусор вокруг пропускается.
     @Test
     void nonMapElements_areSkippedNotFatal() {
         Map<String, Object> order = orderWithTrans("Purchase", 7, null, List.of("rrn"),
@@ -430,7 +393,7 @@ class ProviderOrderDetailsTest {
         assertEquals(APPROVAL_CODE, facts.approvalCode());
     }
 
-    // isReversal строкой "true" — тоже реверс; что-то невнятное реверсом не считается.
+    // Строка "true" тоже значит отмену, непонятное значение — нет.
     @Test
     void reversalFlag_asStringOrGarbage() {
         Map<String, Object> flagIsAString = record("Purchase", false, "2023-03-14 10:29:00", "999999000000000011", "111000");
@@ -444,7 +407,7 @@ class ProviderOrderDetailsTest {
         assertEquals(APPROVAL_CODE, facts.approvalCode());
     }
 
-    // Запись с regTime бьёт запись без него; странное значение не разбирают — оно проигрывает.
+    // Запись со временем важнее записи без него.
     @Test
     void regTimeMissingOrOdd_doesNotThrow() {
         Map<String, Object> noRegTime = record("Purchase", false, null, "999999000000000012", "121212");
@@ -456,9 +419,7 @@ class ProviderOrderDetailsTest {
         assertEquals(RRN, facts.rrn(), "'2023-…' sorts before 'yesterday' and before no value at all");
     }
 
-    // Строка DEBUG
-
-    // Ничего не нашли — DEBUG-строка с тем, что было в payload, и никогда пароль заказа (P0-9).
+    // В этой строке лога не должно быть пароля заказа.
     @Test
     void nothingFound_logsWhatThePayloadHadWithoutThePassword() {
         Map<String, Object> order = orderWithTrans(
@@ -482,7 +443,7 @@ class ProviderOrderDetailsTest {
         assertFalse(line.contains("should-not-be-there"), "no password, even nested: " + line);
     }
 
-    // Нашли — DEBUG-строки нет вовсе: путь чтения списка обязан молчать.
+    // При чтении списка лог должен молчать.
     @Test
     void found_logsNothing() {
         ProviderOrderDetails.read(fullOrder());
@@ -490,11 +451,7 @@ class ProviderOrderDetailsTest {
         assertTrue(logEvents.list.isEmpty(), "got: " + logEvents.list);
     }
 
-    // Фикстуры: payload'ы контракта дословно
-
-    // §5.8.6 — объект order оплаченного SMS-заказа со всеми тремя уровнями детализации. Поля,
-    // которые класс не читает (terminal, merchant, type и прочие), опущены; password оставлен
-    // намеренно: настоящий payload его несёт, а парсеру должно быть всё равно.
+    // Оплаченный заказ из контракта. Пароль оставлен намеренно: он есть и в настоящем ответе.
     private static Map<String, Object> fullOrder() {
         Map<String, Object> order = new LinkedHashMap<>();
         order.put("id", 11338);
@@ -522,7 +479,7 @@ class ProviderOrderDetailsTest {
         return order;
     }
 
-    // §5.8.3 — только orderDetailLevel=2: lastTran, без trans[] и без srcToken.
+    // Здесь только lastTran: нет ни trans[], ни srcToken.
     private static Map<String, Object> orderDetailLevel2() {
         Map<String, Object> order = new LinkedHashMap<>();
         order.put("id", 11338);
@@ -542,7 +499,6 @@ class ProviderOrderDetailsTest {
         return order;
     }
 
-    // §5.8.5 / §5.8.6 (и поле в поле lastTran из §5.8.3): запись покупки.
     private static Map<String, Object> contractPurchase() {
         Map<String, Object> tran = new LinkedHashMap<>();
         tran.put("approvalCode", APPROVAL_CODE);
@@ -567,7 +523,6 @@ class ProviderOrderDetailsTest {
         return tran;
     }
 
-    // §5.8.4 / §5.8.6: srcToken — карта, уже замаскированная эквайером.
     private static Map<String, Object> contractSrcToken() {
         Map<String, Object> card = new LinkedHashMap<>();
         card.put("authentication", Map.of("needCvv2", false, "needTds", false));
@@ -588,10 +543,7 @@ class ProviderOrderDetailsTest {
         return token;
     }
 
-    // Запись транзакции по образцу contractPurchase() с подменёнными полями, влияющими на выбор.
-    // description == null убирает ключ (случай DMS), regTime == null убирает свой; rrn и
-    // approvalCode кладутся как есть, любого типа — так тесты правила скаляра получают число
-    // или карту вместо строки.
+    // null в description или regTime убирает это поле из записи.
     private static Map<String, Object> record(String description, boolean isReversal, String regTime,
                                               Object rrn, Object approvalCode) {
         Map<String, Object> tran = contractPurchase();
@@ -611,7 +563,6 @@ class ProviderOrderDetailsTest {
         return tran;
     }
 
-    // Заказ §5.8.6, у которого trans[] заменён переданными элементами (картами или мусором).
     private static Map<String, Object> orderWithTrans(Object... trans) {
         Map<String, Object> order = fullOrder();
         order.put("trans", Arrays.asList(trans));

@@ -39,9 +39,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.test.web.servlet.MockMvc;
 
-// ecom целиком, на H2 вместо нашей PostgreSQL и отдельной H2 вместо шлюза. Сам подъём контекста проверяет
-// то, чего не видит ни один юнит-тест: маппинг сущностей на схему после миграций (ddl-auto: validate) и
-// JPQL репозиториев. Выписка и справочники провайдера здесь не читаются — их SQL только для Oracle шлюза.
+// Сам запуск проверяет сущности и JPQL на схеме после миграций. SQL к шлюзу здесь не проверяется: он только для
+// Oracle.
 @SpringBootTest
 @AutoConfigureMockMvc
 class EcomApplicationIntegrationTest {
@@ -85,8 +84,7 @@ class EcomApplicationIntegrationTest {
         portal.update("DELETE FROM companies");
     }
 
-    // @Primary на нашей базе: без него миграции, JPA и журнал однажды уехали бы в чужую базу шлюза. Пул к шлюзу —
-    // только на чтение.
+    // Ловит снятый @Primary: миграции и журнал ушли бы в чужую базу шлюза.
     @Test
     void migrationsAndEntities_liveInThePortalDatabase_neverInTheGateway() {
         assertThat(portal.queryForList("SELECT LOWER(table_name) FROM information_schema.tables "
@@ -100,9 +98,8 @@ class EcomApplicationIntegrationTest {
         assertThat(((HikariDataSource) txpgDataSource).isReadOnly()).isTrue();
     }
 
-    // Скоуп на настоящей базе (Р-97): компания → её логин мультимерчанта → активные связи в слепке. Отвязанный
-    // мерчант уходит, заблокированный логин мерчантов чужими не делает; администратор видит мерчантов логинов
-    // всех компаний, включая удалённые.
+    // Компания видит только активных мерчантов своего логина, администратор — мерчантов всех компаний, и удалённых
+    // тоже.
     @Test
     void eachRoleSeesTheMerchantsOfItsScope() throws Exception {
         company("comp-shop", "ACTIVE", "MultiMerchantSys/shop");
@@ -131,9 +128,7 @@ class EcomApplicationIntegrationTest {
         }
     }
 
-    // Р-131 на настоящей базе: сотрудник видит мерчантов только назначенных ему терминалов своей компании;
-    // без назначений — пусто, руководитель — все мерчанты логина. Тот же скоуп у выписки, итогов, главной и
-    // карточки заказа: все они берут его из EcomScopeService.
+    // Сотрудник видит мерчантов только назначенных ему терминалов, а без назначений — ничего.
     @Test
     void anEmployeeSeesOnlyTheMerchantsOfItsAssignedTerminals() throws Exception {
         company("comp-shop", "ACTIVE", "MultiMerchantSys/shop");
@@ -174,8 +169,7 @@ class EcomApplicationIntegrationTest {
                 .containsEntry("DETAILS", "Denied: COMPANY_HEAD without a company asked for acquiring transactions");
     }
 
-    // Справочник — карта всех мерчантов провайдера, включая чужих, а синхронизация ходит в боевой шлюз:
-    // обе — только SYSTEM_ADMIN. Отказ наступает до шлюза и остаётся в журнале, как у directory.
+    // Справочник и синхронизация — только для SYSTEM_ADMIN. Остальным отказ до запроса к шлюзу и запись в журнал.
     @Test
     void theProviderDirectoryAndItsSync_areForTheAdministratorOnly() throws Exception {
         List<String> roles = List.of("COMPANY_HEAD", "COMPANY_MANAGER", "COMPANY_EMPLOYEE", "AUDITOR", "HACKER");
@@ -201,9 +195,7 @@ class EcomApplicationIntegrationTest {
                         "UPDATE Denied: role AUDITOR attempted to sync provider snapshots");
     }
 
-    // Синхронизация по кнопке пишет оба слепка в нашу базу как есть: статусы логина и связи не фильтруются
-    // и не переписываются — по ним directory проверяет логин компании (Р-94), а скоуп берёт только активные
-    // связи (Р-97). Выключенный терминал, вернувшийся в выгрузку, снова активен (Р-66).
+    // Статусы логинов и связей сохраняются как пришли. Терминал, вернувшийся в выгрузку, снова активен.
     @Test
     void anAdministratorsSync_storesBothSnapshotsAsTheProviderSentThem() throws Exception {
         portal.update("INSERT INTO provider_terminals (rid, title, login, active, missing_runs) "
@@ -237,11 +229,10 @@ class EcomApplicationIntegrationTest {
                 .andExpect(jsonPath("$[*].rid", contains("M-1")));
     }
 
-    // Контексты тестов живут весь прогон: задача по расписанию сработала бы посреди чужого теста. Новый
-    // планировщик без выключателя в тестовом yaml уронит этот тест.
+    // Ловит планировщик без выключателя в тестовом yaml: он сработал бы посреди чужого теста.
     @Test
     void noTaskRunsByTheClockInTests() {
-        // Держатель задач есть всегда (@EnableScheduling): без него проверка прошла бы впустую.
+        // Без держателей задач проверка прошла бы впустую.
         java.util.Collection<ScheduledTaskHolder> holders = applicationContext.getBeansOfType(ScheduledTaskHolder.class).values();
         org.junit.jupiter.api.Assertions.assertFalse(holders.isEmpty());
         List<String> tasks = holders.stream()
@@ -255,8 +246,7 @@ class EcomApplicationIntegrationTest {
         return get("/api/v1/ecom/transactions/terminals").header(HttpHeaders.AUTHORIZATION, token);
     }
 
-    // Строка попытки и есть замок заказа выписки (Р-125): вторая попытка обязана упасть на ключе и получить 409,
-    // а не тихо перезаписать первую (merge вместо INSERT) и уйти к провайдеру вторым возвратом.
+    // Вторая попытка должна получить 409, а не перезаписать первую и уйти к провайдеру вторым возвратом.
     @Test
     void aSecondAttemptOnTheSameOrder_isRefusedByTheKey() {
         attempts.begin("175900", ProviderOrderAttempt.Kind.REFUND, new BigDecimal("10.00"), "first@test.com");

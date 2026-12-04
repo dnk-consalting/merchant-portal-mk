@@ -8,9 +8,7 @@ import org.springframework.boot.diagnostics.FailureAnalyzer;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.core.env.Environment;
 
-// Отсутствующая переменная окружения — инструкция, а не стектрейс: у секретов и адресов нет
-// дефолтов (P0-5, P1-10), и сервис падает раньше, чем объяснится JwtProvider. Имя шире секретов:
-// анализируется любая обязательная переменная без дефолта.
+// Нет обязательной переменной — показываем инструкцию вместо стектрейса.
 public class MissingSecretFailureAnalyzer implements FailureAnalyzer, EnvironmentAware {
 
     private static final String DB_PASSWORD_PROPERTY = "spring.datasource.password";
@@ -77,7 +75,7 @@ public class MissingSecretFailureAnalyzer implements FailureAnalyzer, Environmen
 
     private static final Map<String, String> ACTIONS_BY_VARIABLE = new LinkedHashMap<>();
 
-    // Адреса, а не секреты: механизм тот же, причина другая — description() объясняет их отдельно.
+    // Это адреса, а не секреты: description() объясняет их отдельно.
     private static final Set<String> ADDRESS_VARIABLES = Set.of(
             "PBL_BASE_URL", "PROVIDER_GATEWAY_BASE_URL", "PROVIDER_API_BASE_URL");
 
@@ -108,7 +106,7 @@ public class MissingSecretFailureAnalyzer implements FailureAnalyzer, Environmen
         return analyzeUnboundDatabasePassword(failure);
     }
 
-    // Путь @Value (JWT_SECRET, PBL_API_TOKEN): переменную называет сообщение исключения.
+    // Для @Value: имя переменной берём из текста исключения.
     private FailureAnalysis analyzeUnresolvedPlaceholder(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             String message = cause.getMessage();
@@ -124,8 +122,8 @@ public class MissingSecretFailureAnalyzer implements FailureAnalyzer, Environmen
         return null;
     }
 
-    // Биндер @ConfigurationProperties плейсхолдер терпит: неустановленный DB_PASSWORD уходит в драйвер
-    // литералом и падает позже на аутентификации БД. Поэтому — по окружению, а не по исключению.
+    // Без DB_PASSWORD @ConfigurationProperties не падает: драйвер получает сам плейсхолдер, и отказывает уже база.
+    // Поэтому смотрим окружение.
     private FailureAnalysis analyzeUnboundDatabasePassword(Throwable failure) {
         if (environment == null || !hasUnresolvedDatabasePassword()) {
             return null;
@@ -142,7 +140,7 @@ public class MissingSecretFailureAnalyzer implements FailureAnalyzer, Environmen
             String password = environment.getProperty(DB_PASSWORD_PROPERTY);
             return password != null && password.contains("${DB_PASSWORD}");
         } catch (IllegalArgumentException e) {
-            // Environment.getProperty сам отказался резолвить плейсхолдер — вывод тот же.
+            // Плейсхолдер не раскрылся — значит, переменная не задана.
             return String.valueOf(e.getMessage()).contains("DB_PASSWORD");
         }
     }

@@ -7,9 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
 
-// Портальное по заказу выписки (Р-124): терминал его мерчанта, креды компании терминала и операция портала,
-// если заказ завёл портал. Чужие таблицы (terminals, companies — directory и auth, transactions — pbl) —
-// нативными запросами, не сущностями, как CompanyLoginRepository.
+// Данные портала для заказа выписки. Таблицы чужие, поэтому нативные запросы, а не сущности.
 @Repository
 public class PortalPaymentsRepository {
 
@@ -22,7 +20,7 @@ public class PortalPaymentsRepository {
         this.sharedTables = sharedTables;
     }
 
-    // companyId — null у терминала без компании. Один терминал провайдера — одна компания (Р-96): merchant_rid уникален.
+    // У терминала без компании companyId — null.
     public record PortalTerminal(Integer terminalId, String companyId) {
     }
 
@@ -41,7 +39,7 @@ public class PortalPaymentsRepository {
         return Optional.of(new PortalTerminal(((Number) row[0]).intValue(), row[1] != null ? String.valueOf(row[1]) : null));
     }
 
-    // Пароль — шифротекст CredentialCipher (Р-93): расшифровывает тот, кто идёт к провайдеру.
+    // Пароль здесь зашифрован.
     public record StoredCredentials(String login, String encryptedPassword) {
         @Override
         public String toString() {
@@ -66,13 +64,12 @@ public class PortalPaymentsRepository {
                 : Optional.empty();
     }
 
-    // Без расшифровки: только есть ли логин и пароль компании к провайдеру (Р-93).
+    // Только проверка, что логин и пароль есть, без расшифровки.
     public boolean hasProviderCredentials(String companyId) {
         return credentialsOf(companyId).isPresent();
     }
 
-    // Заказ, заведённый порталом, — операция pbl с этим номером заказа. Таблицы нет, пока pbl ни разу не
-    // мигрировал на эту базу: тогда портальных заказов нет.
+    // Таблицы нет, пока pbl не запускали на этой базе: тогда и заказов портала нет.
     public Optional<UUID> portalTransactionOf(String providerOrderId) {
         if (providerOrderId == null || sharedTables.missing("transactions")) {
             return Optional.empty();

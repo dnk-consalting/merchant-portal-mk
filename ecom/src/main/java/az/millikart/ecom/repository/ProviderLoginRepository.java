@@ -9,9 +9,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface ProviderLoginRepository extends JpaRepository<ProviderLogin, Long> {
 
-    // Мерчанты логинов — скоуп выписки (Р-97). Только активные связи: отвязанный или перенесённый к
-    // другому логину мерчант уходит из выписки прежней компании вместе с историей. Статус самого логина
-    // не смотрим: заблокированный логин не делает мерчантов чужими.
+    // Только активные связи: отвязанный мерчант уходит из выписки вместе с историей. Заблокированный логин мерчантов
+    // не теряет.
     @Query("select distinct p.merchantRid from ProviderLogin p where p.login in :logins "
             + "and p.linkStatus = 'Active' and p.merchantRid is not null order by p.merchantRid")
     List<String> findLinkedMerchantRids(@Param("logins") Collection<String> logins);

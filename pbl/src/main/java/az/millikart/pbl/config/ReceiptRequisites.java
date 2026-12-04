@@ -3,9 +3,7 @@ package az.millikart.pbl.config;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-// Название и VÖEN платёжного провайдера на чеке плательщика — закон о платёжных услугах, ст. 17.1.1
-// (Р-130). Без умолчаний и обязательны: чек без них закону не соответствует, поэтому пустое или кривое
-// значение — отказ старта, а не чек без строки.
+// По закону о платёжных услугах (ст. 17.1.1) эти реквизиты обязательны на чеке, поэтому без них сервис не стартует.
 @Component
 public class ReceiptRequisites {
 

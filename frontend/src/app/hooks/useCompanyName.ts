@@ -4,16 +4,13 @@ import { apiClient } from '../api/client';
 import type { CompanyDto } from '../types/dto';
 
 export interface CompanyNameState {
-  /** `null` — не загружено или не удалось; выдуманного названия вместо него нет (Р-48). */
+  /** null — не загружено; выдуманное название не подставлять. */
   name: string | null;
-  /** `null` — ошибки нет; пустая строка — отказ без текста от бэкенда. */
+  /** null — ошибки нет, пустая строка — отказ без текста. */
   error: string | null;
 }
 
-/**
- * Название своей компании — одиночный `GET /companies/{id}` по `companyId` из токена: список
- * `GET /companies` ролям компании отвечает 403 и пишет отказ в журнал. `enabled: false` — не спрашивать.
- */
+/** Берём одну компанию по id из токена: на список компаний ролям компании приходит 403 и отказ в журнале. */
 export function useCompanyName(companyId: string | null | undefined, enabled = true): CompanyNameState {
   const [state, setState] = useState<CompanyNameState>({ name: null, error: null });
 

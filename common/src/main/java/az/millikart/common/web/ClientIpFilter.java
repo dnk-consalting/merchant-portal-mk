@@ -11,10 +11,9 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-// Адрес клиента — один раз за запрос, только через ClientIp.resolve; дальше он в ClientIpHolder и в
-// MDC. Оба снимаются в finally: потоки контейнера переиспользуются.
+// Адрес снимать в finally: поток из пула достанется другому запросу.
 @Component
-// Первым: адрес нужен security-цепочке и строкам отказов, а по умолчанию фильтр встал бы после неё.
+// Первым: адрес нужен уже проверке доступа и логам отказов.
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class ClientIpFilter extends OncePerRequestFilter {
 

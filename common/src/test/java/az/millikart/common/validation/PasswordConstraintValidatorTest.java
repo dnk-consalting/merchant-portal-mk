@@ -7,8 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Политика паролей (PCI DSS 8.3.6) — каждое правило отдельно. Отказные тесты сервисов берут короткий
-// пароль и падают на длине, поэтому снятую проверку заглавной, цифры или спецсимвола не заметил бы никто.
+// Каждое правило пароля отдельно (PCI DSS 8.3.6): другие тесты проверяют только длину.
 class PasswordConstraintValidatorTest {
 
     private final PasswordConstraintValidator validator = new PasswordConstraintValidator();
@@ -18,14 +17,14 @@ class PasswordConstraintValidatorTest {
         assertTrue(validator.isValid("Abcdefghij1!", null));
     }
 
-    // 12 — минимум, 11 — уже отказ; остальные правила выполнены в обоих.
+    // 12 символов — можно, 11 — отказ.
     @Test
     void twelveCharactersIsTheMinimum() {
         assertTrue(validator.isValid("Abcdefghi12!", null));
         assertFalse(validator.isValid("Abcdefghi1!", null));
     }
 
-    // Длина выполнена, не хватает ровно одного класса символов.
+    // Длины хватает, не хватает одного вида символов.
     @ParameterizedTest
     @ValueSource(strings = {
             "ABCDEFGHIJ1!",   // нет строчной
@@ -37,7 +36,7 @@ class PasswordConstraintValidatorTest {
         assertFalse(validator.isValid(password, null), password);
     }
 
-    // Набор общий с фронтендом (utils/password.ts): засчитывается каждый символ из него.
+    // Спецсимволы те же, что в utils/password.ts фронтенда.
     @ParameterizedTest
     @ValueSource(strings = {"!", "@", "#", "$", "%", "^", "&", "*", "(", ")", "_", "+", "-", "=", "[", "]",
             "{", "}", ";", "'", ":", "\"", "\\", "|", ",", ".", "<", ">", "/", "?"})
@@ -45,8 +44,7 @@ class PasswordConstraintValidatorTest {
         assertTrue(validator.isValid("Abcdefghij1" + special, null), special);
     }
 
-    // null и пустое пропускаются намеренно: обязательность задаёт @NotBlank, а в правке пользователя пустое —
-    // «не менять». USER-EMPTY-PASSWORD: пустая строка получала отказ политики, хотя сервис её не менял бы.
+    // Пустой пароль пропускается: в правке пользователя он значит «не менять».
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})
     void nullAndBlank_areLeftToTheRequiredCheck(String blank) {

@@ -44,18 +44,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// P1-3: фоновый прогон, который закрывает транзакции, за которыми плательщик не вернулся.
-// StubAcquiringClient всегда отвечает FullyPaid — единственный ответ, на котором эти случаи
-// нельзя запирать, поэтому провайдер заменён моком и каждый тест диктует ответ эквайера сам.
-// Прогон вызывается напрямую: pbl.reconciliation.enabled в тестовом профиле false, cron не бьёт.
-//
-// На настоящей PostgreSQL, а не на H2: метки, по которым свёртка узнаёт судьбу платежа, лежат
-// в `provider_response` — колонке jsonb, а выборка идёт по возрасту операции. И тип, и работа
-// с временем у эмуляции свои.
+// Закрывает платежи, за которыми плательщик не вернулся. Нужна настоящая PostgreSQL: в H2 jsonb и время работают
+// иначе.
 @PostgresIntegrationTest
 class TransactionReconciliationIntegrationTest {
 
-    // Обязаны повторять pbl.reconciliation.* тестового yaml: фикстуры состариваются относительно них.
+    // Должны совпадать с pbl.reconciliation.* в тестовом yaml.
     private static final Duration MIN_AGE = Duration.ofMinutes(2);
     private static final Duration MAX_AGE = Duration.ofHours(24);
     private static final Duration GIVE_UP_AGE = Duration.ofDays(7);
@@ -107,13 +101,12 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertEquals(1, reconciliationService.reconcilePendingTransactions());
 
         Assertions.assertEquals(TransactionStatus.SUCCESS, statusOf(tx));
-        // Одноразовая ссылка израсходована, как только платёж закрылся.
         Assertions.assertEquals(PaymentLinkStatus.COMPLETED, linkStatusOf(tx));
     }
 
     @Test
     void reconcile_pendingYoungerThanMinAge_isNotTouched() {
-        // Без состаривания: страницу возврата только что опросили, прогон не должен вмешиваться.
+        // Свежий платёж только что проверила страница возврата, сверка его не трогает.
         Transaction fresh = createTransaction("FRESH", TransactionStatus.PENDING);
         providerAnswers("FullyPaid");
 
@@ -125,7 +118,7 @@ class TransactionReconciliationIntegrationTest {
 
     @Test
     void reconcile_pendingOlderThanMaxAge_providerSaysPreparing_becomesFailed() {
-        // Preparing = заказ у эквайера есть, но карту так и не ввели.
+        // Preparing — карту ещё не ввели.
         Transaction tx = agedTransaction("ABANDONED", TransactionStatus.PENDING, MAX_AGE.plusHours(1));
         providerAnswers("Preparing");
 
@@ -137,13 +130,13 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertNotNull(providerResponse, "the acquirer payload must be kept alongside the marker");
         Assertions.assertEquals("ABANDONED_TIMEOUT", providerResponse.get("reconciliationOutcome"));
         Assertions.assertNotNull(providerResponse.get("reconciledAt"));
-        // Последний payload провайдера слит, а не затёрт.
+        // Ответ эквайера дописывается к прежним данным, а не заменяет их.
         Assertions.assertEquals("Preparing", providerResponse.get("status"));
-        // Брошена до ввода карты: записей операций нет, шаг «начата оплата» воронки не пройден (Р-128).
+        // Карту не вводили, поэтому отметки нет.
         Assertions.assertFalse(reload(tx).isCardSubmitted());
-        // Одноразовая ссылка остаётся ACTIVE, чтобы клиент мог попробовать снова.
+        // Клиент может попробовать оплатить ещё раз.
         Assertions.assertEquals(PaymentLinkStatus.ACTIVE, linkStatusOf(tx));
-        // Журнал аудита, этап 2: брошенный платёж — запись STATUS_CHANGE от system под компанией терминала.
+        // В журнале запись от имени system под компанией терминала.
         Map<String, Object> record = jdbcTemplate.queryForMap(
                 "SELECT performed_by, company_id, details FROM audit_logs WHERE entity_type = 'TRANSACTION' "
                         + "AND entity_id = ? AND action = 'STATUS_CHANGE'", tx.getId().toString());
@@ -153,8 +146,7 @@ class TransactionReconciliationIntegrationTest {
                 record.toString());
     }
 
-    // По max-age гасится только старое: Preparing моложе суток — заказ ещё можно оплатить, строка
-    // остаётся PENDING. Ловит сравнение возраста с min-age вместо max-age: сверка гасила бы живые оплаты.
+    // Заказ моложе суток ещё можно оплатить, закрывать его нельзя.
     @Test
     void reconcile_pendingYoungerThanMaxAge_providerSaysPreparing_staysPending() {
         Transaction tx = agedTransaction("STILL-OPEN", TransactionStatus.PENDING, MAX_AGE.minusHours(1));
@@ -170,8 +162,7 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertEquals(PaymentLinkStatus.ACTIVE, linkStatusOf(tx));
     }
 
-    // Несущий тест P1-3: недоступный шлюз нельзя читать как «платёж не прошёл». Иначе суточная
-    // авария разом провалила бы транзакции, которые на самом деле оплачены.
+    // Эквайер недоступен — это не «платёж не прошёл»: оплаченные операции стали бы неуспешными.
     @Test
     void reconcile_pendingOlderThanMaxAge_providerUnreachable_staysPending() {
         Transaction tx = agedTransaction("UNREACHABLE", TransactionStatus.PENDING, MAX_AGE.plusHours(1));
@@ -188,7 +179,7 @@ class TransactionReconciliationIntegrationTest {
 
     @Test
     void reconcile_authorizedTransaction_isNotTouched() {
-        // DMS-холд в ожидании capture — состояние покоя, а не застревание (P1-6).
+        // Холд ждёт списания, это нормальное состояние.
         Transaction authorized = agedTransaction("HOLD", TransactionStatus.AUTHORIZED, MAX_AGE.plusHours(24));
         providerAnswers("FullyPaid");
 
@@ -235,8 +226,7 @@ class TransactionReconciliationIntegrationTest {
 
     @Test
     void reconcile_oneFailingTransaction_doesNotAbortBatch() {
-        // Сбой эквайера reconcileOne ловит сам; защиту самого прохода проверяет тест ниже.
-        // Сначала самые старые, поэтому сломанная заведомо обрабатывается раньше здоровой.
+        // Старые проверяются первыми, поэтому сбойная операция идёт раньше здоровой.
         Transaction broken = agedTransaction("STUCK", TransactionStatus.PENDING, Duration.ofMinutes(30));
         Transaction healthy = agedTransaction("OK", TransactionStatus.PENDING, Duration.ofMinutes(10));
 
@@ -251,8 +241,7 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertEquals(TransactionStatus.SUCCESS, statusOf(healthy));
     }
 
-    // Защита прохода в самом сервисе сверки: reconcileOne, бросивший исключение, не обрывает пакет, и
-    // следующая операция всё равно сверяется. Ловит снятый try/catch в цикле TransactionReconciliationService.
+    // Ошибка на одной операции не должна остановить проверку остальных.
     @Test
     void reconcile_aTransactionWhoseReconciliationThrows_doesNotAbortTheBatch() {
         Transaction first = agedTransaction("THROWS", TransactionStatus.PENDING, Duration.ofMinutes(30));
@@ -269,12 +258,9 @@ class TransactionReconciliationIntegrationTest {
         verify(failing).reconcileOne(eq(second.getId()), any());
     }
 
-    // P1-8a: неизвестный или закрытый снаружи статус никогда не становится FAILED
+    // --- Незнакомый статус не закрывает платёж ---
 
-    // Несущий тест P1-8a (Р-20). Раньше незнакомое слово статуса молча проваливалось мимо всех if,
-    // строка оставалась PENDING, и прогон по таймауту переводил её в FAILED — оплаченный платёж
-    // закрывался как неуспешный. Теперь слово записывают, а строку не трогают, сколько бы ей ни
-    // было лет: неизвестный статус не даёт права погасить платёж.
+    // При незнакомом статусе платёж остаётся PENDING, сколько бы ему ни было: он может быть оплачен.
     @Test
     void reconcile_olderThanMaxAge_providerSaysUnknownWord_staysPendingAndIsNotFailed() {
         Transaction tx = agedTransaction("UNKNOWN-WORD", TransactionStatus.PENDING, MAX_AGE.plusHours(1));
@@ -294,8 +280,7 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertEquals(PaymentLinkStatus.ACTIVE, linkStatusOf(tx));
     }
 
-    // Сверка спрашивает каждые 2 минуты до 7 дней: WARN о незнакомом статусе — один раз на пару «транзакция,
-    // статус», а не на каждый проход. Новое слово той же транзакции — снова WARN.
+    // Предупреждение — один раз на каждый новый статус операции, а не при каждом проходе.
     @Test
     void reconcile_unknownWord_isWarnedOncePerTransactionAndWord() {
         Logger serviceLogger = (Logger) LoggerFactory.getLogger(PaymentLinkService.class);
@@ -324,10 +309,7 @@ class TransactionReconciliationIntegrationTest {
         }
     }
 
-    // Refused = возвращён целиком, PartPaid = частично отменён или возвращён (§5.8.8): деньги
-    // двигались вне портала. Это не «брошено плательщиком», поэтому не FAILED — и не REFUNDED,
-    // потому что сумма локально неизвестна (её разбор из order.trans[] — отдельная задача,
-    // AGENTS.md §10).
+    // Деньги двигались мимо портала: это не FAILED, но и не REFUNDED, потому что сумма неизвестна.
     @Test
     void reconcile_olderThanMaxAge_providerSaysRefused_staysPending() {
         Transaction tx = agedTransaction("REFUSED", TransactionStatus.PENDING, MAX_AGE.plusHours(1));
@@ -355,7 +337,7 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertNull(reloaded.getProviderResponse().get("reconciliationOutcome"));
     }
 
-    // Expired — собственный таймаут эквайера (§5.8.8): финален, даёт FAILED сразу, не по max-age.
+    // Expired — окончательный ответ эквайера, ждать сутки не нужно.
     @Test
     void reconcile_youngerThanMaxAge_providerSaysExpired_becomesFailedImmediately() {
         Transaction tx = agedTransaction("EXPIRED", TransactionStatus.PENDING, Duration.ofMinutes(10));
@@ -365,12 +347,12 @@ class TransactionReconciliationIntegrationTest {
 
         Transaction reloaded = reload(tx);
         Assertions.assertEquals(TransactionStatus.FAILED, reloaded.getStatus());
-        // Закончил эквайер, а не наш таймаут: маркера брошенности нет.
+        // Платёж закрыл эквайер, а не наш таймаут.
         Assertions.assertNull(reloaded.getProviderResponse().get("reconciliationOutcome"));
         Assertions.assertEquals("FAILED_FINAL", reloaded.getProviderResponse().get("mpStatusOutcome"));
     }
 
-    // Cancelled (с двумя l, как в контракте) — полная отмена вне портала: PENDING, а не FAILED.
+    // Cancelled — отмена мимо портала: оставляем PENDING, а не FAILED.
     @Test
     void reconcile_olderThanMaxAge_providerSaysCancelled_staysPending() {
         Transaction tx = agedTransaction("CANCELLED", TransactionStatus.PENDING, MAX_AGE.plusHours(1));
@@ -382,7 +364,6 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertEquals("SETTLED_OTHER", reload(tx).getProviderResponse().get("mpStatusOutcome"));
     }
 
-    // Payload без ключа status: UNKNOWN, PENDING, без исключения.
     @Test
     void reconcile_providerAnswersWithoutStatusKey_staysPending() {
         Transaction tx = agedTransaction("NO-STATUS", TransactionStatus.PENDING, MAX_AGE.plusHours(1));
@@ -397,7 +378,6 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertNull(reloaded.getProviderResponse().get("reconciliationOutcome"));
     }
 
-    // Числовой status раньше жёстко кастовался к String — ClassCastException посреди прогона.
     @Test
     void reconcile_providerAnswersWithNumericStatus_staysPendingWithoutClassCast() {
         Transaction tx = agedTransaction("NUMERIC", TransactionStatus.PENDING, MAX_AGE.plusHours(1));
@@ -412,9 +392,7 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertEquals("200", reloaded.getProviderResponse().get("mpProviderStatus"));
     }
 
-    // 200 с пустым телом приходит из клиента как null: классифицировать нечего, отсюда UNKNOWN и
-    // PENDING. Но накопленный payload (создание заказа, hppUrl, прошлый опрос) обязан уцелеть —
-    // именно эта строка уходит на ручной разбор, и пустая карта не оставит разбирающему ничего.
+    // Пустой ответ не должен стирать прежние данные: по ним операцию разбирает человек.
     @Test
     void reconcile_providerAnswersWithNullPayload_keepsPreviousPayloadAndStaysPending() {
         Transaction tx = agedTransaction("NULL-BODY", TransactionStatus.PENDING, MAX_AGE.plusHours(1));
@@ -436,9 +414,7 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertNull(providerResponse.get("reconciliationOutcome"));
     }
 
-    // За give-up-age прогон перестаёт выбирать строку вовсе: иначе строки, которые нельзя закрыть
-    // по таймауту (unknown или закрытые снаружи), как самые старые заняли бы все батчи и заморили
-    // свежие платежи.
+    // Слишком старые операции не проверяем: иначе они займут всю очередь и до новых не дойдёт.
     @Test
     void reconcile_olderThanGiveUpAge_isNotSelectedAndAcquirerIsNotPolled() {
         Transaction givenUp = agedTransaction("GIVEN-UP", TransactionStatus.PENDING, GIVE_UP_AGE.plusHours(1));
@@ -451,7 +427,7 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertNull(reload(givenUp).getProviderResponse());
     }
 
-    // Граница только верхняя: строка чуть внутри неё всё ещё попадает в прогон.
+    // Слишком старые операции не должны вытеснять из очереди новые.
     @Test
     void reconcile_givenUpRowDoesNotStarveTheBatch() {
         for (int i = 0; i < BATCH_SIZE; i++) {
@@ -465,9 +441,7 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertEquals(TransactionStatus.SUCCESS, statusOf(live));
     }
 
-    // RECON-STARVATION (Р-110): пакет брал самые старые PENDING, и строки, которые сверка закрыть не может
-    // (незнакомый статус, SETTLED_OTHER, эквайер недоступен), занимали его каждый проход до give-up-age —
-    // остальные не опрашивались неделю. Теперь опрошенная уходит в конец очереди, второй проход берёт новые.
+    // Проверенная операция уходит в конец очереди: иначе те, что нельзя закрыть, не пустят остальные.
     @Test
     void reconcile_rowsItCannotSettle_doNotStarveTheRestOfTheQueue() {
         int queue = BATCH_SIZE + 2;
@@ -491,10 +465,7 @@ class TransactionReconciliationIntegrationTest {
                 .count());
     }
 
-    // Фикстуры
-
-    // Р-128: отказ банка — плательщик карту отправил, и у провайдера есть запись операции. Без отметки
-    // воронка ссылок не отличила бы его от брошенной попытки: обе FAILED.
+    // Отказ банка нужно отличать от брошенной оплаты: в обоих случаях статус FAILED.
     @Test
     void reconcile_providerDeclinedWithCardOperation_marksCardSubmitted() {
         Transaction tx = agedTransaction("DECLINED-CARD", TransactionStatus.PENDING, Duration.ofMinutes(10));
@@ -509,7 +480,7 @@ class TransactionReconciliationIntegrationTest {
         Assertions.assertTrue(reloaded.isCardSubmitted());
     }
 
-    // Отметка только ставится: следующий опрос с урезанным ответом не стирает уже увиденную карту.
+    // Отметка «карта отправлена» ставится навсегда: неполный ответ её не снимает.
     @Test
     void reconcile_pollWithoutCardOperation_keepsCardSubmitted() {
         Transaction tx = agedTransaction("SEEN-CARD", TransactionStatus.PENDING, MAX_AGE.minusHours(1));
@@ -559,13 +530,7 @@ class TransactionReconciliationIntegrationTest {
                 .build());
     }
 
-    // createdAt помечен CreationTimestamp и updatable = false, JPA его не выставит. Сдвиг уже
-    // сохранённого значения вместо абсолютной метки не зависит от того, как драйвер кодирует время,
-    // — и это правило стоит держать: в TerminalBlockingIntegrationTest абсолютная метка,
-    // записанная мимо Hibernate, легла в локальной зоне вместо UTC и сломала проверку.
-    //
-    // Само вычитание — на диалекте PostgreSQL. Здесь стоял `TIMESTAMPADD`, которого у неё нет
-    // вовсе: функция H2, и на настоящей СУБД запрос не разбирается.
+    // TIMESTAMPADD в PostgreSQL нет. Сдвигаем сохранённое время, чтобы не зависеть от часового пояса драйвера.
     private void backdate(Transaction tx, Duration age) {
         int rows = jdbcTemplate.update(
                 "UPDATE transactions SET created_at = created_at - CAST(? AS double precision) "
@@ -582,7 +547,6 @@ class TransactionReconciliationIntegrationTest {
         return reload(tx).getStatus();
     }
 
-    // tx приходит прямо из save(), поэтому его link — настоящая сущность, а не прокси.
     private PaymentLinkStatus linkStatusOf(Transaction tx) {
         return paymentLinkRepository.findById(tx.getLink().getId()).orElseThrow().getStatus();
     }

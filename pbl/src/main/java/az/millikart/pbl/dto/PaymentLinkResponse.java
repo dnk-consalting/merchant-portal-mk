@@ -22,17 +22,16 @@ public record PaymentLinkResponse(
         PaymentType paymentType,
         UsageType usageType,
         Integer maxPayments,
-        // Платежи из PAID_STATUSES (P2-16, Р-49): возврат число не снижает. Имя — часть API, не менять.
+        // Возврат число не снижает. Имя — часть API, не менять.
         Integer currentPaymentsCount,
-        // REFUNDED + PARTIALLY_REFUNDED (Р-50), не больше currentPaymentsCount. В PaymentLinkSummaryResponse
-        // не добавлять — счётчик на строку списка это N+1 (P2-15).
+        // В список ссылок не добавлять: будет запрос на каждую строку.
         Integer refundedPaymentsCount,
         PaymentLinkStatus status,
         String link,
         Map<String, Object> metadata,
-        // null только у строк до P1-9 — такие ссылки не истекают никогда.
+        // null только у старых ссылок: они не истекают.
         Instant expiresAt,
-        // Самая свежая оплата из PAID_STATUSES (P2-15, Р-46), с возвратом не исчезает; null — оплат не было.
+        // Последняя оплата; после возврата не исчезает. null — оплат не было.
         Instant lastPaidAt,
         Instant createdAt
 ) {

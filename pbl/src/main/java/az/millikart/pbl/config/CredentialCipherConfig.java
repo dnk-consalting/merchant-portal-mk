@@ -5,8 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-// Шифр паролей компаний к провайдеру (Р-93). Бин здесь, а не в common: без ключа сервис не стартует,
-// а ключ есть только у directory и pbl.
+// Бин здесь, а не в common: иначе сервисы без ключа шифрования не запустятся.
 @Configuration
 public class CredentialCipherConfig {
 

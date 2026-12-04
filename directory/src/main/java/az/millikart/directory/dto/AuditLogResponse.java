@@ -15,7 +15,7 @@ public record AuditLogResponse(
         String clientIp,
         AuditOutcome outcome,
         Instant createdAt,
-        // traceId запроса или прогона планировщика: по нему находятся строки логов сервиса; у старых записей null.
+        // По traceId находятся строки в логах сервиса; у старых записей null.
         String traceId
 ) {
 }

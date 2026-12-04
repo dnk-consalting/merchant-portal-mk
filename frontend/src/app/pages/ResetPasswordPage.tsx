@@ -21,17 +21,17 @@ import { LockedRetryIn } from '../components/LockedRetryIn';
 import { useLanguage } from '../context/LanguageContext';
 import logoUrl from '../assets/millikart-logo.png';
 
-// Токен ссылки — во фрагменте адреса: браузер не шлёт его серверу и не кладёт в Referer (Р-144).
+// Токен стоит после #: эту часть адреса браузер не шлёт серверу и не кладёт в Referer.
 const tokenFromHash = (hash: string): string | null => {
   const token = new URLSearchParams(hash.replace(/^#/, '')).get('token');
   return token && /^[A-Za-z0-9_-]{16,128}$/.test(token) ? token : null;
 };
 
-// Смена пароля по ссылке из письма и коду второго фактора (Р-144). Сессии не выдаёт: после смены — обычный вход.
+// Сессию не выдаёт: после смены пароля нужен обычный вход.
 export const ResetPasswordPage: React.FC = () => {
   const navigate = useNavigate();
   const { tObj } = useLanguage();
-  // Читается один раз, до того как эффект ниже сотрёт фрагмент из адреса.
+  // Читаем один раз, пока эффект ниже не стёр токен из адреса.
   const [token] = useState(() => tokenFromHash(window.location.hash));
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -43,7 +43,7 @@ export const ResetPasswordPage: React.FC = () => {
   const setError = (text: string) => setErrorNotice({ text, retryInMinutes: null });
   const [isLoading, setIsLoading] = useState(false);
 
-  // Токен не остаётся в адресной строке и истории браузера.
+  // Токен не должен остаться в адресной строке и истории браузера.
   useEffect(() => {
     if (window.location.hash) {
       window.history.replaceState(window.history.state, '', window.location.pathname);
@@ -77,7 +77,7 @@ export const ResetPasswordPage: React.FC = () => {
         setError(tObj.auth.networkError);
         return;
       }
-      // Отказ сервера — переводом по коду (Р-145).
+      // Отказ сервера переводим по коду.
       setErrorNotice(readAuthFailure(err, tObj.auth.serverErrors) ?? { text: tObj.auth.resetFailed, retryInMinutes: null });
     }
   };
@@ -105,7 +105,7 @@ export const ResetPasswordPage: React.FC = () => {
             component="img"
             src={logoUrl}
             alt="MilliKart group"
-            // Знак тёмно-синий и на тёмной теме теряется — подложка белая, как в шапке.
+            // В тёмной теме логотип теряется, поэтому подложка белая.
             sx={{ display: 'block', width: 180, height: 'auto', mx: 'auto', mb: 3, p: 1, boxSizing: 'content-box', borderRadius: 1, bgcolor: 'common.white' }}
           />
           <Typography variant="h5" sx={{ fontWeight: 700 }}>{tObj.auth.resetPageTitle}</Typography>

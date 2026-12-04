@@ -13,8 +13,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-// Открытый breaker к эквайеру: вызов не ушёл и денег не двигал — 503, а не 500 (Р-103), как в pbl. Впереди
-// GlobalExceptionHandler — иначе исключение заберёт handleUnexpected.
+// Вызов к эквайеру не ушёл, деньги не двигались: 503, а не 500. Стоит раньше GlobalExceptionHandler, иначе тот ответит
+// 500.
 @RestControllerAdvice
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class AcquirerUnavailableHandler {

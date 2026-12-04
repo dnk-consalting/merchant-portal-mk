@@ -3,17 +3,17 @@ package az.millikart.pbl.dto;
 import java.math.BigDecimal;
 import java.util.UUID;
 
-// Все три идентификатора — эквайера (project_docs/external/TXPG-client-side-integration.md §5.7).
+// Все три номера — от эквайера.
 public record RefundResponse(
         UUID transactionId,
-        // Статус транзакции после этого возврата: REFUNDED или PARTIALLY_REFUNDED.
+        // Статус после этого возврата.
         String status,
         BigDecimal amount,
-        // tran.match.tranActionId — id возврата в модуле e-commerce; может отсутствовать.
+        // Номер возврата у провайдера, может отсутствовать.
         String refundId,
-        // tran.match.ridByPmo — id возврата в ядре процессинга; не пуст: без него возврат не успешен (P1-8b).
+        // Номер возврата в процессинге; без него возврат не подтверждён.
         String acquirerReference,
-        // tran.approvalCode; может отсутствовать.
+        // Может отсутствовать.
         String approvalCode
 ) {
 }

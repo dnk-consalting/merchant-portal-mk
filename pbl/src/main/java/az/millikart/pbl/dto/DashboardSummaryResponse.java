@@ -5,8 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
-// Статистика оплат по ссылкам (P3-7, Р-91). Деньги — всегда с валютой: сводный итог поверх валют
-// был бы числом, которого не существует.
+// Суммы разных валют не складывать.
 public record DashboardSummaryResponse(
         Window window,
         List<CurrencyTotals> totals,
@@ -19,12 +18,11 @@ public record DashboardSummaryResponse(
         TimeToPay timeToPay
 ) {
 
-    // zone — чтобы подпись пояса на экране бралась из ответа: сутки и часы режет сервер.
+    // zone — пояс, в котором сервер считал сутки и часы.
     public record Window(Instant from, Instant to, String zone) {
     }
 
-    // paidCount/paidAmount — по TransactionStatus.PAID_STATUSES: возвращённый платёж деньги
-    // получал, и из выручки он вычитается возвратом, а не выпадает целиком.
+    // Возвращённые платежи тоже здесь: возврат вычитается отдельно.
     public record CurrencyTotals(
             String currency,
             long transactionCount,
@@ -39,7 +37,7 @@ public record DashboardSummaryResponse(
     ) {
     }
 
-    // Все значения TransactionStatus, включая нулевые: пропуск читался бы как «не бывает», а не «не было».
+    // Все статусы, включая нулевые.
     public record StatusCount(String status, long count) {
     }
 
@@ -49,8 +47,7 @@ public record DashboardSummaryResponse(
     public record HourlyCount(int hour, long transactionCount) {
     }
 
-    // terminalRid — номер терминала у провайдера, основная подпись (Р-96); без него — логин. Всё null,
-    // если терминала в таблице уже нет: выдумывать подпись по id нельзя.
+    // Терминала уже нет — его поля null, подпись не выдумывать.
     public record TerminalTotal(
             String currency,
             Integer terminalId,
@@ -79,17 +76,15 @@ public record DashboardSummaryResponse(
     public record LinkStatusCount(String status, long count) {
     }
 
-    // Р-128: ссылки, созданные в окне, — когорта: шаги считают их попытки и после окна, и недавний период
-    // дорастает. Оплачена — списание или холд: плательщик свою часть сделал.
+    // Ссылки, созданные в периоде; их попытки считаются и после него. Холд — тоже оплата.
     public record LinkFunnel(long created, long opened, long paymentStarted, long paid) {
     }
 
-    // Р-128: только одноразовые ссылки окна, от создания ссылки до начала оплаченной попытки.
-    // medianSeconds — null, когда оплаченных нет: ноль читался бы как «платят мгновенно».
+    // Только одноразовые ссылки. Оплат нет — medianSeconds null, а не ноль.
     public record TimeToPay(long paidLinks, Long medianSeconds, List<TimeToPayBucket> buckets) {
     }
 
-    // Все четыре интервала, включая нулевые, по порядку: UP_TO_1_HOUR, UP_TO_1_DAY, UP_TO_7_DAYS, OVER_7_DAYS.
+    // Все четыре интервала по порядку, включая нулевые.
     public record TimeToPayBucket(String range, long count) {
     }
 }

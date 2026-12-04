@@ -25,8 +25,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 
-// Каждое правило сверки — про деньги: лишнее выключение останавливает приём платежей, недостающее
-// включение оставляет терминал мёртвым навсегда.
+// Ошибка сверки — это деньги: лишнее выключение останавливает платежи, пропущенное включение не возвращает терминал.
 class TerminalStatusReconciliationTest {
 
     private TerminalRepository terminals;
@@ -42,7 +41,7 @@ class TerminalStatusReconciliationTest {
         links = Mockito.mock(PaymentLinkStatusRepository.class);
         audit = Mockito.mock(ApplicationEventPublisher.class);
         when(terminals.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        // Транзакции здесь не нужны: менеджер-мок отдаёт пустой статус, и шаблон просто зовёт действие.
+        // Транзакции здесь не нужны, менеджер — заглушка.
         service = new TerminalStatusReconciliationService(terminals, snapshot, links, audit,
                 Mockito.mock(PlatformTransactionManager.class));
     }
@@ -63,8 +62,7 @@ class TerminalStatusReconciliationTest {
                 .build();
     }
 
-    // Пустой слепок — это «синхронизация ещё не проходила», а не «у провайдера не осталось
-    // терминалов». Действовать по нему значит выключить всё сразу.
+    // Пустой справочник значит, что данных ещё нет: терминалы не выключаем.
     @Test
     void anEmptySnapshotChangesNothing() {
         when(snapshot.activityByRid()).thenReturn(Map.of());
@@ -90,8 +88,7 @@ class TerminalStatusReconciliationTest {
         verify(links).suspendActiveLinks(500001);
     }
 
-    // Терминал, который выключила синхронизация, она же и включает: иначе одно временное
-    // отключение у провайдера гасило бы его навсегда — человеку включать такой запрещено.
+    // Что выключила сверка, она и включает: вручную такой терминал не включить.
     @Test
     void aTerminalTheSyncBlockedIsBroughtBackWhenTheProviderReturnsIt() {
         Terminal ours = terminal(TerminalStatus.BLOCKED, TerminalStatusSource.PROVIDER, "E1120020");
@@ -106,8 +103,7 @@ class TerminalStatusReconciliationTest {
         verify(links).expireSuspendedLinks(anyInt(), any());
     }
 
-    // Логин, название и номер терминала принадлежат провайдеру (Р-67, Р-96): смена у него доходит до нашего
-    // терминала, и логин пишется Basic-логином шлюза, с префиксом TerminalSys/.
+    // Логин, название и номер терминала берутся у провайдера; логин пишется с префиксом TerminalSys/.
     @Test
     void aProviderLoginChangeReachesOurTerminal() {
         Terminal ours = terminal(TerminalStatus.ACTIVE, TerminalStatusSource.MANUAL, "E1120020");
@@ -135,8 +131,7 @@ class TerminalStatusReconciliationTest {
                 new ProviderTerminalStatusRepository.ProviderTerminalRow("r", "t", " ", true, null).gatewayLogin());
     }
 
-    // Терминал, выключенный человеком, не включает никто: это решение клиента, и то, что
-    // у провайдера всё в порядке, его не отменяет.
+    // Выключенный вручную терминал сверка не включает.
     @Test
     void aTerminalTheClientBlockedIsNeverTouched() {
         Terminal ours = terminal(TerminalStatus.BLOCKED, TerminalStatusSource.MANUAL, "E1120020");
@@ -151,7 +146,7 @@ class TerminalStatusReconciliationTest {
         verify(links, never()).resumeSuspendedLinks(anyInt(), any());
     }
 
-    // Терминал без привязки к провайдеру заведён до синхронизации: сверка его не касается.
+    // Терминал без привязки к провайдеру сверка не трогает.
     @Test
     void aTerminalWithoutAProviderLinkIsLeftAlone() {
         Terminal ours = terminal(TerminalStatus.ACTIVE, TerminalStatusSource.MANUAL, null);
@@ -165,8 +160,7 @@ class TerminalStatusReconciliationTest {
         Assertions.assertEquals(TerminalStatus.ACTIVE, ours.getStatus());
     }
 
-    // Отсутствие строки в слепке — это «не знаем», а не «выключен»: выключение фиксируется
-    // явным флагом и только после нескольких пропаданий подряд.
+    // Терминала нет в справочнике — ещё не значит, что он выключен: решает явный флаг.
     @Test
     void aRidMissingFromTheSnapshotIsNotTreatedAsDisabled() {
         Terminal ours = terminal(TerminalStatus.ACTIVE, TerminalStatusSource.MANUAL, "UNKNOWN-RID");
@@ -180,7 +174,7 @@ class TerminalStatusReconciliationTest {
         verify(links, never()).suspendActiveLinks(anyInt());
     }
 
-    // Совпадающие состояния ничего не двигают: иначе каждый проход переприостанавливал бы ссылки.
+    // Статусы совпали — ничего не меняем, иначе ссылки приостанавливались бы каждый проход.
     @Test
     void matchingStatusesMoveNothing() {
         Terminal ours = terminal(TerminalStatus.ACTIVE, TerminalStatusSource.MANUAL, "E1120020");
@@ -195,8 +189,7 @@ class TerminalStatusReconciliationTest {
         verify(terminals, never()).save(any());
     }
 
-    // Массовая правка чужих ссылок без человека обязана остаться в журнале, и от имени system, а не
-    // администратора. Ловит пропавшую запись BLOCK/UNBLOCK и подменённого актора.
+    // Блокировка и разблокировка сверкой пишутся в журнал от имени system.
     @Test
     void blockingAndUnblocking_areRecordedInTheJournalAsSystem() {
         Terminal gone = terminal(TerminalStatus.ACTIVE, TerminalStatusSource.MANUAL, "E1120020");
@@ -222,7 +215,7 @@ class TerminalStatusReconciliationTest {
         Assertions.assertEquals("system", unblock.performedBy());
     }
 
-    // Смена названия, логина или номера у провайдера переносится с записью UPDATE от system (Р-67).
+    // Смена названия, логина или номера у провайдера пишется в журнал от имени system.
     @Test
     void aProviderIdentityChange_isRecordedInTheJournalAsSystem() {
         Terminal ours = terminal(TerminalStatus.ACTIVE, TerminalStatusSource.MANUAL, "E1120020");
@@ -240,8 +233,7 @@ class TerminalStatusReconciliationTest {
         Assertions.assertTrue(event.getValue().details().contains("Renamed Shop"), event.getValue().details());
     }
 
-    // Ручную блокировку провайдер, выключивший терминал, не «перехватывает»: источник остаётся MANUAL.
-    // Стань он PROVIDER — сверка сама сняла бы блокировку клиента, как только провайдер вернёт терминал.
+    // Ручная блокировка остаётся ручной, даже если терминал выключил и провайдер: иначе сверка потом её снимет.
     @Test
     void aManuallyBlockedTerminal_staysManual_whenTheProviderDisablesIt() {
         Terminal ours = terminal(TerminalStatus.BLOCKED, TerminalStatusSource.MANUAL, "E1120020");
@@ -263,9 +255,7 @@ class TerminalStatusReconciliationTest {
         verify(audit, never()).publishEvent(any(Object.class));
     }
 
-    // TERMINAL-LOST-UPDATE и RECON-AUDIT-ROLLBACK: проход был одной транзакцией. Терминал, который правили
-    // руками во время прохода, ронял весь проход, а записи журнала о блокировках других оставались. Теперь
-    // у каждого терминала своя транзакция: конфликт откладывает только его, запись — только о сделанном.
+    // У каждого терминала своя транзакция: конфликт на одном не срывает остальные, в журнале только сделанное.
     @Test
     void aTerminalChangedByHandDuringThePass_isLeftForTheNextPass_andTheRestIsReconciled() {
         Terminal edited = terminal(500001, TerminalStatus.ACTIVE, TerminalStatusSource.MANUAL, "E1");
@@ -285,8 +275,7 @@ class TerminalStatusReconciliationTest {
         Assertions.assertEquals("500002", event.getValue().entityId());
     }
 
-    // RECON-AUDIT-ROLLBACK: название у провайдера бывает на знак длиннее нашей колонки (256 против 255), и
-    // запись падала каждый проход. Режем по колонке, и обрезанное уже не считается новым названием.
+    // Название провайдера длиннее нашей колонки обрезается и не считается новым.
     @Test
     void aProviderNameLongerThanOurColumn_isCutToFit_andIsNotReappliedEveryPass() {
         String longTitle = "N".repeat(256);

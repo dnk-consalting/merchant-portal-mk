@@ -13,9 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-// Выключенное восстановление пароля (Р-144, умолчание до настройки почты): функции нет — 404 на запрос и
-// подтверждение, а форма входа по config не показывает ссылку. Контекст общий с тестами по умолчанию: и сброс,
-// и второй фактор в нём выключены.
+// Пока сброс по почте выключен, запросы получают 404, а форма входа не показывает ссылку.
 @SpringBootTest
 @AutoConfigureMockMvc
 class PasswordResetDisabledTest {

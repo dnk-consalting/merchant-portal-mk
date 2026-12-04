@@ -19,7 +19,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.springframework.data.domain.Persistable;
 
-// Возврат или списание заказа выписки, исход которого ещё не записан (Р-124) — как MoneyOperationAttempt в pbl.
+// Возврат или списание, исход которого ещё не записан.
 @Entity
 @Table(name = "provider_order_attempts")
 @Getter
@@ -29,7 +29,7 @@ import org.springframework.data.domain.Persistable;
 @Builder
 public class ProviderOrderAttempt implements Persistable<String> {
 
-    // Живой вызов идёт секунды (таймаут чтения клиента — 10 с); «идёт» дольше — сервис упал посреди вызова.
+    // Живой вызов идёт секунды. Если дольше — сервис упал посреди вызова.
     public static final Duration STALE_AFTER = Duration.ofMinutes(5);
 
     public enum Kind { CAPTURE, REFUND }
@@ -57,8 +57,8 @@ public class ProviderOrderAttempt implements Persistable<String> {
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
 
-    // Новая строка — всегда INSERT, а не merge (Р-125): строка и есть замок заказа, и вторая одновременная
-    // попытка обязана упасть на ключе, а не тихо перезаписать первую.
+    // Только INSERT, не merge: строка — замок заказа, и вторая попытка должна упасть на ключе, а не перезаписать
+    // первую.
     @Transient
     @Builder.Default
     @Getter(lombok.AccessLevel.NONE)

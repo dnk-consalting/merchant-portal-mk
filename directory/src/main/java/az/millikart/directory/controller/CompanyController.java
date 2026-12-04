@@ -44,7 +44,7 @@ public class CompanyController {
 
     private static final int MAX_PAGE_SIZE = 200;
 
-    // Приводятся, а не отвергаются: PageRequest.of бросает на page < 0 и size < 1, и клиент получил бы 500.
+    // Неверные page и size исправляем, а не отвергаем: иначе PageRequest.of упадёт и клиент получит 500.
     @GetMapping
     public PagedResponse<CompanyResponse> list(
             @RequestParam(defaultValue = "0") int page,
@@ -57,7 +57,7 @@ public class CompanyController {
         return companyService.listCompanies(pageable, principal, SearchTerms.normalize(search));
     }
 
-    // Литеральный путь сильнее /{id}: компанию с кодом provider-logins через GET /{id} не прочесть (Р-95).
+    // Этот путь сильнее /{id}: компанию с кодом provider-logins через GET /{id} не прочесть.
     @GetMapping("/provider-logins")
     public List<ProviderLoginOption> providerLogins(@AuthenticationPrincipal UserPrincipal principal) {
         return companyService.listFreeProviderLogins(principal);

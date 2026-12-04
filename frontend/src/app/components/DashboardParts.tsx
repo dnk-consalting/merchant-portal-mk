@@ -6,17 +6,13 @@ import { useChartColors } from '../theme';
 import type { Language } from '../i18n/translations';
 import { formatCurrency, formatDateTime } from '../utils/format';
 
-/**
- * Общие куски двух панелей (Р-91): главной — по выписке провайдера, и статистики оплат по ссылкам во вкладке
- * Pay by Link. Считают обе на сервере; здесь только разметка.
- */
+/** Общая разметка главной и статистики по ссылкам. Цифры считает сервер. */
 
 export type PeriodKey = 'today' | 'days7' | 'days30' | 'days90';
 
 const PERIOD_DAYS: Record<PeriodKey, number> = { today: 1, days7: 7, days30: 30, days90: 90 };
 
-// Целые сутки, включая сегодняшние, от полуночи браузера: на графике — целые столбики. Потолок обоих
-// бэкендов — 92 дня, 90 в него укладываются.
+// Целые сутки вместе с сегодняшними. Сервер принимает не больше 92 дней.
 export const periodWindow = (key: PeriodKey): { from: Date; to: Date } => {
   const from = new Date();
   from.setDate(from.getDate() - (PERIOD_DAYS[key] - 1));
@@ -73,9 +69,8 @@ export const MetricGrid: React.FC<{ children: React.ReactNode }> = ({ children }
   </Box>
 );
 
-// Один график на валюту: общая ось Y для манатов и евро — то же сложение разных денег, только нарисованное.
-// `date` — календарная дата пояса отчёта без времени; читаем её как полночь UTC и форматируем в UTC, чтобы
-// пояс браузера не сдвинул подпись на соседний день.
+// Отдельный график на валюту: разные деньги не складываем. Дату читаем и пишем в UTC, иначе подпись сдвинется на
+// соседний день.
 export const DailyNetChart: React.FC<{
   title: string;
   currency: string | null;
@@ -103,8 +98,7 @@ export const DailyNetChart: React.FC<{
   );
 };
 
-// Границы периода — в зоне, в которой их считал сервер, а не в зоне браузера: иначе подпись пояса стояла
-// бы рядом со временем из другого пояса.
+// Время показываем в поясе сервера, а не браузера: рядом подписан пояс сервера.
 export function formatInZone(iso: string, zone: string): string {
   const date = new Date(iso);
   try {
@@ -116,8 +110,7 @@ export function formatInZone(iso: string, zone: string): string {
   }
 }
 
-// Доля самого крупного значения внутри одной валюты. Ширина полосы — оформление; отрицательная или нулевая
-// выручка — минимальная полоса.
+// Доля от самого крупного значения в той же валюте. При нуле и минусе полоса минимальная.
 export function barWidth(top: number, value: number): string {
   if (top <= 0) return '5%';
   return `${Math.min(100, Math.max(5, (value / top) * 100))}%`;

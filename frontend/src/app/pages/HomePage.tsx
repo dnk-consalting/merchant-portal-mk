@@ -47,11 +47,7 @@ import {
 
 const RECENT_LIMIT = 10;
 
-/**
- * Главная (Р-91): оплаты картой по мерчантам логина компании из выписки `ecom`, у SYSTEM_ADMIN и AUDITOR —
- * по мерчантам всех компаний (Р-97). Цифры совпадают с вкладкой E-commerce за тот же период.
- * Каждое открытие — проход по периоду на боевой базе шлюза.
- */
+/** Цифры те же, что во вкладке E-commerce. Каждое открытие главной нагружает боевую базу шлюза. */
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -84,7 +80,7 @@ export const HomePage: React.FC = () => {
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
-    // Последние заказы — первая страница выписки за период; порядок серверный, новые сверху.
+    // Первая страница выписки, новые сверху.
     fetchEcomPage({
       dateFrom: from, dateTo: to, merchantRids: [], minAmount: '', maxAmount: '', query: '', status: null, paymentType: null,
     }, null, RECENT_LIMIT, controller.signal)
@@ -100,7 +96,7 @@ export const HomePage: React.FC = () => {
     return () => controller.abort();
   }, [period]);
 
-  // Подписи терминалов — из нашей базы, без шлюза.
+  // Подписи терминалов берём из нашей базы, не из шлюза.
   useEffect(() => {
     const controller = new AbortController();
     fetchEcomTerminals(controller.signal).then(setTerminals).catch(() => setTerminals([]));
@@ -138,7 +134,7 @@ export const HomePage: React.FC = () => {
       {failed && <Alert severity="error" sx={{ mb: 3 }}>{t.loadFailed}</Alert>}
       {summary && currencies.length === 0 && !failed && <Alert severity="info" sx={{ mb: 3 }}>{t.empty}</Alert>}
 
-      {/* Деньги — отдельным блоком на каждую валюту: заказ без валюты у провайдера — свой блок без знака. */}
+      {/* Отдельный блок на каждую валюту; заказы без валюты — свой блок. */}
       {summary && currencies.map(totals => (
         <Box key={totals.currency ?? '—'} sx={{ mb: 4 }}>
           <Chip label={totals.currency ?? '—'} size="small" color="primary" sx={{ mb: 2 }} />

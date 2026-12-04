@@ -10,32 +10,29 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// Пишущая половина журнала, одна на все сервисы (Р-41). Успех пишет AuditLogWriter после коммита;
-// отказ и неизвестный исход — здесь, в своей транзакции: их транзакция откатится (Р-35). Внутри
-// HTTP-запроса запись ждёт его конца (AuditOutbox, Р-85).
+// Отказ и неизвестный исход пишутся в своей транзакции: основная откатится. Внутри HTTP-запроса запись ждёт его конца.
 @Service
 public class AuditLogService {
 
     private static final Logger log = LoggerFactory.getLogger(AuditLogService.class);
 
-    // Маркер для мониторинга: каждое появление — потерянная запись журнала.
+    // Для мониторинга: каждое появление — потерянная запись журнала.
     public static final String AUDIT_WRITE_FAILED_MARKER = "AUDIT_WRITE_FAILED";
 
-    // Маркер: entityType или action вне словаря AuditEntity/AuditAction (P3-2).
+    // Для мониторинга: entityType или action нет в словаре.
     public static final String AUDIT_OUTSIDE_DICTIONARY_MARKER = "AUDIT_OUTSIDE_DICTIONARY";
 
-    // Ширины колонок из 003-directory-schema.xml / 004-audit-log-ip-and-indexes.xml.
+    // Равны ширине колонок в миграциях.
     private static final int ENTITY_TYPE_MAX = 50;
     private static final int ACTION_MAX = 50;
     private static final int ID_MAX = 255;
     private static final int DETAILS_MAX = 4000;
 
     private final AuditLogRepository auditLogRepository;
-    // Звено цепочки — в той же транзакции, что запись (Р-138).
+    // Звено цепочки пишется в той же транзакции, что и запись.
     private final AuditChain chain;
 
-    // Шаблоном, а не @Transactional(REQUIRES_NEW): запись идёт и внутренним вызовом, и отложенно из
-    // AuditOutbox — мимо прокси, где аннотация не действует.
+    // Не @Transactional: при вызове изнутри класса и из AuditOutbox аннотация не работает.
     private final TransactionTemplate ownTransaction;
 
     public AuditLogService(AuditLogRepository auditLogRepository,
@@ -47,8 +44,7 @@ public class AuditLogService {
         this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    // Исключения не ловятся: их репортит AuditLogWriter, операция уже закоммичена. Отложенную запись
-    // репортит writeReporting.
+    // Ошибки здесь не ловить: о них сообщают AuditLogWriter и writeReporting.
     public void recordSuccess(AuditEvent event) {
         warnIfOutsideDictionary(event.entityType(), event.action());
         AuditLog record = AuditLog.builder()
@@ -68,8 +64,8 @@ public class AuditLogService {
         ownTransaction.executeWithoutResult(status -> chain.seal(auditLogRepository.save(record)));
     }
 
-    // Звать прямо перед throw. companyId — компания актора, не названная в запросе: иначе любой пишет
-    // текст в журнал чужой компании. Паролей и токенов в details не класть: журнал читают другие.
+    // Звать прямо перед throw. companyId — компания исполнителя, не из запроса: иначе можно писать в чужой журнал.
+    // Паролей и токенов в details не класть.
     public void logDenied(String entityType, String entityId, String action,
                           String performedBy, String companyId, String details) {
         warnIfOutsideDictionary(entityType, action);
@@ -90,8 +86,7 @@ public class AuditLogService {
         }
     }
 
-    // Исход не подтвердил эквайер (PaymentOutcomeUnknownException): деньги могли уйти, а транзакция
-    // операции откатится, и эта запись — единственный след попытки. UNRESOLVED — разбирают руками.
+    // Деньги могли уйти, а операция откатится: эта запись — единственный след. Её разбирают вручную.
     public void logUnresolved(String entityType, String entityId, String action,
                               String performedBy, String companyId, String details) {
         warnIfOutsideDictionary(entityType, action);
@@ -112,8 +107,7 @@ public class AuditLogService {
         }
     }
 
-    // Эквайер отклонил возврат или списание (Р-134): иначе попытка не оставляла в журнале следа — успех пишется
-    // событием, неизвестный исход — logUnresolved, а отказ шлюза ничем. В details — текст отказа шлюза.
+    // Эквайер отклонил возврат или списание: без этой записи попытки в журнале не видно.
     public void logDeclined(String entityType, String entityId, String action,
                             String performedBy, String companyId, String details) {
         warnIfOutsideDictionary(entityType, action);
@@ -134,7 +128,7 @@ public class AuditLogService {
         }
     }
 
-    // Ошибку записи не пробрасывать: журнал не роняет операцию.
+    // Ошибку не пробрасывать: сбой журнала не должен ломать операцию.
     private void writeReporting(AuditLog record, String what) {
         try {
             ownTransaction.executeWithoutResult(status -> chain.seal(auditLogRepository.save(record)));
@@ -145,7 +139,7 @@ public class AuditLogService {
         }
     }
 
-    // Warn, а не исключение: опечатка в названии события не должна ронять операцию и терять запись.
+    // Только предупреждение: опечатка в названии не должна ронять операцию и терять запись.
     private static void warnIfOutsideDictionary(String entityType, String action) {
         if (!AuditEntity.isKnown(entityType)) {
             log.warn("{}: entityType '{}' is not in AuditEntity; the record is written as is",
@@ -157,7 +151,7 @@ public class AuditLogService {
         }
     }
 
-    // Длину строк из запросов никто не ограничивает: вставка не должна падать и превращать отказ в 500.
+    // Длинную строку обрезаем: иначе вставка упадёт и вместо отказа будет 500.
     private static String clip(String value, int max) {
         return value != null && value.length() > max ? value.substring(0, max) : value;
     }

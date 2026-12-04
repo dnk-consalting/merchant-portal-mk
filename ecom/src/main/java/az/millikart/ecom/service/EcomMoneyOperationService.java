@@ -27,10 +27,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-// Возврат и списание заказа выписки (Р-125). Правила — те же, что у кнопок (EcomMoneyActions): выключенная
-// кнопка — тот же отказ с той же причиной. Три шага, как у pbl (Р-123), только замок — строка попытки, потому
-// что своей строки у заказа нет: вставка строки; вызов провайдера без транзакции; итог — удаление строки.
-// Деньги у нас не пишутся: шлюз их записал, и выписка их покажет.
+// Строка попытки — замок заказа. Провайдера вызывать без транзакции. Правила те же, что у кнопок; деньги у нас не
+// пишутся, их покажет выписка.
 @Service
 public class EcomMoneyOperationService {
 
@@ -54,7 +52,7 @@ public class EcomMoneyOperationService {
         this.auditLogService = auditLogService;
     }
 
-    // reason — необязательная причина возврата, только в журнал (Р-126).
+    // reason — необязательная причина возврата, только для журнала.
     public EcomMoneyOperationResponse refund(String orderId, BigDecimal amount, String reason, UserPrincipal principal) {
         return operate(orderId, ProviderOrderAttempt.Kind.REFUND, amount, reason, principal);
     }
@@ -67,7 +65,7 @@ public class EcomMoneyOperationService {
                                                String rawReason, UserPrincipal principal) {
         String reasonSuffix = rawReason == null || rawReason.isBlank() ? "" : "; reason: " + rawReason.strip();
         log.info("Request to {} order {}: amount={}", verb(kind), orderId, amount);
-        // Карточка — скоуп (чужой заказ — 404) и кнопки по тем же правилам, что видит экран.
+        // Здесь же проверка прав: чужой заказ даст 404.
         EcomTransactionResponse order = orders.order(orderId, principal);
         if (order.portalTransactionId() != null) {
             throw new ConflictException("This order was created by the portal; " + verb(kind)
@@ -88,7 +86,7 @@ public class EcomMoneyOperationService {
             throw new BusinessException(capitalized(kind) + " amount exceeds " + action.maxAmount() + " available for this order");
         }
 
-        // Кнопка активна — значит, терминал и креды есть (EcomMoneyActions); проверка здесь — от гонки с правкой.
+        // Кнопка это уже проверила; здесь — на случай, если данные успели изменить.
         String companyId = portal.terminalOfMerchant(order.merchantRid())
                 .map(PortalPaymentsRepository.PortalTerminal::companyId)
                 .orElseThrow(() -> new BusinessException("The terminal of this order is not registered in the portal"));
@@ -113,7 +111,7 @@ public class EcomMoneyOperationService {
             throw e;
         } catch (RuntimeException e) {
             release(orderId);
-            // Отказ шлюза — BusinessException классификатора; в журнал, чтобы попытка не пропала (Р-134).
+            // Отказ провайдера тоже пишем в журнал, чтобы попытка не пропала.
             if (e instanceof BusinessException) {
                 auditLogService.logDeclined(AuditEntity.PROVIDER_ORDER, orderId, auditAction(kind), actor, companyId,
                         capitalized(kind) + " of " + amount + " " + order.currency() + " declined by the acquirer: "
@@ -128,7 +126,7 @@ public class EcomMoneyOperationService {
                             + ", tranActionId " + result.tranActionId() + ", approvalCode " + result.approvalCode() + ")"
                             + reasonSuffix));
         } catch (RuntimeException e) {
-            // Деньги ушли и подтверждены; строка останется и снимется сама, когда выписка покажет операцию.
+            // Деньги ушли. Строка попытки снимется сама, когда операция появится в выписке.
             log.error("The acquirer confirmed the {} of {} on order {}, but releasing the order failed: {}",
                     kind, amount, orderId, e.getMessage());
         }
@@ -137,7 +135,7 @@ public class EcomMoneyOperationService {
                 result.approvalCode());
     }
 
-    // Итог сверки с провайдером — только SYSTEM_ADMIN (Р-125); у заказа выписки он идёт только в журнал.
+    // Только SYSTEM_ADMIN. Итог идёт только в журнал.
     public EcomTransactionResponse resolve(String orderId, boolean executed, UserPrincipal principal) {
         Role role = UserPrincipal.getRole(principal);
         if (role == null || !MoneyActionRoles.RESOLVE.contains(role)) {
@@ -162,7 +160,7 @@ public class EcomMoneyOperationService {
         return orders.order(orderId, principal);
     }
 
-    // Отказ — той же причиной, что у выключенной кнопки. Нет прав — 403 и запись в журнал, как у pbl.
+    // Причина та же, что у выключенной кнопки. Нет прав — 403 и запись в журнал.
     private void refuse(EcomTransactionResponse order, ProviderOrderAttempt.Kind kind, String reason,
                         UserPrincipal principal) {
         MoneyActionReason code = MoneyActionReason.valueOf(reason);
@@ -184,7 +182,7 @@ public class EcomMoneyOperationService {
             case FULLY_REFUNDED -> throw new BusinessException("The order is fully refunded");
             case CAPTURE_FIRST -> throw new BusinessException("The hold of this order must be captured before a refund");
             case ALREADY_CAPTURED -> throw new BusinessException("The hold of this order is already captured");
-            // EcomMoneyActions такой причины не даёт; ветка — чтобы отказ не прошёл молча.
+            // Такой причины здесь не бывает; ветка нужна, чтобы отказ не прошёл молча.
             case CAPTURED_UNKNOWN -> throw new BusinessException("The captured amount of this order is unknown");
         }
     }
@@ -193,7 +191,7 @@ public class EcomMoneyOperationService {
         try {
             attempts.markUnknown(orderId);
         } catch (RuntimeException e) {
-            // Строка останется IN_PROGRESS и через STALE_AFTER всё равно прочтётся как неизвестная.
+            // Строка останется IN_PROGRESS и через STALE_AFTER станет неизвестным исходом.
             log.error("Could not mark the money operation on order {} as of unknown outcome: {}", orderId, e.getMessage());
         }
     }

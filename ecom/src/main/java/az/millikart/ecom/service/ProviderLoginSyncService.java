@@ -13,8 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// Слепок заменяется целиком (Р-94). Неудачный и пустой опрос не применяются: иначе недоступный шлюз
-// запретил бы заводить компании и терминалы, а выписка опустела бы у всех (Р-96, Р-97).
+// Слепок заменяется целиком. Неудачный или пустой опрос не применять: выписка опустеет у всех, и компанию или терминал
+// будет не завести.
 @Service
 public class ProviderLoginSyncService {
 
@@ -32,7 +32,7 @@ public class ProviderLoginSyncService {
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    // logins — разных логинов в выгрузке, links — строк-связей с мерчантом.
+    // logins — число разных логинов, links — число связей с мерчантами.
     public record SyncOutcome(boolean applied, int logins, int links, String skippedBecause) {
 
         public static SyncOutcome skipped(String reason) {
@@ -40,8 +40,7 @@ public class ProviderLoginSyncService {
         }
     }
 
-    // Проходы — по одному, замок до коммита: два разом стирали слепок друг друга до вставки, и связи
-    // задваивались (ECOM-SYNC-RACE, Р-119). Поэтому транзакция внутри, а не @Transactional на методе.
+    // Проходы — по одному, замок до коммита: два сразу задвоят связи. Поэтому @Transactional на метод не ставить.
     public synchronized SyncOutcome sync() {
         List<ProviderLoginSource.ProviderLoginRow> rows;
         try {

@@ -4,8 +4,7 @@ import az.millikart.pbl.config.ReceiptRequisites;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-// Р-130: реквизиты провайдера печатаются на каждом чеке по закону (ст. 17.1.1), поэтому пустые или кривые
-// — отказ старта, а не чек без строки. Чистый JUnit: проверка целиком в конструкторе.
+// Реквизиты обязаны быть на каждом чеке, поэтому без них сервис не должен запускаться.
 class ReceiptRequisitesTest {
 
     @Test

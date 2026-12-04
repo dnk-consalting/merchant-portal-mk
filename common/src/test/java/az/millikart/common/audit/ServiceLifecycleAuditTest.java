@@ -25,9 +25,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
 
-// Р-136: запуск и остановка сервиса — включение и выключение журнала (PCI DSS 10.2.1.6). Ловит START после
-// START без STOP, записанный обычным успехом (перерыв журнала не виден), STOP, записанный дважды или по закрытию
-// дочернего контекста management-порта, и START по событию чужого контекста.
+// Запуск и остановка сервиса пишутся в журнал по одному разу; запуск без прошлой остановки должен быть виден.
 class ServiceLifecycleAuditTest {
 
     private final AuditLogService auditLogService = mock(AuditLogService.class);
@@ -68,7 +66,7 @@ class ServiceLifecycleAuditTest {
         assertThat(recorded().action()).isEqualTo(AuditAction.START);
     }
 
-    // Прошлый запуск не оставил STOP — сервис упал или его убили: журнал прерывался, и START это называет.
+    // Прошлый запуск не записал остановку: сервис упал, и журнал прерывался.
     @Test
     void aStartAfterAStartWithoutAStop_isUnresolved() {
         Instant previous = Instant.parse("2026-10-07T09:00:00Z");

@@ -10,37 +10,29 @@ import { readMoneyOperationFailure, type MoneyOperationFailure } from '../utils/
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface MoneyActionsPanelProps {
-  /** Кнопки, как их решил сервер (Р-123, Р-124): своих правил здесь нет. */
+  /** Кнопки решает сервер, своих правил здесь не заводить. */
   actions: TransactionActions;
   currency: string;
-  /** Что именно двигают — рамкой в окнах подтверждения (P3-5a). */
+  /** Показываем в окне подтверждения, чтобы было видно, какую операцию проводят. */
   identifiers: { label: string; value: string }[];
-  /**
-   * Адрес операции: пути возврата, списания и итога (refund, complete, resolve-outcome) от него одинаковы у операции портала
-   * (`/api/v1/transactions/{id}`) и у заказа выписки (`/api/v1/ecom/transactions/{orderId}`).
-   */
+  /** Адрес операции портала или заказа выписки; пути возврата, списания и итога от него одинаковы. */
   baseUrl: string;
-  /** Перечитать владельца после действия и после отказа: кнопки, суммы и плашка — с сервера. */
+  /** Перечитать данные с сервера и после успеха, и после отказа. */
   onChanged: () => Promise<void> | void;
   /** Пояснение над кнопками. */
   description?: React.ReactNode;
 }
 
-// Сумма — в копейках: числа с плавающей точкой ошибались бы на сотых при сравнении с потолком.
+// Сумма в копейках: дробные числа ошибаются на сотых при сравнении.
 const toCents = (value: number): number => Math.round(value * 100);
 const toInput = (value: number | undefined): string => (value === undefined ? '' : value.toFixed(2));
-// Как на сервере: больше нуля и не больше двух знаков; запятая — та же точка. Иначе — null.
+// Больше нуля и не больше двух знаков, запятая как точка. Иначе null.
 const parseAmount = (text: string): number | null => {
   const normalized = text.trim().replace(',', '.');
   return /^\d+(\.\d{1,2})?$/.test(normalized) ? Number(normalized) : null;
 };
 
-/**
- * Возврат, списание холда и итог неподтверждённой операции (Р-123, Р-125) — для карточки операции портала и
- * панели заказа выписки. Выключенная кнопка говорит причину. Сумму вводит пользователь (Р-133): в окне сразу
- * потолок с сервера — весь остаток или вся авторизованная сумма, — её можно уменьшить. Проверка здесь —
- * подсказка, решает сервер.
- */
+/** Возврат, списание и итог неподтверждённой операции. Проверка суммы здесь только подсказка, решает сервер. */
 export const MoneyActionsPanel: React.FC<MoneyActionsPanelProps> = ({
   actions,
   currency,
@@ -54,18 +46,17 @@ export const MoneyActionsPanel: React.FC<MoneyActionsPanelProps> = ({
 
   const [dialog, setDialog] = useState<'refund' | 'capture' | null>(null);
   const [amountText, setAmountText] = useState('');
-  // Причина возврата — необязательная, только в журнал аудита (Р-126); бэкенд принимает до 255 символов.
+  // Необязательная причина, только для журнала аудита; до 255 символов.
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<'refund' | 'capture' | null>(null);
-  // Отказ остаётся в окне — туда смотрит мерчант (Р-61); после 502 повтор из этого окна закрыт сразу.
+  // Отказ показываем в самом окне. После неизвестного исхода повторить отсюда нельзя.
   const [failure, setFailure] = useState<MoneyOperationFailure | null>(null);
   const [resolveTarget, setResolveTarget] = useState<boolean | null>(null);
   const [resolveBusy, setResolveBusy] = useState(false);
   const [resolveError, setResolveError] = useState<string | null>(null);
 
-  // Отказ в окне — над полем суммы и в поле зрения: внизу прокручиваемого окна его не видели, и казалось,
-  // что после подтверждения ничего не произошло.
+  // Отказ держим на виду, над полем суммы: внизу окна его не замечали.
   const failureRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (failure && dialog) {
@@ -88,7 +79,7 @@ export const MoneyActionsPanel: React.FC<MoneyActionsPanelProps> = ({
     setDialog(kind);
   };
 
-  // Введённая сумма или причина, почему её не отправить; потолок — maxAmount действия.
+  // Сумма или причина, почему её нельзя отправить.
   const checkAmount = (action: MoneyAction | null | undefined): { amount: number | null; error: string | null } => {
     const amount = parseAmount(amountText);
     if (amount === null || toCents(amount) <= 0) {
@@ -101,7 +92,7 @@ export const MoneyActionsPanel: React.FC<MoneyActionsPanelProps> = ({
   };
   const dialogAction = dialog === 'refund' ? refund : dialog === 'capture' ? capture : null;
   const amountCheck = checkAmount(dialogAction);
-  // Что останется после частичной суммы: у возврата — к возврату, у списания — несписанный холд.
+  // Остаток после частичной суммы: у возврата — сколько ещё можно вернуть, у списания — несписанный холд.
   const remainder = dialogAction?.maxAmount !== undefined && amountCheck.amount !== null
     ? (toCents(dialogAction.maxAmount) - toCents(amountCheck.amount)) / 100
     : 0;
@@ -196,7 +187,7 @@ export const MoneyActionsPanel: React.FC<MoneyActionsPanelProps> = ({
     </Box>
   );
 
-  // Подсказка на выключенной кнопке — через обёртку: выключенная кнопка событий мыши не получает.
+  // Выключенная кнопка не получает событий мыши, поэтому подсказка висит на обёртке.
   const button = (kind: 'refund' | 'capture', action: MoneyAction) => (
     <Tooltip title={action.enabled ? '' : reasonOf(action)}>
       <span>
@@ -316,7 +307,7 @@ export const MoneyActionsPanel: React.FC<MoneyActionsPanelProps> = ({
         />
       </ConfirmDialog>
 
-      {/* Итог неподтверждённой операции: что именно отмечают — вид, сумма и кто отправил — в рамке. */}
+      {/* В рамке — какую операцию отмечают: вид, сумма и кто отправил. */}
       <ConfirmDialog
         open={resolveTarget !== null && unresolved !== null}
         title={resolveTarget ? d.resolveExecutedTitle : d.resolveNotExecutedTitle}

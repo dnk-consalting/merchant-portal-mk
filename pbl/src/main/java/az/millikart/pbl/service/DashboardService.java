@@ -48,8 +48,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Статистика оплат по ссылкам — вкладка «Статистика» страницы Pay by Link (P3-7, Р-91).
-// После запросов здесь только сложение сгруппированных базой чисел и добивка пустых корзин.
+// Вкладка «Статистика» страницы Pay by Link.
 @Service
 public class DashboardService {
 
@@ -57,17 +56,15 @@ public class DashboardService {
 
     private static final int DEFAULT_WINDOW_DAYS = 7;
 
-    // Превышение — отказ, а не зажим: иначе цифра не за тот период выдаётся за настоящую.
+    // Слишком длинный период — отказ, а не обрезка: иначе цифры будут не за тот период.
     private static final int MAX_WINDOW_DAYS = 92;
 
     private static final int TOP_TERMINALS = 5;
 
-    // Выравнивание, а не округление: колонки numeric(19,2), но SUM у H2 приходит со scale 1, у
-    // PostgreSQL — 2, и клиент видел бы то «100.0», то «100.00».
+    // H2 и PostgreSQL возвращают SUM с разным числом знаков.
     private static final int MONEY_SCALE = 2;
 
-    // Несуществующий терминал для глобального читателя: до него :unscoped = TRUE не доходит, но
-    // параметр обязан быть связан, а IN () — невалидный SQL.
+    // Несуществующий id: параметр передать нужно, а пустой IN () — ошибка SQL.
     private static final List<Integer> NO_TERMINAL_FILTER = List.of(Integer.MIN_VALUE);
 
     private final DashboardRepository dashboardRepository;
@@ -91,7 +88,7 @@ public class DashboardService {
         String rawRole = UserPrincipal.getRawRole(principal);
         String companyId = UserPrincipal.getCompanyId(principal);
 
-        // Наборы ролей — из PaymentLinkService: свои правила сделали бы сводку обходом.
+        // Роли брать из PaymentLinkService: свои правила дали бы обход доступа.
         if (role == null || !PaymentLinkService.READ_ROLES.contains(role)) {
             log.warn("Access denied. Role {} is not authorized to read the dashboard.", rawRole);
             throw new InvalidStateException("Access denied: role " + rawRole + " is not authorized for this action");
@@ -105,11 +102,11 @@ public class DashboardService {
         List<Integer> terminalIds = NO_TERMINAL_FILTER;
         if (!unscoped) {
             if (companyId == null || companyId.isBlank()) {
-                // Как listTransactions: без компании — пустой результат, а не отказ.
+                // Нет компании — пустая сводка, а не отказ.
                 log.warn("Missing companyId claim for non-admin user; empty dashboard");
                 return emptySummary(resolvedFrom, resolvedTo);
             }
-            // Сотруднику — только назначенные терминалы (Р-131).
+            // Сотруднику — только назначенные терминалы.
             terminalIds = terminalScope.companyTerminalIds(principal);
             if (terminalIds.isEmpty()) {
                 return emptySummary(resolvedFrom, resolvedTo);
@@ -152,8 +149,7 @@ public class DashboardService {
                 timeToPay(paidTimes));
     }
 
-    // Семь календарных суток, включая сегодня, а не «сейчас минус 168 часов»: на графике — семь
-    // целых столбиков, без обрезка.
+    // Семь целых календарных суток с сегодняшними, чтобы первый день на графике не был обрезан.
     private Instant defaultFrom(Instant to) {
         return to.atZone(zone).toLocalDate()
                 .minusDays(DEFAULT_WINDOW_DAYS - 1L)
@@ -161,9 +157,7 @@ public class DashboardService {
                 .toInstant();
     }
 
-    // Сутки и час корзины — в поясе отчёта из MIN(createdAt), а не в SQL (см. DashboardRepository).
-    // Верно, пока часовая корзина не пересекает полночь пояса отчёта: так у всех поясов со смещением,
-    // кратным часу. Пояс с получасовым смещением (Индия, Иран) здесь не настраивать.
+    // Пояс с получасовым смещением (Индия, Иран) не настраивать: часть операций попадёт не в те сутки.
     private void foldBuckets(List<Object[]> buckets,
                              Map<String, Accumulator> perCurrency,
                              Map<TransactionStatus, Long> perStatus,
@@ -184,8 +178,7 @@ public class DashboardService {
         }
     }
 
-    // Возвраты — в сутки и валюту возврата (Р-89), в счётчики операций и статусов не входят: возврат —
-    // движение денег по старой операции. Валюта с одними возвратами — строка с отрицательной выручкой.
+    // Возврат вычитается в день возврата. Если в валюте были только возвраты, выручка отрицательная.
     private void foldRefunds(List<Object[]> refunds,
                              Map<String, Accumulator> perCurrency,
                              Map<DayKey, Accumulator> perDay) {
@@ -222,7 +215,7 @@ public class DashboardService {
                 .toList();
     }
 
-    // Все статусы, включая нулевые: отсутствующая доля читается как «такого не бывает».
+    // Нулевые статусы не пропускать: пропуск читается как «такого не бывает».
     private List<StatusCount> statusBreakdown(Map<TransactionStatus, Long> perStatus) {
         List<StatusCount> result = new ArrayList<>();
         for (TransactionStatus status : TransactionStatus.values()) {
@@ -231,8 +224,7 @@ public class DashboardService {
         return result;
     }
 
-    // Сутки без операций присутствуют с нулями: дыра в графике читается как «не работали»,
-    // а пропуск дня — как «данных нет», и это разные утверждения.
+    // Дни без операций не пропускать: дыра на графике выглядит как отсутствие данных.
     private List<DailyTotal> dailyTotals(Instant from, Instant to,
                                          Iterable<String> currencies, Map<DayKey, Accumulator> perDay) {
         List<DailyTotal> result = new ArrayList<>();
@@ -260,8 +252,7 @@ public class DashboardService {
         return result;
     }
 
-    // Топ — внутри каждой валюты, иначе сравнивались бы манаты с евро. Выручка терминала — оплаты
-    // окна минус возвраты окна (Р-89).
+    // Топ — внутри каждой валюты: манаты с евро не сравнить. Выручка — оплаты минус возвраты периода.
     private List<TerminalTotal> topTerminals(List<Object[]> rows, List<Object[]> refunds) {
         Map<TerminalKey, Accumulator> perTerminal = new LinkedHashMap<>();
         for (Object[] row : rows) {
@@ -292,7 +283,7 @@ public class DashboardService {
                     });
         }
 
-        // Одним запросом по готовому топу, не построчно. Нет терминала — нет подписи, не выдумывать (Р-48).
+        // Одним запросом на весь топ. Терминала нет — подпись не выдумывать.
         Map<Integer, Terminal> terminals = terminalRepository.findAllById(needed).stream()
                 .filter(terminal -> terminal.getId() != null)
                 .collect(Collectors.toMap(Terminal::getId, terminal -> terminal, (first, second) -> first));
@@ -346,13 +337,13 @@ public class DashboardService {
         return new LinkFunnel(countOrZero(row[0]), countOrZero(row[1]), countOrZero(row[2]), countOrZero(row[3]));
     }
 
-    // Медиана, а не среднее: одна ссылка, оплаченная через месяц, сдвинула бы среднее на дни.
+    // Медиана, а не среднее: одна поздняя оплата сдвинула бы среднее на дни.
     private TimeToPay timeToPay(List<Object[]> rows) {
         List<Long> seconds = new ArrayList<>(rows.size());
         Map<TimeToPayRange, Long> perRange = new EnumMap<>(TimeToPayRange.class);
         for (Object[] row : rows) {
             Duration elapsed = Duration.between(asInstant(row[0]), asInstant(row[1]));
-            // Попытка раньше ссылки невозможна; отрицательное — расхождение часов, а не оплата «до создания».
+            // Отрицательное время — расхождение часов.
             long value = Math.max(0L, elapsed.toSeconds());
             seconds.add(value);
             perRange.merge(TimeToPayRange.of(value), 1L, Long::sum);
@@ -372,7 +363,7 @@ public class DashboardService {
         return new TimeToPay(size, median, buckets);
     }
 
-    // Нули в форме непустой сводки, а не 403 и не пустое тело: экран рисуется и показывает, что операций нет.
+    // Нули, а не отказ: экран покажет, что операций нет.
     private DashboardSummaryResponse emptySummary(Instant from, Instant to) {
         return new DashboardSummaryResponse(
                 new Window(from, to, zone.getId()),
@@ -394,18 +385,15 @@ public class DashboardService {
         return ((Number) value).longValue();
     }
 
-    // SUM без строк — null, а не ноль: в окне нет ни одной ссылки.
+    // SUM без строк — null, а не ноль.
     private static long countOrZero(Object value) {
         return value == null ? 0L : asLong(value);
     }
 
-    // null от SUM по непустой группе значит, что запрос изменили; ноль честнее падения.
     private static BigDecimal asAmount(Object value) {
         return value == null ? BigDecimal.ZERO : (BigDecimal) value;
     }
 
-    // MIN(createdAt) читается тем же преобразованием, что и колонка: момент верен при любом поясе,
-    // в котором Hibernate его положил.
     private static Instant asInstant(Object value) {
         if (value instanceof Instant instant) {
             return instant;
@@ -420,7 +408,7 @@ public class DashboardService {
     private record DayKey(LocalDate date, String currency) {
     }
 
-    // Интервалы времени до оплаты (Р-128): верхняя граница не входит, последний — без границы.
+    // Верхняя граница в интервал не входит.
     private enum TimeToPayRange {
         UP_TO_1_HOUR(Duration.ofHours(1)),
         UP_TO_1_DAY(Duration.ofDays(1)),
@@ -446,8 +434,7 @@ public class DashboardService {
     private record TerminalKey(Integer terminalId, String currency) {
     }
 
-    // Оплаты — только по PAID_STATUSES: суммы FAILED база тоже посчитала. Возвраты — отдельно, по своему
-    // времени (Р-89); refundedCount — платежи окна, возвращённые сейчас, а не деньги.
+    // Оплаты — только по PAID_STATUSES, возвраты — отдельно. refundedCount — число возвращённых платежей, а не деньги.
     private static final class Accumulator {
         private long transactionCount;
         private long paidCount;

@@ -5,7 +5,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
-// Возврат заказа выписки (Р-125): сумма до actions.refund.maxAmount и необязательная причина — в журнал (Р-126).
+// Причина возврата необязательна и пишется в журнал.
 public record EcomRefundRequest(
         @NotNull(message = "amount is required")
         @Positive(message = "amount must be positive")

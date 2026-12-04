@@ -12,10 +12,7 @@ import {
   type UserProfile,
 } from '../auth/session';
 
-/**
- * Статус и текст ошибки для лога. Сам `AxiosError` в лог не класть: в `config.data` тело запроса,
- * у `/refresh` и `/logout` это refresh-токен.
- */
+/** Сам AxiosError в лог не класть: в нём тело запроса, а там бывает refresh-токен. */
 export const describeError = (error: unknown): string => {
   if (axios.isAxiosError(error)) {
     return error.response
@@ -25,8 +22,7 @@ export const describeError = (error: unknown): string => {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 };
 
-// Пусто — запросы относительно origin: в dev их разводит прокси Vite, в проде — nginx.
-// API на другом адресе — задать VITE_API_BASE_URL (AGENTS §4).
+// Пусто — запросы идут на тот же домен. Другой адрес API задаёт VITE_API_BASE_URL.
 export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? '',
   headers: {
@@ -44,8 +40,7 @@ export const PASSWORD_RESET_CONFIG_PATH = '/api/v1/auth/password-reset/config';
 export const PASSWORD_RESET_REQUEST_PATH = '/api/v1/auth/password-reset/request';
 export const PASSWORD_RESET_CONFIRM_PATH = '/api/v1/auth/password-reset/confirm';
 
-// Публичные пути (`PublicEndpoints.PUBLIC_API`): токен не прикладывается, а 401 — ответ по
-// существу, не повод обновляться. Иначе 401 от `/refresh` запускал бы `/refresh` по кругу.
+// На эти пути токен не шлём и после 401 сессию не обновляем: иначе /refresh вызывал бы сам себя по кругу.
 const AUTH_PATHS: ReadonlySet<string> = new Set([
   LOGIN_PATH, REFRESH_PATH, LOGOUT_PATH, CHANGE_PASSWORD_PATH, MFA_SETUP_PATH, MFA_VERIFY_PATH,
   PASSWORD_RESET_CONFIG_PATH, PASSWORD_RESET_REQUEST_PATH, PASSWORD_RESET_CONFIRM_PATH,
@@ -70,10 +65,8 @@ interface RetriableRequestConfig extends InternalAxiosRequestConfig {
 let refreshInFlight: Promise<UserProfile> | null = null;
 
 /**
- * Single-flight: сколько бы запросов ни получили 401, обновление одно, остальные ждут тот же промис
- * (окно снисхождения сервера, P1-12, — для гонки вкладок, а не для штатной работы).
- * 401 от сервера и нераспознанная роль сбрасывают сессию; сетевая ошибка — нет: refresh-токен
- * остаётся, следующая попытка может пройти.
+ * Обновление одно на все параллельные 401. Отказ сервера и незнакомая роль сбрасывают сессию, сетевая ошибка —
+ * нет.
  */
 export const refreshSession = (): Promise<UserProfile> => {
   if (refreshInFlight === null) {
@@ -87,7 +80,7 @@ export const refreshSession = (): Promise<UserProfile> => {
 const doRefresh = async (): Promise<UserProfile> => {
   const refreshToken = getRefreshToken();
   if (refreshToken === null) {
-    // Access-токен без refresh-токена — осиротевший: гасим.
+    // Access-токен без refresh-токена не оставляем.
     clearSession();
     throw new AuthError('NO_REFRESH_TOKEN', 'No refresh token stored; nothing to refresh');
   }
@@ -97,7 +90,7 @@ const doRefresh = async (): Promise<UserProfile> => {
     response = await apiClient.post<LoginResponse>(REFRESH_PATH, { refreshToken });
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 401) {
-      // Причину сервер не называет (один текст на любой отказ); срок сессии вкладка знает сама (Р-140).
+      // Причину отказа сервер не называет, срок сессии вкладка проверяет сама.
       if (isSessionLimitReached(Date.now())) {
         markEndedBySessionLimit();
       }
@@ -106,24 +99,20 @@ const doRefresh = async (): Promise<UserProfile> => {
     throw error;
   }
   if (getSessionGeneration() !== generation) {
-    // Пока /refresh летел, сессию сбросили: применённый ответ вернул бы вышедшего внутрь.
-    // Выпущенный сервером refresh-токен гасим вдогонку.
+    // Пока шёл /refresh, пользователь вышел: ответ не применяем, а новый refresh-токен гасим на сервере.
     void revokeRefreshToken(response.data?.refreshToken);
     throw new AuthError('SESSION_CLEARED', 'Session was cleared while the refresh was in flight');
   }
   try {
     return applyLoginResponse(response.data);
   } catch (error) {
-    // Сессию applyLoginResponse уже сбросил, а выпущенный сервером refresh-токен остался бы живым.
+    // Сессия уже сброшена, но новый refresh-токен ещё жив на сервере: гасим и его.
     void revokeRefreshToken(response.data?.refreshToken);
     throw error;
   }
 };
 
-/**
- * Гасит цепочку refresh-токенов на сервере; тот отвечает 204 всегда. Сетевую ошибку только
- * логируем: локальный выход состоится в любом случае (`AuthProvider.logout`).
- */
+/** Сетевую ошибку только логируем: локальный выход состоится в любом случае. */
 export const revokeRefreshToken = async (refreshToken: string | null | undefined): Promise<void> => {
   if (typeof refreshToken !== 'string' || refreshToken.length === 0) {
     return;
@@ -136,7 +125,7 @@ export const revokeRefreshToken = async (refreshToken: string | null | undefined
 };
 
 apiClient.interceptors.request.use((config) => {
-  // Токен — только из памяти (`auth/session.ts`), в localStorage его не класть.
+  // Токен брать только из памяти, в localStorage его не класть.
   const token = getAccessToken();
   if (token && !isAuthEndpoint(config.url)) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -156,18 +145,18 @@ apiClient.interceptors.response.use(
       throw error;
     }
 
-    // Повтор с новым токеном снова получил 401 — обновление не помогает, выходим.
+    // Новый токен тоже получил 401: обновление не помогает, выходим.
     if (config._retried) {
       clearSession();
       throw error;
     }
 
-    // Заголовок Authorization повтору проставит request-интерсептор из обновлённой памяти.
+    // Новый токен в заголовок повтора поставит интерсептор запроса.
     config._retried = true;
     try {
       await refreshSession();
     } catch {
-      // Наружу — исходная ошибка: вызывающий видит тот же 401, что и без интерсептора.
+      // Наружу отдаём исходную ошибку 401.
       throw error;
     }
     return apiClient.request(config);

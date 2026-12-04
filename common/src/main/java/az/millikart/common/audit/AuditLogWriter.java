@@ -6,8 +6,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-// Пишет успех после коммита (Р-35), в своей транзакции — её открывает recordSuccess.
-// fallbackExecution: событие вне транзакции (планировщик, тест) пишется сразу, а не теряется.
+// Успех пишется после коммита. fallbackExecution: событие вне транзакции пишется сразу, а не теряется.
 @Component
 public class AuditLogWriter {
 
@@ -19,8 +18,8 @@ public class AuditLogWriter {
         this.auditLogService = auditLogService;
     }
 
-    // Исключение из AFTER_COMMIT-слушателя дошло бы до вызывающего и превратило выполненное действие
-    // в ошибку. Транзакция — внутри recordSuccess, а не здесь: сбои flush и коммита попадают в catch.
+    // Ошибку ловить здесь: иначе выполненное действие выглядело бы сбоем. Транзакцию открывает recordSuccess, чтобы
+    // сбой коммита попал в catch.
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(AuditEvent event) {
         try {

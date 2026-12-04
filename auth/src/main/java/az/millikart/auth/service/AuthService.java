@@ -54,34 +54,32 @@ public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
-    // Маркер мониторинга: ротированный refresh-токен предъявлен вне грейса — копия есть у кого-то ещё.
+    // Для мониторинга: старый refresh-токен пришёл слишком поздно, значит, у кого-то есть его копия.
     static final String REFRESH_TOKEN_REUSE_MARKER = "REFRESH_TOKEN_REUSE";
 
-    // Один текст на любой отказ: клиент не должен узнать, ПОЧЕМУ токен отвергнут.
+    // Текст один на все отказы: клиент не должен знать, почему токен отклонён.
     private static final String INVALID_REFRESH_TOKEN = "Invalid refresh token";
 
     private static final String STATUS_ACTIVE = "ACTIVE";
 
-    // Один ответ на «нет пользователя» и «неверный пароль»: иначе эндпоинт перечисляет аккаунты.
+    // Один ответ на неизвестный логин и неверный пароль: иначе можно узнать, какие логины есть.
     private static final String INVALID_CREDENTIALS = "Invalid username or password";
 
-    // Говорится только тому, кто доказал пароль, — поэтому конкретно.
+    // Показывать только тому, кто ввёл верный пароль.
     private static final String ACCOUNT_LOCKED_PREFIX = "Account is locked due to multiple failed login attempts. ";
 
-    // Статус не называется намеренно: «заблокирован» или «удалён» — сведения для администратора.
+    // Не уточнять, заблокирована учётка или удалена: это знает администратор.
     private static final String ACCOUNT_NOT_ACTIVE = "Account is not active. Please contact your administrator.";
 
-    // Шаг входа неизвестен, истёк или израсходован (Р-141): клиент начинает вход заново, с пароля.
+    // Шаг входа не найден, истёк или использован: вход начинают заново с пароля.
     private static final String INVALID_SIGN_IN_STEP = "Sign-in step is invalid or expired. Sign in again.";
     private static final String INVALID_CODE = "Invalid code";
 
-    // Одна причина на любую негодную ссылку (Р-144): держатель ссылки не узнаёт, истекла она, израсходована или
-    // учётка больше не подходит.
+    // Текст один на любую негодную ссылку: причину не раскрывать.
     private static final String INVALID_RESET_LINK = "The password reset link is invalid or expired. Request a new one.";
 
-    // Хэш случайной строки, которую никто не знает: на несуществующем логине matches тратит столько же, сколько
-    // на настоящем, иначе неизвестный логин выдают часы. Считается при старте тем же кодировщиком, поэтому
-    // стоимость всегда совпадает с настоящими хэшами — константа разошлась бы с mp.security.bcrypt-strength.
+    // С этим хэшем сверяем пароль несуществующего логина: иначе логин выдаст быстрый ответ. Считать тем же
+    // кодировщиком, чтобы время совпадало.
     private final String absentUserPasswordHash;
 
     private final UserRepository userRepository;
@@ -126,7 +124,7 @@ public class AuthService {
         Instant now = Instant.now();
         User user = authenticate(request.username(), request.password(), clientIp, now);
 
-        // Пароль верен, но задан не владельцем (PCI DSS 8.3.5, Р-100): сессии нет, пока он его не сменит.
+        // Пароль верен, но задан не владельцем: до его смены сессии нет (PCI DSS 8.3.5).
         if (user.isPasswordChangeRequired()) {
             auditLogService.logDenied(AuditEntity.AUTH, user.getUsername(), AuditAction.LOGIN, user.getUsername(),
                     user.getCompanyId(), "Login held: the password must be changed first");
@@ -136,13 +134,12 @@ public class AuthService {
         return afterPassword(user, now);
     }
 
-    // Смена пароля без сессии: вход по текущему паролю (лимит, локаут, статус), затем новый пароль и
-    // сессия (Р-100) — или шаг второго фактора (Р-141).
+    // Текущий пароль проверяется как при входе: лимит, блокировка, статус.
     @Transactional(noRollbackFor = BusinessException.class)
     public LoginResponse changePassword(ChangePasswordRequest request, String clientIp) {
         Instant now = Instant.now();
         User user = authenticate(request.username(), request.currentPassword(), clientIp, now);
-        // Не повторяет ни один из четырёх последних (PCI DSS 8.3.7, Р-102); текущий уходит в историю.
+        // Четыре последних пароля повторять нельзя (PCI DSS 8.3.7).
         passwordHistory.requireNotRecent(user, request.newPassword());
         passwordHistory.rememberCurrent(user, now);
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
@@ -156,8 +153,8 @@ public class AuthService {
         return afterPassword(user, now);
     }
 
-    // Запрос ссылки восстановления (Р-144). Вызывающий всегда получает один и тот же 202: ни логин, ни его роль,
-    // ни лимит ответ не выдаёт. Письмо уходит после коммита в своём потоке — время ответа SMTP не ждёт.
+    // Ответ всегда 202: он не выдаёт ни логин, ни роль, ни лимит. Письмо уходит после коммита в своём потоке, чтобы
+    // ответ не ждал почту.
     @Transactional
     public void requestPasswordReset(PasswordResetRequest request, String clientIp) {
         passwordReset.requireActive();
@@ -196,9 +193,8 @@ public class AuthService {
         afterCommit(() -> passwordResetMailer.sendResetLink(link.tokenId(), login, link.url()));
     }
 
-    // Смена пароля по ссылке и коду второго фактора (Р-144): письмо доказывает владение почтой, код — телефоном.
-    // Неверный код — неудача входа, как на шаге входа (Р-141). Код проверяется до истории паролей: иначе держатель
-    // одной ссылки узнавал бы, был ли пароль среди прежних.
+    // Код второго фактора проверять до истории паролей: иначе по одной ссылке можно узнать прежние пароли. Неверный
+    // код — неудачный вход.
     @Transactional(noRollbackFor = BusinessException.class)
     public void confirmPasswordReset(PasswordResetConfirmRequest request, String clientIp) {
         passwordReset.requireActive();
@@ -213,7 +209,7 @@ public class AuthService {
         try (LoginRateLimiter.Attempt ignored = rateLimiter.begin(clientIp, login)) {
             User user = userRepository.findForLoginByUsername(login)
                     .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_RESET_LINK.name(), INVALID_RESET_LINK));
-            // Роль, статус и фактор — и при подтверждении: за время жизни ссылки учётка могла перестать подходить.
+            // Проверяем ещё раз: после отправки ссылки учётка могла измениться.
             String refusal = resetRefusal(user);
             if (refusal != null) {
                 auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.PASSWORD_RESET, login,
@@ -241,7 +237,7 @@ public class AuthService {
                         user.getCompanyId(), "Password reset refused: wrong " + what);
                 throw new BusinessException(AuthErrorCode.INVALID_CODE.name(), INVALID_CODE);
             }
-            // Принятый код из приложения не принимается второй раз, даже если пароль ниже отвергнут.
+            // Код считается использованным, даже если новый пароль не подойдёт.
             step.ifPresent(user::setMfaLastStep);
 
             passwordHistory.requireNotRecent(user, request.newPassword());
@@ -271,8 +267,8 @@ public class AuthService {
         }
     }
 
-    // Почему учётке не положено восстановление по почте; null — положено. Пароль администратора сбрасывает только
-    // другой администратор (решение заказчика, Р-144); без второго фактора письмо было бы единственной проверкой.
+    // null — можно. Администратору пароль сбрасывает только другой администратор, а без второго фактора письмо было бы
+    // единственной проверкой.
     private static String resetRefusal(User user) {
         if (user == null) {
             return "no such account";
@@ -293,7 +289,7 @@ public class AuthService {
         return null;
     }
 
-    // Письмо — только после коммита: откатившаяся транзакция не должна оставить у пользователя ссылку.
+    // Письмо слать только после коммита: при откате ссылка не должна уйти пользователю.
     private static void afterCommit(Runnable action) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             action.run();
@@ -307,7 +303,7 @@ public class AuthService {
         });
     }
 
-    // Пароль доказан: сессия — сразу или после кода второго фактора (PCI DSS 8.4.2, Р-141).
+    // Пароль верен: сессию даём сразу или после кода второго фактора (PCI DSS 8.4.2).
     private LoginResponse afterPassword(User user, Instant now) {
         if (!mfaService.isEnabled()) {
             return startSession(user, now, null);
@@ -319,8 +315,8 @@ public class AuthService {
         return LoginResponse.secondFactorRequired(user.getRole(), mfaToken, setupRequired);
     }
 
-    // Подключение при входе (Р-141): новый неподтверждённый секрет. Подключённый фактор заново не выдаётся —
-    // знающий пароль не подменил бы телефон владельца; новый секрет — только после сброса администратором.
+    // Подключённый фактор заново не выдавать: знающий пароль подменил бы телефон владельца. Новый секрет — только
+    // после сброса.
     @Transactional
     public MfaSetupResponse setupMfa(MfaSetupRequest request) {
         requireMfaEnabled();
@@ -343,8 +339,7 @@ public class AuthService {
         return new MfaSetupResponse(enrollment.secret(), enrollment.otpauthUri());
     }
 
-    // Код второго фактора (Р-141). Неверный — в тот же счётчик и лимит адреса, что пароль; принятый снимает
-    // неудачи, первый принятый подтверждает подключение. Лимит и замок строки — как у пароля (Р-118).
+    // Неверный код идёт в тот же счётчик неудач и лимит адреса, что и пароль; принятый код неудачи снимает.
     @Transactional(noRollbackFor = BusinessException.class)
     public LoginResponse verifyMfa(MfaVerifyRequest request, String clientIp) {
         requireMfaEnabled();
@@ -356,7 +351,7 @@ public class AuthService {
         try (LoginRateLimiter.Attempt ignored = rateLimiter.begin(clientIp, login)) {
             User user = userRepository.findForLoginByUsername(login)
                     .orElseThrow(() -> new UnauthorizedException(AuthErrorCode.INVALID_SIGN_IN_STEP.name(), INVALID_SIGN_IN_STEP));
-            // Пароль сбросили после шага: его вход принадлежит старому паролю.
+            // Пароль сбросили во время входа: начатый вход уже не годится.
             if (user.isPasswordChangeRequired()) {
                 log.warn("Second-factor code refused: user ID {} must change the password", user.getId());
                 throw new UnauthorizedException(AuthErrorCode.INVALID_SIGN_IN_STEP.name(), INVALID_SIGN_IN_STEP);
@@ -372,7 +367,7 @@ public class AuthService {
                 throw accountLocked(user.getLockoutUntil(), now);
             }
             if (user.getLockoutUntil() != null) {
-                // Локаут истёк: попытка ниже считается с нуля, как у пароля.
+                // Блокировка истекла: неудачи считаются с нуля.
                 user.setLockoutUntil(null);
                 user.setFailedLoginAttempts(0);
             }
@@ -380,7 +375,7 @@ public class AuthService {
                 throw new BusinessException(AuthErrorCode.MFA_NOT_SET_UP.name(), "Set up the second factor first");
             }
 
-            // Не 6 цифр — резервный код (Р-142); им подключение не завершить: до него кодов нет.
+            // Не 6 цифр — значит, резервный код. Подключить фактор им нельзя.
             if (!isTotpCode(request.code())) {
                 return verifyBackupCode(user, challenge, request.code(), clientIp, now);
             }
@@ -400,12 +395,12 @@ public class AuthService {
             }
             clearFailures(user, clientIp, login);
             LoginResponse response = startSession(user, now, "second factor verified");
-            // Резервные коды — вместе с подключением, один раз (Р-142).
+            // Резервные коды отдаём один раз, при подключении.
             return enrolled ? response.withBackupCodes(mfaService.issueBackupCodes(user.getId(), now)) : response;
         }
     }
 
-    // Вход резервным кодом (Р-142): код гаснет, неверный — та же неудача, что неверный код из приложения.
+    // Код одноразовый; неверный считается неудачным входом.
     private LoginResponse verifyBackupCode(User user, MfaChallenge challenge, String code, String clientIp, Instant now) {
         Optional<UUID> backupCode = user.getMfaEnabledAt() == null
                 ? Optional.empty()
@@ -429,7 +424,7 @@ public class AuthService {
         return code != null && code.length() == 6 && code.chars().allMatch(c -> c >= '0' && c <= '9');
     }
 
-    // Неверный код — неудача входа в общем счётчике и лимите адреса (Р-141); отказ всегда один и тот же.
+    // Неверный код — неудачный вход; текст отказа всегда один.
     private BusinessException refusedCode(User user, String clientIp, Instant now, String details) {
         registerFailedAttempt(user, user.getUsername(), clientIp, false, now, "second-factor code");
         auditLogService.logDenied(AuditEntity.AUTH, user.getUsername(), AuditAction.LOGIN, user.getUsername(),
@@ -445,7 +440,6 @@ public class AuthService {
         }
     }
 
-    // Второй фактор вошедшего пользователя — для «Настроек» (Р-142).
     @Transactional(readOnly = true)
     public MfaBackupCodesStatus backupCodesStatus(UserPrincipal principal) {
         User user = currentUser(principal);
@@ -453,8 +447,7 @@ public class AuthService {
         return new MfaBackupCodesStatus(enabled, enabled ? mfaService.backupCodesLeft(user.getId()) : 0);
     }
 
-    // Новый набор резервных кодов (Р-142) — только по свежему коду из приложения: коды получает тот, у кого
-    // телефон, а не тот, кто завладел сессией. Неверный код — неудача входа, как на шаге входа (Р-141).
+    // Новые коды — только по свежему коду из приложения: одной украденной сессии мало. Неверный код — неудачный вход.
     @Transactional(noRollbackFor = BusinessException.class)
     public MfaBackupCodesResponse regenerateBackupCodes(MfaCodeRequest request, UserPrincipal principal, String clientIp) {
         requireMfaEnabled();
@@ -487,7 +480,7 @@ public class AuthService {
         }
     }
 
-    // Вошедший пользователь — по userId токена; учётка не ACTIVE — 403, как у прочих действий над собой.
+    // Неактивной учётке — 403.
     private User currentUser(UserPrincipal principal) {
         UUID userId;
         try {
@@ -513,9 +506,8 @@ public class AuthService {
         });
     }
 
-    // Порядок проверок — свойство безопасности: лимит адреса до базы и BCrypt, затем пользователь
-    // (неизвестный — сравнение с хэшем-заглушкой), затем пароль. Неизвестный логин и неверный пароль
-    // отвечают одинаково; остаточная утечка принята (AGENTS.md §10).
+    // Порядок не менять: лимит адреса до базы и BCrypt, потом пользователь, потом пароль. Неизвестный логин и неверный
+    // пароль отвечают одинаково.
     private User authenticate(String username, String password, String clientIp, Instant now) {
         String cleanEmail = username != null ? username.trim().toLowerCase() : "";
         try (LoginRateLimiter.Attempt ignored = rateLimiter.begin(clientIp, cleanEmail)) {
@@ -525,8 +517,7 @@ public class AuthService {
             if (user == null) {
                 passwordEncoder.matches(password, absentUserPasswordHash);
                 recordAddressFailure(clientIp, cleanEmail);
-                // В журнал — категория отказа, не пароль; cleanEmail — недоверенный ввод, его обрезает
-                // AuditLogService.
+                // В журнал — только причина отказа, без пароля.
                 auditLogService.logDenied(AuditEntity.AUTH, cleanEmail, AuditAction.LOGIN, cleanEmail, null,
                         "Login refused: no such account");
                 log.warn("Login failed: username {} not found", cleanEmail);
@@ -535,7 +526,7 @@ public class AuthService {
 
             boolean lockedOut = user.getLockoutUntil() != null && user.getLockoutUntil().isAfter(now);
             if (!lockedOut && user.getLockoutUntil() != null) {
-                // Локаут истёк: попытка ниже считается с нуля.
+                // Блокировка истекла: неудачи считаются с нуля.
                 log.info("Account lockout expired for username {}. Resetting lockout state.", cleanEmail);
                 user.setLockoutUntil(null);
                 user.setFailedLoginAttempts(0);
@@ -548,7 +539,7 @@ public class AuthService {
                 throw new BusinessException(AuthErrorCode.INVALID_CREDENTIALS.name(), INVALID_CREDENTIALS);
             }
 
-            // Пароль верен: ответы ниже идут владельцу аккаунта и могут быть точными.
+            // Пароль верен, поэтому дальше можно отвечать точно.
             if (lockedOut) {
                 log.warn("Login blocked: account {} is locked until {}", cleanEmail, user.getLockoutUntil());
                 auditLogService.logDenied(AuditEntity.AUTH, cleanEmail, AuditAction.LOGIN, cleanEmail, user.getCompanyId(),
@@ -562,8 +553,7 @@ public class AuthService {
                 throw new BusinessException(AuthErrorCode.ACCOUNT_NOT_ACTIVE.name(), ACCOUNT_NOT_ACTIVE);
             }
 
-            // Со вторым фактором неудачи снимает только принятый код: иначе верный пароль между неверными кодами
-            // обнулял бы счётчик, и коды перебирались бы без конца (Р-141).
+            // Со вторым фактором верный пароль неудачи не снимает: иначе коды можно перебирать без конца.
             if (!mfaService.isEnabled()) {
                 clearFailures(user, clientIp, cleanEmail);
             }
@@ -580,15 +570,14 @@ public class AuthService {
         rateLimiter.clearFailuresOf(clientIp, cleanEmail);
     }
 
-    // secondFactorNote — чем подтверждён второй фактор, в журнал входа; null — вход без него.
+    // secondFactorNote — чем подтверждён второй фактор, для журнала; null — вход без него.
     private LoginResponse startSession(User user, Instant now, String secondFactorNote) {
-        // Вход — активность учётки: отсчёт 90 дней до автоблокировки начинается заново (Р-101).
+        // Вход заново начинает отсчёт 90 дней до автоблокировки.
         user.setLastActivityAt(now);
         userRepository.save(user);
-        // Вход начинает новое семейство ротации и отсчёт предельного срока сессии (Р-140).
+        // Новый вход — новое семейство токенов и новый отсчёт предела сессии.
         LoginResponse response = issuePair(user, UUID.randomUUID(), now, now);
-        // Успех пишется наравне с отказами (PCI DSS 10.2). entityId — логин, как у всех AUTH-записей:
-        // успех и отказы одного аккаунта находит один фильтр (P3-2).
+        // Успешный вход тоже пишем в журнал (PCI DSS 10.2). entityId — логин, как у отказов, чтобы искать их вместе.
         eventPublisher.publishEvent(AuditEvent.of(AuditEntity.AUTH, user.getUsername(), AuditAction.LOGIN,
                 user.getUsername(), user.getCompanyId(), "Login successful, role " + user.getRole()
                         + (secondFactorNote != null ? ", " + secondFactorNote : "")));
@@ -597,8 +586,7 @@ public class AuthService {
         return response;
     }
 
-    // Неудача считается против адреса всегда, против аккаунта — только вне локаута: иначе любой
-    // стучащий держит чужой аккаунт заблокированным, а 30 минут идут не от шестой неудачи (Р-28).
+    // Адресу неудачу считать всегда, заблокированной учётке — нет: иначе любой сможет держать её заблокированной.
     private void registerFailedAttempt(User user, String cleanEmail, String clientIp, boolean lockedOut, Instant now,
                                        String what) {
         recordAddressFailure(clientIp, cleanEmail);
@@ -612,7 +600,7 @@ public class AuthService {
         int attempts = (user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0) + 1;
         user.setFailedLoginAttempts(attempts);
 
-        // Шесть неудач, тридцать минут: PCI-DSS 8.3.4 (Р-28). Не подкручивать.
+        // 6 неудач и 30 минут требует PCI DSS 8.3.4, не менять.
         if (attempts >= 6) {
             user.setLockoutUntil(now.plus(30, ChronoUnit.MINUTES));
             auditLogService.logDenied(AuditEntity.AUTH, cleanEmail, AuditAction.LOCKOUT, cleanEmail, user.getCompanyId(),
@@ -625,8 +613,7 @@ public class AuthService {
         userRepository.save(user);
     }
 
-    // Журнал — один раз за окно, а не на каждую отбитую попытку: иначе защита стала бы усилителем
-    // нагрузки. entityId — логин, адрес уже в client_ip.
+    // Одна запись в журнал за окно: иначе перебор нагружал бы базу.
     private void recordAddressFailure(String clientIp, String cleanEmail) {
         if (rateLimiter.recordFailure(clientIp, cleanEmail)) {
             auditLogService.logDenied(AuditEntity.AUTH, cleanEmail, AuditAction.RATE_LIMIT, cleanEmail, null,
@@ -634,8 +621,7 @@ public class AuthService {
         }
     }
 
-    // Округление вверх: никогда не «попробуйте прямо сейчас».
-    // Остаток блокировки — ещё и в Retry-After: экран переводит фразу, а минуты показывает отдельно (Р-145).
+    // Минуты округляем вверх, чтобы не вышло «попробуйте сейчас». Срок есть и в Retry-After, его показывает экран.
     private static BusinessException accountLocked(Instant lockoutUntil, Instant now) {
         return new BusinessException(AuthErrorCode.ACCOUNT_LOCKED.name(),
                 ACCOUNT_LOCKED_PREFIX + tryAgainIn(lockoutUntil, now), Duration.between(now, lockoutUntil));
@@ -646,8 +632,7 @@ public class AuthService {
         return "Please try again in " + minutes + (minutes == 1 ? " minute." : " minutes.");
     }
 
-    // Любой отказ — один 401 с одним текстом. Повтор токена и неактивный пользователь отзывают
-    // семейство, и отзыв обязан пережить 401 — отсюда noRollbackFor.
+    // Любой отказ — одинаковый 401. noRollbackFor нужен, чтобы отзыв токенов сохранился и при отказе.
     @Transactional(noRollbackFor = UnauthorizedException.class)
     public LoginResponse refresh(RefreshRequest request) {
         Instant now = Instant.now();
@@ -658,8 +643,8 @@ public class AuthService {
                     return new UnauthorizedException(INVALID_REFRESH_TOKEN);
                 });
 
-        // Предельный срок сессии от входа (Р-140): работающий пользователь не продлевает её бесконечно. Срок
-        // токена и так урезан к концу сессии; проверка — на случай уменьшенного auth.refresh.max-session.
+        // Сессия не продлевается бесконечно. Срок токена уже ограничен, проверка нужна, если предел уменьшили в
+        // настройках.
         Instant sessionEndsAt = refreshTokenService.sessionEndOf(stored.getSessionStartedAt());
         if (!now.isBefore(sessionEndsAt)) {
             log.info("Refresh refused: the session of user {} (family {}) started at {} reached its maximum length {}",
@@ -673,8 +658,7 @@ public class AuthService {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
 
-        // Отозванный токен = мёртвое семейство. Проверка до грейса: предшественник, предъявленный в
-        // грейсе после выхода, не воскрешает сессию. Повтор вне грейса и здесь поднимает тревогу.
+        // Проверять до окна повтора: иначе старый токен оживит сессию после выхода.
         if (stored.isRevoked()) {
             if (stored.isRotated() && isBeyondGrace(stored, now)) {
                 log.error("{}: rotated refresh token of user {} reused {} after rotation, family {} already revoked at {}",
@@ -687,14 +671,12 @@ public class AuthService {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
 
-        // Ротированный токен в грейсе — гонка двух вкладок, второй обслуживается как первый; вне
-        // грейса — повтор украденного токена, семейство гасится целиком.
+        // Сразу после замены это гонка двух вкладок, позже — украденный токен: отзываем всё семейство.
         if (stored.isRotated()) {
             Duration sinceRotation = Duration.between(stored.getRotatedAt(), now);
             if (isBeyondGrace(stored, now)) {
                 int revoked = refreshTokenService.revokeFamily(stored.getFamilyId(), now);
-                // Синхронно: запись о краже не должна зависеть от транзакции, которая кончится 401.
-                // Токена в записи нет — только id семейства.
+                // Запись о краже не должна зависеть от транзакции: та кончится 401. Сам токен не писать.
                 String login = loginOf(stored.getUserId());
                 auditLogService.logDenied(AuditEntity.AUTH, login, AuditAction.TOKEN_REUSE,
                         login, null,
@@ -710,8 +692,7 @@ public class AuthService {
                     sinceRotation, stored.getUserId());
         }
 
-        // Подстраховка: блокировка в UserService гасит токены сама, но refresh не-ACTIVE пользователя
-        // тоже уносит семейство.
+        // Подстраховка: неактивному пользователю сессию не продлеваем, токены отзываем.
         User user = userRepository.findById(stored.getUserId()).orElse(null);
         if (user == null || !STATUS_ACTIVE.equals(user.getStatus())) {
             refreshTokenService.revokeFamily(stored.getFamilyId(), now);
@@ -719,8 +700,7 @@ public class AuthService {
                     stored.getUserId(), user == null ? "missing" : user.getStatus(), stored.getFamilyId());
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
-        // Пароль сбросил администратор: сессия со старым не продлевается (Р-100). Подстраховка — сброс
-        // гасит токены сам.
+        // Администратор сбросил пароль: сессию со старым паролем не продлевать.
         if (user.isPasswordChangeRequired()) {
             refreshTokenService.revokeFamily(stored.getFamilyId(), now);
             log.warn("Refresh refused: user {} must change the password; family {} revoked",
@@ -728,14 +708,13 @@ public class AuthService {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
 
-        // Условный UPDATE, а не save прочитанной сущности: save затёр бы параллельный отзыв и выдал
-        // наследника мёртвого семейства. rotated_at — время первой ротации: повтор в грейсе окно не двигает.
+        // Не заменять на save: он затрёт параллельный отзыв и оживит сессию.
         if (!refreshTokenService.markRotated(stored.getId(), now)) {
             log.warn("Refresh refused: token of user {} was revoked while the refresh was in flight (family {})",
                     stored.getUserId(), stored.getFamilyId());
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
-        // Работа без нового входа — тоже активность (Р-101); писать чаще раза в сутки незачем.
+        // Работа без нового входа — тоже активность; пишем не чаще раза в сутки.
         if (user.getLastActivityAt() == null || user.getLastActivityAt().isBefore(now.minus(Duration.ofDays(1)))) {
             user.setLastActivityAt(now);
             userRepository.save(user);
@@ -745,8 +724,8 @@ public class AuthService {
         return response;
     }
 
-    // Гасит всё семейство. Неизвестный токен отвечает как живой, иначе эндпоинт — оракул
-    // существования токенов. Access-токен живёт до срока: чёрного списка нет намеренно (P1-13).
+    // Неизвестный токен отвечает как живой: ответ не выдаёт, есть ли он. Access-токен работает до своего срока,
+    // чёрного списка нет намеренно.
     @Transactional
     public void logout(LogoutRequest request) {
         Instant now = Instant.now();
@@ -754,8 +733,8 @@ public class AuthService {
                 stored -> {
                     int revoked = refreshTokenService.revokeFamily(stored.getFamilyId(), now);
                     log.info("Logout: user {} family {} — {} token(s) revoked", stored.getUserId(), stored.getFamilyId(), revoked);
-                    // Только если вызов закончил сессию: иначе журнал наполнит LOGOUT-мусором любой
-                    // прохожий. Событием — запись появится, только если отзыв закоммитился (P3-2).
+                    // Пишем, только если сессия закончилась: иначе любой засорит журнал. Событием, чтобы запись
+                    // появилась только после коммита.
                     if (revoked > 0) {
                         User user = userRepository.findById(stored.getUserId()).orElse(null);
                         String login = user != null ? user.getUsername() : stored.getUserId().toString();
@@ -767,7 +746,7 @@ public class AuthService {
                 () -> log.info("Logout with unknown or absent refresh token — nothing to revoke"));
     }
 
-    // У AUTH-записей entityId — логин (P3-2).
+    // В журнале входа entityId — всегда логин.
     private String loginOf(UUID userId) {
         return userRepository.findById(userId).map(User::getUsername).orElse(userId.toString());
     }
@@ -776,7 +755,7 @@ public class AuthService {
         return Duration.between(stored.getRotatedAt(), now).compareTo(refreshTokenService.getRotationGrace()) > 0;
     }
 
-    // Последний access-токен сессии живёт свои 15 минут и после её конца: чёрного списка нет (AGENTS.md §5.4).
+    // Последний access-токен живёт свои 15 минут и после конца сессии: чёрного списка нет.
     private LoginResponse issuePair(User user, UUID familyId, Instant sessionStartedAt, Instant now) {
         String accessToken = jwtProvider.generateToken(
                 user.getId().toString(),

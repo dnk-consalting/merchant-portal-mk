@@ -12,9 +12,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface CompanyRepository extends JpaRepository<Company, String> {
 
-    // Фильтр и поиск — в запросе: отсев после чтения даёт короткие страницы и неверный totalElements
-    // (P2-1, P3-1). status NOT NULL, так что <> ничего не теряет. Без escape '!' введённый % вернёт
-    // всю таблицу. cast у параметра обязателен: null внутри lower() Hibernate шлёт как bytea, и PostgreSQL — 500.
+    // Фильтр — в запросе, иначе страницы будут короткими. Без escape '!' введённый % вернёт всю таблицу. Без cast
+    // пустой поиск даст 500 на PostgreSQL.
     @Query("""
             select c from Company c
             where c.status <> :excluded
@@ -26,12 +25,12 @@ public interface CompanyRepository extends JpaRepository<Company, String> {
                          @Param("search") String search,
                          Pageable pageable);
 
-    // Удалённые тоже считаются: мягкое удаление логин из уникального индекса не освобождает (Р-93).
+    // Удалённые тоже считаются: их логин остаётся занятым.
     boolean existsByProviderLogin(String providerLogin);
 
     boolean existsByProviderLoginAndIdNot(String providerLogin, String id);
 
-    // Удалённые тоже: их логин уникальный индекс не освобождает (Р-95).
+    // Удалённые тоже: их логин остаётся занятым.
     @Query("select c.providerLogin from Company c where c.providerLogin is not null")
     List<String> findAllProviderLogins();
 }

@@ -17,9 +17,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 
-// Запрос логинов мультимерчантов (Р-94). SQL здесь не исполняется — схему шлюза не поднять. Сторожится
-// то, что ломает проверку компаний: только MultiMerchantSys, связи через login2merchant, left join —
-// логин без связей виден, — и ни одной колонки сверх присланного провайдером SQL.
+// SQL здесь не исполняется. Ловит лишние колонки и потерю логинов без связей: на этом держится проверка компаний.
 @SuppressWarnings("unchecked")
 class TxpgProviderLoginSourceTest {
 

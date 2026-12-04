@@ -34,14 +34,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// PCI DSS 8.3.5 (Р-100): пароль, заданный не владельцем, — при создании пользователя и при сбросе
-// администратором — меняется при первом же входе, и до смены сессии нет. Цена ошибки — вход по паролю,
-// который знает кто-то ещё. Запросы идут со своего адреса: общий лимит 127.0.0.1 другим тестам нужен целым.
+// Пароль, заданный не владельцем, меняют при первом входе; до этого сессии нет (PCI DSS 8.3.5).
 @SpringBootTest
 @AutoConfigureMockMvc
 class PasswordChangeIntegrationTest {
 
-    // Своя сеть (TEST-NET-1): 198.51.100.x и 203.0.113.x заняты тестами, которые нарочно исчерпывают лимит.
+    // Свой адрес: 198.51.100.x и 203.0.113.x исчерпывают лимит в других тестах.
     private static final String CLIENT_ADDRESS = "192.0.2.100";
     private static final String ADMIN = "admin@millikart.az";
     private static final String ADMIN_PASSWORD = "AdminPassword123!";
@@ -66,7 +64,7 @@ class PasswordChangeIntegrationTest {
 
     private String adminToken;
 
-    // Р-131: сотрудник заводится только с терминалом своей компании — терминалы из changelog directory.
+    // Сотрудник заводится только с терминалом своей компании.
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
@@ -105,7 +103,7 @@ class PasswordChangeIntegrationTest {
                 .andExpect(jsonPath("$.token", nullValue()))
                 .andExpect(jsonPath("$.refreshToken", nullValue()));
 
-        // Смена — тот же вход: неверный текущий пароль считается неудачной попыткой.
+        // Неверный текущий пароль считается неудачной попыткой входа.
         changePassword(CLERK, "WrongPassword123!", OWN_PASSWORD).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", is("Invalid username or password")))
                 .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")));
@@ -129,8 +127,7 @@ class PasswordChangeIntegrationTest {
                 .andExpect(jsonPath("$.token").isNotEmpty());
     }
 
-    // Сброс чужого пароля — снова обязательная смена, и сессии со старым паролем заканчиваются сразу:
-    // сброс чаще всего и делают потому, что пароль утёк.
+    // Сброс чужого пароля сразу закрывает сессии (пароль мог утечь) и требует сменить его при входе.
     @Test
     void anAdminReset_endsTheSessions_andRequiresAChangeAgain() throws Exception {
         UUID clerkId = createClerk();
@@ -154,8 +151,7 @@ class PasswordChangeIntegrationTest {
                 .andExpect(jsonPath("$.token", nullValue()));
     }
 
-    // Свой пароль владелец задаёт сам — второй смены это не требует. PATCH-SELF-PASSWORD: сессии со старым
-    // паролем при этом гасились только у чужого сброса, и украденная сессия жила дальше; теперь гаснут все.
+    // Смена своего пароля закрывает все сессии, в том числе украденные; менять его ещё раз не нужно.
     @Test
     void changingYourOwnPasswordThroughTheUserApi_requiresNoFurtherChange() throws Exception {
         UUID adminId = userRepository.findByUsername(ADMIN).orElseThrow().getId();
@@ -177,7 +173,7 @@ class PasswordChangeIntegrationTest {
                 .andExpect(jsonPath("$.token").isNotEmpty());
     }
 
-    // Смена по своей воле тоже заканчивает прочие сессии: они начаты со старым паролем.
+    // Добровольная смена пароля закрывает остальные сессии.
     @Test
     void aVoluntaryChange_endsTheOtherSessions() throws Exception {
         String otherSession = body(login(ADMIN, ADMIN_PASSWORD)).get("refreshToken").asText();

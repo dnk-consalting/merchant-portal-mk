@@ -40,15 +40,13 @@ public class OpenLinkService {
 
     private static final Logger log = LoggerFactory.getLogger(OpenLinkService.class);
 
-    // Прошлую попытку сверять с эквайером, не гасить вслепую: заказ у него живёт ещё ~10 минут (Р-71),
-    // а FAILED никто не опрашивает — оплата потеряется.
+    // Старую попытку не гасить, а спросить эквайера: заказ ещё могут оплатить, а FAILED никто не проверяет — оплата
+    // потеряется.
     private static final List<TransactionStatus> UNSETTLED_ATTEMPT_STATUSES = List.of(TransactionStatus.PENDING);
 
-    // У ссылки, занятой холдом, свой текст отказа: «использована» и «ждёт списания» — разные ситуации.
     private static final String HOLD_BLOCKED_MESSAGE = "Payment link has an authorized payment awaiting capture";
 
-    // Неоплаченный заказ провайдер закрывает через 10 минут (Р-71, Р-75): попытка старше окна живой быть не
-    // может, а оплаченную старую добирает сверка. Окно — с тройным запасом (Р-112).
+    // Неоплаченный заказ живёт у провайдера 10 минут, окно взято с запасом.
     private static final Duration LIVE_ORDER_WINDOW = Duration.ofMinutes(30);
 
     private static final String SESSION_OPEN_MESSAGE =
@@ -56,8 +54,8 @@ public class OpenLinkService {
     private static final String SESSION_UNCHECKED_MESSAGE =
             "The previous payment session for this link could not be checked; try again in a minute";
 
-    // Ширина transactions.user_agent. Длиннее — обрезаем: строка пишется уже после заказа у провайдера, и
-    // отказ базы оставил бы плательщика без платёжной страницы (DB-CONSTRAINT-500).
+    // Ширина колонки. Длиннее обрезаем: иначе запись упадёт, когда заказ уже создан, и плательщик не попадёт на
+    // оплату.
     private static final int USER_AGENT_MAX_LENGTH = 512;
 
     private final AcquiringClient acquiringClient;
@@ -90,9 +88,8 @@ public class OpenLinkService {
         this.baseUrl = baseUrl;
     }
 
-    // GET адреса ссылки делают и боты превью мессенджеров (Р-143): здесь только чтение — ни заказа, ни попытки,
-    // ни смены статуса. Доступность — подсказка плательщику, правило держит openAndBuildRedirect. Пусто — ссылки
-    // нет или платить по ней сейчас нельзя.
+    // Только чтение: сюда ходят боты мессенджеров. Заказ, попытку и смену статуса не добавлять. Пусто — платить нельзя
+    // или ссылки нет.
     @Transactional(readOnly = true)
     public Optional<PaymentPageView> paymentPage(UUID id) {
         Optional<PaymentLink> found = paymentLinkRepository.findById(id);
@@ -111,23 +108,19 @@ public class OpenLinkService {
         return Optional.of(new PaymentPageView(merchantName, link.getAmount(), link.getCurrency(), link.getDescription()));
     }
 
-    // Одна транзакция от блокировки строки ссылки до записи попытки (P1-5): иначе два одновременных
-    // открытия одноразовой ссылки оба пройдут проверку, и её оплатят дважды. Цена — блокировка на время
-    // похода к эквайеру (AGENTS §10) и заказ у эквайера без нашей строки при сбое коммита. Отказ её
-    // коммитит: найденное опросом эквайера — факт, и откат вернул бы оплаченную попытку в PENDING (Р-113).
+    // Одна транзакция с замком: иначе ссылку оплатят дважды. Отказ её не откатывает: найденная оплата должна
+    // сохраниться.
     @Transactional(noRollbackFor = {InvalidStateException.class, ConflictException.class, BusinessException.class})
     public String openAndBuildRedirect(UUID id, String clientIp, String userAgent) {
-        // До блокировки: попытка, созданная позже, — от одновременного открытия той же ссылки (ниже).
+        // Время взять до замка: попытка, созданная позже, — от одновременного открытия.
         Instant openedAt = Instant.now();
 
         PaymentLink link = lockLinkOrThrow(id);
 
-        // Терминал — только после блокировки ссылки (P2-8): прочитанный раньше не увидит блокировку
-        // терминала, закоммиченную в этот момент, и платёж начнётся на заблокированном. SUSPENDED
-        // ссылки — здесь же: блокировка терминала ставит оба.
+        // Терминал читать после замка ссылки: иначе платёж начнётся на только что заблокированном.
         Terminal terminal = loadTerminalOrThrow(link.getTerminalId(), id);
         if (terminal.isBlocked() || link.getStatus() == PaymentLinkStatus.SUSPENDED) {
-            // Отказ как у любой недоступной ссылки: про терминал плательщику знать незачем.
+            // Плательщику про блокировку терминала не сообщаем.
             log.warn("Refusing to open link {}: terminal {} is {}, link is {}",
                     id, terminal.getId(), terminal.getStatus(), link.getStatus());
             throw new InvalidStateException("Payment link is not available for payment");
@@ -141,7 +134,7 @@ public class OpenLinkService {
 
         if (link.getExpiresAt() != null && link.getExpiresAt().isBefore(Instant.now())) {
             log.info("Payment link {} has expired, changing status to EXPIRED", id);
-            // Остаётся и после отказа, как COMPLETED ниже (Р-113).
+            // Сохранится и после отказа.
             statusChanges.link(link.getId(), terminal.getCompanyId(), link.getStatus(), PaymentLinkStatus.EXPIRED,
                     "opened by a payer after its expiry " + link.getExpiresAt());
             link.setStatus(PaymentLinkStatus.EXPIRED);
@@ -153,11 +146,9 @@ public class OpenLinkService {
             throw new InvalidStateException("Payment link has expired");
         }
 
-        // Прошлые PENDING — к эквайеру до подсчёта слотов: оплаченная по старой странице занимает слот.
-        // Неоплаченные остаются PENDING до сверки.
+        // Прошлые попытки проверить до подсчёта мест: одну из них могли оплатить.
         List<Transaction> unsettled = unsettledAttempts(link, openedAt);
-        // Создана после начала запроса — второй одновременный клик, а не брошенная сессия: ещё один
-        // заказ дал бы плательщику два живых заказа на одной ссылке.
+        // Это второй одновременный клик: новый заказ дал бы две оплаты по одной ссылке.
         if (!unsettled.isEmpty() && unsettled.getFirst().getCreatedAt() != null
                 && unsettled.getFirst().getCreatedAt().isAfter(openedAt)) {
             log.warn("Refusing a duplicate open of link {}: attempt {} was registered while this request waited for the link lock",
@@ -176,14 +167,13 @@ public class OpenLinkService {
             }
         }
 
-        // Живая авторизация идёт в лимит наравне с прошедшими платежами (P1-6).
+        // Холд занимает место в лимите, как и оплата.
         long occupiedSlots = transactionRepository.countByLinkIdAndStatusIn(id, TransactionStatus.SLOT_OCCUPYING_STATUSES);
         if (slotsTaken(link, occupiedSlots) && holdReleasedAtAcquirer(id)) {
             occupiedSlots = transactionRepository.countByLinkIdAndStatusIn(id, TransactionStatus.SLOT_OCCUPYING_STATUSES);
         }
 
-        // Состоявшиеся платежи (возвращённые в том числе, Р-49) отличаются от живых холдов только
-        // ради выбора текста отказа.
+        // Оплату от холда отличаем только ради текста отказа.
         if (link.getUsageType() == UsageType.SINGLE && occupiedSlots > 0) {
             if (transactionRepository.countByLinkIdAndStatusIn(id, TransactionStatus.PAID_STATUSES) > 0) {
                 log.warn("Single-use payment link {} was already paid (a refund does not reopen it)", id);
@@ -192,8 +182,8 @@ public class OpenLinkService {
             log.warn("Single-use payment link {} is held by an authorized payment awaiting capture", id);
             throw new InvalidStateException(HOLD_BLOCKED_MESSAGE);
         }
-        // Второй заказ одноразовой ссылки, пока жив первый, — два оплачиваемых заказа (OPEN-DOUBLE-PAY, Р-112).
-        // Вернуть плательщика на тот же заказ нельзя: повторно его страницу провайдер не открывает.
+        // Пока жив первый заказ, второй не создавать: могут оплатить оба. Страницу первого провайдер повторно не
+        // открывает.
         if (link.getUsageType() == UsageType.SINGLE && sessionOpen) {
             log.warn("Refusing to open single-use link {}: an earlier payment session is still open at the acquirer", id);
             throw new ConflictException(SESSION_OPEN_MESSAGE);
@@ -245,7 +235,7 @@ public class OpenLinkService {
                 .status(TransactionStatus.PENDING)
                 .clientIp(clientIp)
                 .userAgent(fitUserAgent(userAgent))
-                // Пароля заказа здесь нет и не класть: он только в provider_password (P0-9).
+                // Пароль заказа сюда не класть.
                 .providerResponse(Map.of(
                         "hppUrl", response.order().hppUrl(),
                         "id", response.order().id(),
@@ -253,16 +243,14 @@ public class OpenLinkService {
                 ))
                 .build();
         transactionRepository.save(transaction);
-        // Одна строка на открытие: адрес плательщика — в MDC, запрос и ответ провайдера — на DEBUG.
         log.info("Link {} opened: attempt {}, provider order {}, terminal {}, user agent: {}",
                 id, transaction.getId(), response.order().id(), terminal.getId(), transaction.getUserAgent());
 
-        // Пароль нужен плательщику для платёжной страницы (§5.3). Адрес не логировать — только через
-        // ProviderPayloads.urlForLog, как в контроллере.
+        // В адресе пароль заказа: в лог — только через ProviderPayloads.urlForLog.
         return response.order().hppUrl() + "?id=" + response.order().id() + "&password=" + response.order().password();
     }
 
-    // Суррогатную пару не разрезаем: половинка символа ушла бы в базу мусором.
+    // Не разрезать символ из двух частей: в базу попал бы мусор.
     private static String fitUserAgent(String userAgent) {
         if (userAgent == null || userAgent.length() <= USER_AGENT_MAX_LENGTH) {
             return userAgent;
@@ -279,9 +267,8 @@ public class OpenLinkService {
                         && occupiedSlots >= link.getMaxPayments());
     }
 
-    // Многоразовой — только последняя: у каждого плательщика свой заказ, и опрос всех чужих сессий под
-    // замком ссылки задержал бы всех. Одноразовой — все за окно (Р-112): оплаченная ранняя иначе не заняла
-    // бы слот до сверки. Последняя — в любом случае, как бы стара ни была.
+    // У одноразовой — все недавние попытки: любую могли оплатить. У многоразовой — только последняя: опрос всех
+    // задержал бы плательщиков.
     private List<Transaction> unsettledAttempts(PaymentLink link, Instant openedAt) {
         Optional<Transaction> latest = transactionRepository
                 .findFirstByLinkIdAndStatusInOrderByCreatedAtDesc(link.getId(), UNSETTLED_ATTEMPT_STATUSES);
@@ -297,8 +284,7 @@ public class OpenLinkService {
         return attempt.getCreatedAt() == null || attempt.getCreatedAt().isAfter(openedAt.minus(LIVE_ORDER_WINDOW));
     }
 
-    // Слоты заняты, а последний холд мог давно снять банк (Closed ← Authorized, Р-75): спросить
-    // эквайера дешевле, чем навсегда отказывать ссылке. true — холд больше не AUTHORIZED.
+    // Банк мог уже снять холд: проверяем, чтобы не отказать зря. true — холда больше нет.
     private boolean holdReleasedAtAcquirer(UUID linkId) {
         return transactionRepository
                 .findFirstByLinkIdAndStatusInOrderByCreatedAtDesc(linkId, List.of(TransactionStatus.AUTHORIZED))
@@ -308,7 +294,7 @@ public class OpenLinkService {
                 .orElse(false);
     }
 
-    // Пусто — эквайер не ответил: попытка остаётся в прежнем статусе, её дожмут сверка и /status.
+    // Пусто — эквайер не ответил, попытка остаётся как была.
     private Optional<StatusRefresh> refreshAtAcquirer(Transaction attempt, UUID linkId) {
         try {
             StatusRefresh refresh = paymentLinkService.refreshStatus(attempt);
@@ -322,7 +308,7 @@ public class OpenLinkService {
         }
     }
 
-    // Сериализует открытия ссылки: второе одновременное получает 409 сразу (NOWAIT, Р-85).
+    // Второе одновременное открытие сразу получает 409.
     private PaymentLink lockLinkOrThrow(UUID id) {
         return paymentLinkRepository.findWithLockById(id)
                 .orElseThrow(() -> {
@@ -331,7 +317,7 @@ public class OpenLinkService {
                 });
     }
 
-    // Читать только после блокировки строки ссылки — почему, написано в месте вызова.
+    // Вызывать только после замка ссылки.
     private Terminal loadTerminalOrThrow(Integer terminalId, UUID linkId) {
         return terminalRepository.findById(terminalId)
                 .orElseThrow(() -> {

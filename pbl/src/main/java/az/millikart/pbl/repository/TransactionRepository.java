@@ -21,8 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public interface TransactionRepository extends JpaRepository<Transaction, UUID> {
 
-    // Скаляры, а не сущности: денежная операция и опрос статуса сначала берут блокировку ссылки, потом
-    // читают транзакцию. Загруженная до блокировки сущность осталась бы в persistence context старой.
+    // Только id, а не сущность: загруженная до замка транзакция осталась бы в сессии устаревшей.
     @Query("SELECT t.link.id FROM Transaction t WHERE t.id = :id")
     Optional<UUID> findLinkIdById(@Param("id") UUID id);
 
@@ -32,32 +31,28 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     @Query("SELECT t.id FROM Transaction t WHERE t.providerOrderId = :providerOrderId")
     Optional<UUID> findIdByProviderOrderId(@Param("providerOrderId") String providerOrderId);
 
-    // Ключ публичной страницы возврата: случайный ridByMerchant, в отличие от providerOrderId, не перебрать.
+    // Ключ публичной страницы — случайный ridByMerchant: его не подобрать, в отличие от номера заказа.
     @Query("SELECT t.id FROM Transaction t WHERE t.ridByMerchant = :ridByMerchant")
     Optional<UUID> findIdByRidByMerchant(@Param("ridByMerchant") UUID ridByMerchant);
 
-    // Использования ссылки считаются только здесь и набором PAID_STATUSES (Р-49); AUTHORIZED под слоты
-    // добавляет OpenLinkService (P1-6). countByLinkIdAndStatus не заводить (P2-16): с ним возврат
-    // освобождал бы слот.
+    // Использования ссылки считать только здесь. Счёт по одному статусу не заводить: возврат освободил бы место в
+    // лимите.
     long countByLinkIdAndStatusIn(UUID linkId, Collection<TransactionStatus> statuses);
 
     boolean existsByLinkIdAndStatusIn(UUID linkId, Collection<TransactionStatus> statuses);
     Optional<Transaction> findFirstByLinkIdAndStatusInOrderByCreatedAtDesc(UUID linkId, Collection<TransactionStatus> statuses);
-    // Свежие попытки, новые первыми: открытие одноразовой ссылки спрашивает эквайера о каждой (OPEN-DOUBLE-PAY).
     List<Transaction> findByLinkIdAndStatusInAndCreatedAtAfterOrderByCreatedAtDesc(
             UUID linkId, Collection<TransactionStatus> statuses, Instant createdAfter);
     java.util.List<Transaction> findByLinkIdOrderByCreatedAtDesc(UUID linkId);
 
-    // Граф на link: маппер трогает его на каждой строке страницы, иначе N+1.
+    // Ссылку грузить сразу: иначе будет запрос на каждую строку.
     @EntityGraph(attributePaths = "link")
     Page<Transaction> findAllBy(Pageable pageable);
 
     @EntityGraph(attributePaths = "link")
     Page<Transaction> findByLink_TerminalIdIn(Collection<Integer> terminalIds, Pageable pageable);
 
-    // Пакет сверки: давно не опрашиваемые первыми, среди равных — старые (Р-110). Иначе строки, которые сверка
-    // закрыть не может, каждый проход занимали бы весь пакет. Окно (P1-8a): createdAfter = now - give-up-age,
-    // createdBefore = now - min-age; строки старше окна живы, но автоматика их не трогает.
+    // Сначала давно не опрошенные: иначе строки, которые сверка закрыть не может, займут весь пакет.
     @EntityGraph(attributePaths = "link")
     @Query("SELECT t FROM Transaction t WHERE t.status = :status "
             + "AND t.createdAt BETWEEN :createdAfter AND :createdBefore "
@@ -67,16 +62,13 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
                                               @Param("createdBefore") Instant createdBefore,
                                               Pageable pageable);
 
-    // Отметка «взята в пакет» — до опроса: строка уходит в конец очереди, чем бы ни кончился опрос. Своя
-    // транзакция обязательна: внутри прохода сверки (read-only) замок строк держался бы до его конца, а
-    // reconcileOne пишет те же строки в REQUIRES_NEW и ждал бы сам себя.
+    // Своя транзакция обязательна: иначе замок строк держался бы до конца прохода, и сверка ждала бы сама себя.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Modifying
     @Query("UPDATE Transaction t SET t.lastReconciledAt = :at WHERE t.id IN :ids")
     int markTakenForReconciliation(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
 
-    // [linkId, maxCreatedAt] одним запросом на страницу ссылок, а не на строку (P2-15).
-    // С пустой коллекцией не вызывать — IN () невалидный SQL.
+    // Один запрос на страницу ссылок. С пустым списком не вызывать: IN () — ошибка SQL.
     @Query("""
             SELECT t.link.id, MAX(t.createdAt) FROM Transaction t
             WHERE t.link.id IN :linkIds AND t.status IN :statuses
@@ -85,10 +77,9 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     List<Object[]> findLastPaidAtByLinkIds(@Param("linkIds") Collection<UUID> linkIds,
                                            @Param("statuses") Collection<TransactionStatus> statuses);
 
-    // Отчёт сверки о PENDING старше give-up-age: куча должна быть видна, а не расти молча.
+    // Сколько старых PENDING осталось без решения.
     long countByStatusAndCreatedAtBefore(TransactionStatus status, Instant createdBefore);
 
-    // Скалярный запрос намеренно: сверка коммитит строки в своих транзакциях, и выборка сущностей
-    // вернула бы протухшие копии из persistence context.
+    // Считать запросом, а не по сущностям: в сессии остались бы устаревшие копии.
     long countByIdInAndStatus(Collection<UUID> ids, TransactionStatus status);
 }

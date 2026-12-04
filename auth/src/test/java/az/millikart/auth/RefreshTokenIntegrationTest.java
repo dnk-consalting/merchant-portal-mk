@@ -51,10 +51,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-// P1-12: refresh-токены с ротацией, logout, отзыв при блокировке и удалении. Тестовый профиль даёт
-// access-токену 1 час — не продовые 15 минут и не умолчание JwtProvider (24 часа): так
-// login_returnsRefreshToken ловит зашитый expiresIn. TTL refresh и окно грации продовые (20 минут / 10 секунд); за окно
-// выходят, состаривая rotated_at в базе, — своя грация дала бы классу второй Spring-контекст.
+// Обновление токенов, выход и отзыв. Access-токен здесь живёт час, чтобы поймать зашитый в код expiresIn.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
@@ -65,11 +62,11 @@ public class RefreshTokenIntegrationTest {
     private static final String HEAD_EMAIL = "head@comp01.com";
     private static final String HEAD_PASSWORD = "HeadPassword123!";
 
-    // Тестовый профиль: pbl.security.jwt.expiration-ms = 3600000.
+    // Из тестового профиля: pbl.security.jwt.expiration-ms.
     private static final long TEST_ACCESS_TTL_SECONDS = 3600;
-    // auth.refresh.ttl = PT20M в тестовом профиле, как в production (Р-99).
+    // То же значение, что auth.refresh.ttl.
     private static final long REFRESH_TTL_SECONDS = Duration.ofMinutes(20).toSeconds();
-    // auth.refresh.max-session = PT12H в тестовом профиле, как в production (Р-140).
+    // То же значение, что auth.refresh.max-session.
     private static final Duration MAX_SESSION = Duration.ofHours(12);
 
     @Autowired
@@ -126,8 +123,6 @@ public class RefreshTokenIntegrationTest {
                 .build()).getId();
     }
 
-    // 1. login
-
     @Test
     @DisplayName("1. login returns a refresh token, and expiresIn is the configured lifetime, not 86400")
     void login_returnsRefreshToken() throws Exception {
@@ -135,7 +130,7 @@ public class RefreshTokenIntegrationTest {
 
         assertNotNull(body.get("token").asText());
         assertEquals("COMPANY_HEAD", body.get("role").asText());
-        // Тестовый профиль: 1 час. Старый код возвращал литерал 86400 независимо от конфигурации.
+        // Срок берётся из настройки, а не зашит в код.
         assertEquals(TEST_ACCESS_TTL_SECONDS, body.get("expiresIn").asLong(),
                 "expiresIn must come from pbl.security.jwt.expiration-ms");
         assertEquals(REFRESH_TTL_SECONDS, body.get("refreshExpiresIn").asLong(),
@@ -162,15 +157,13 @@ public class RefreshTokenIntegrationTest {
         assertNotEquals(refreshToken, all.get(0).getTokenHash());
         assertEquals(64, all.get(0).getTokenHash().length());
 
-        // На всякий случай: ни одна колонка строки не содержит сырого токена.
+        // Самого токена в базе нет ни в одной колонке.
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM refresh_tokens");
         assertEquals(1, rows.size());
         for (Object value : rows.get(0).values()) {
             assertNotEquals(refreshToken, String.valueOf(value), "raw refresh token found in refresh_tokens");
         }
     }
-
-    // 2. Ротация
 
     @Test
     @DisplayName("2. refresh with a valid token returns a new access token and a new refresh token")
@@ -189,13 +182,12 @@ public class RefreshTokenIntegrationTest {
 
         String newAccess = second.get("token").asText();
         String newRefresh = second.get("refreshToken").asText();
-        // Равенство access-токенов не проверяется: iat и exp в JWT — целые секунды, и токены с одними claims,
-        // выданные в одну секунду, побайтно равны. Новизну пары доказывает refresh-токен.
+        // Access-токены не сравниваем: выданные в одну секунду могут совпасть.
         assertNotEquals(oldRefresh, newRefresh, "a new refresh token must be issued");
         assertEquals(HEAD_EMAIL, jwtProvider.validateAndGetClaims(newAccess).getSubject(),
                 "the new access token must be a valid JWT for the same user");
 
-        // Та же семья: старый на пенсии, новый живой.
+        // Старый токен заменён, новый живой.
         List<RefreshToken> tokens = refreshTokenRepository.findAllByUserId(headId);
         assertEquals(2, tokens.size());
         RefreshToken old = tokens.stream().filter(t -> t.getTokenHash().equals(sha256Hex(oldRefresh))).findFirst().orElseThrow();
@@ -216,20 +208,18 @@ public class RefreshTokenIntegrationTest {
                 .andReturn().getResponse().getContentAsString().transform(this::readTree)
                 .get("refreshToken").asText();
 
-        // Вторая вкладка, тот же токен, глубоко внутри окна в 10 с: обслужен, а не наказан.
+        // Вторая вкладка с тем же токеном в пределах 10 секунд — не кража.
         String secondSuccessor = refresh(original).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString().transform(this::readTree)
                 .get("refreshToken").asText();
         assertNotEquals(successor, secondSuccessor);
 
-        // Ничего не отозвано, оба преемника работают.
+        // Ничего не погашено, оба новых токена работают.
         assertTrue(refreshTokenRepository.findAllByUserId(headId).stream().noneMatch(RefreshToken::isRevoked),
                 "a grace-window replay must not revoke anything");
         refresh(successor).andExpect(status().isOk());
         refresh(secondSuccessor).andExpect(status().isOk());
     }
-
-    // logout
 
     @Test
     @DisplayName("5. refresh after logout returns 401 — logout revokes the whole family, not one token")
@@ -243,7 +233,7 @@ public class RefreshTokenIntegrationTest {
 
         refresh(second).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message", is("Invalid refresh token")));
-        // Предшественник на пенсии внутри окна грации, но семья мертва: тоже 401.
+        // Окно в 10 секунд не спасает: сессия закрыта.
         refresh(first).andExpect(status().isUnauthorized());
 
         List<RefreshToken> tokens = refreshTokenRepository.findAllByUserId(headId);
@@ -274,15 +264,12 @@ public class RefreshTokenIntegrationTest {
                 .andExpect(status().isNoContent());
     }
 
-    // Заблокированный и удалённый пользователь
-
     @Test
     @DisplayName("7. refresh by a user who is no longer ACTIVE is refused and revokes the family")
     void refresh_forBlockedUser_returns401AndRevokes() throws Exception {
         String refreshToken = login(HEAD_EMAIL, HEAD_PASSWORD).get("refreshToken").asText();
 
-        // Напрямую через репозиторий, минуя UserService: так проверяется проверка статуса внутри самого
-        // refresh, а не отзыв при смене статуса — это тест 8.
+        // Меняем статус в обход UserService: проверяем само обновление, а не отзыв токенов.
         User head = userRepository.findById(headId).orElseThrow();
         head.setStatus("BLOCKED");
         userRepository.save(head);
@@ -295,7 +282,7 @@ public class RefreshTokenIntegrationTest {
         assertTrue(refreshTokenRepository.findAllByUserId(headId).stream().allMatch(RefreshToken::isRevoked),
                 "the family must be revoked, and the revocation must survive the 401");
 
-        // Реактивация пользователя сессию не воскрешает — токен потерян навсегда.
+        // Разблокировка старую сессию не возвращает.
         head.setStatus("ACTIVE");
         userRepository.save(head);
         refresh(refreshToken).andExpect(status().isUnauthorized());
@@ -322,7 +309,7 @@ public class RefreshTokenIntegrationTest {
         refresh(laptop).andExpect(status().isUnauthorized());
         refresh(phone).andExpect(status().isUnauthorized());
 
-        // Собственная сессия админа не тронута.
+        // Сессия администратора не тронута.
         assertTrue(refreshTokenRepository.findAll().stream()
                 .filter(t -> !t.getUserId().equals(headId))
                 .noneMatch(RefreshToken::isRevoked));
@@ -342,15 +329,12 @@ public class RefreshTokenIntegrationTest {
         refresh(refreshToken).andExpect(status().isUnauthorized());
     }
 
-    // Просроченный и неизвестный токен
-
     @Test
     @DisplayName("9. refresh with an expired token returns 401")
     void refresh_withExpiredToken_returns401() throws Exception {
         String refreshToken = login(HEAD_EMAIL, HEAD_PASSWORD).get("refreshToken").asText();
 
-        // expires_at на сущности updatable = false, поэтому старим SQL-ом — тем же приёмом,
-        // что тесты pbl применяют к created_at.
+        // Сущность не меняет expires_at, поэтому правим через SQL.
         jdbcTemplate.update("UPDATE refresh_tokens SET expires_at = ? WHERE user_id = ?",
                 Timestamp.from(Instant.now().minusSeconds(60)), headId);
 
@@ -366,12 +350,10 @@ public class RefreshTokenIntegrationTest {
                 .andExpect(jsonPath("$.message", is("Invalid refresh token")))
                 .andExpect(jsonPath("$.path", is("/api/v1/auth/refresh")));
 
-        // Отсутствующий токен — это некорректный запрос, а не провал аутентификации.
+        // Нет токена — ошибка запроса, а не отказ во входе.
         mockMvc.perform(post("/api/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
     }
-
-    // Публичные пути
 
     @Test
     @DisplayName("11. refresh and logout are reachable without an Authorization header")
@@ -381,9 +363,7 @@ public class RefreshTokenIntegrationTest {
 
         String refreshToken = login(HEAD_EMAIL, HEAD_PASSWORD).get("refreshToken").asText();
 
-        // Ни в одном из двух вызовов нет заголовка Authorization — и оба проходят, значит ни
-        // JwtAuthFilter, ни Spring Security не вмешались: их 401 сказал бы "Missing or invalid
-        // Authorization header", а не обслужил бы запрос.
+        // Оба вызова проходят без заголовка Authorization.
         String next = mockMvc.perform(post("/api/v1/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("refreshToken", refreshToken))))
@@ -395,8 +375,6 @@ public class RefreshTokenIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("refreshToken", next))))
                 .andExpect(status().isNoContent());
     }
-
-    // Очистка
 
     @Test
     @DisplayName("cleanup deletes expired rows and leaves live ones alone")
@@ -416,8 +394,6 @@ public class RefreshTokenIntegrationTest {
         refresh(live).andExpect(status().isOk());
     }
 
-    // Предельный срок сессии (Р-140)
-
     @Test
     @DisplayName("12. a session lasts auth.refresh.max-session from sign-in: refresh carries the sign-in time to the successor")
     void refresh_carriesTheSessionStartToTheSuccessor() throws Exception {
@@ -435,13 +411,12 @@ public class RefreshTokenIntegrationTest {
                 "a refresh must not restart the session");
     }
 
-    // Работающий пользователь обновлял пару каждые 5 минут и продлевал сессию бесконечно: у конца сессии
-    // refresh-токен короче своих 20 минут.
+    // Обновления токена не продлевают сессию дольше предельного срока.
     @Test
     @DisplayName("13. near the end of the session the refresh token is cut to it")
     void refresh_nearTheSessionEnd_cutsTheTokenToIt() throws Exception {
         String token = login(HEAD_EMAIL, HEAD_PASSWORD).get("refreshToken").asText();
-        // session_started_at на сущности updatable = false — старим SQL-ом, как expires_at выше.
+        // Сущность не меняет session_started_at, поэтому правим через SQL.
         jdbcTemplate.update("UPDATE refresh_tokens SET session_started_at = ? WHERE user_id = ?",
                 Timestamp.from(Instant.now().minus(MAX_SESSION).plus(Duration.ofMinutes(5))), headId);
 
@@ -458,7 +433,7 @@ public class RefreshTokenIntegrationTest {
         assertEquals(successor.getSessionStartedAt().plus(MAX_SESSION), successor.getExpiresAt());
     }
 
-    // Токен ещё жив по своим 20 минутам, а сессия кончилась — так бывает после уменьшения max-session.
+    // Токен ещё жив, но срок сессии вышел: так бывает после уменьшения max-session.
     @Test
     @DisplayName("14. after the end of the session refresh returns 401, and a new sign-in starts a new session")
     void refresh_afterTheSessionEnd_returns401(CapturedOutput output) throws Exception {
@@ -475,8 +450,6 @@ public class RefreshTokenIntegrationTest {
         refresh(again.get("refreshToken").asText()).andExpect(status().isOk());
     }
 
-    // Обнаружение переиспользования
-
     @Test
     @DisplayName("3. reuse of a rotated token after the grace window revokes the whole family — the new token dies too")
     void refresh_withRotatedTokenAfterGrace_revokesWholeFamily(CapturedOutput output) throws Exception {
@@ -485,34 +458,32 @@ public class RefreshTokenIntegrationTest {
         String successor = refresh(original).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString().transform(this::readTree)
                 .get("refreshToken").asText();
-        refresh(successor).andExpect(status().isOk()); // the successor works before the theft
+        refresh(successor).andExpect(status().isOk()); // До кражи новый токен работает.
 
-        // Ротация «час назад»: окно грации (10 с) давно прошло, без sleep и без своего контекста.
+        // Сдвигаем ротацию на час назад, чтобы не ждать окно в 10 секунд.
         RefreshToken retired = refreshTokenRepository.findAllByUserId(headId).stream()
                 .filter(t -> t.getTokenHash().equals(sha256Hex(original)))
                 .findFirst().orElseThrow();
         retired.setRotatedAt(Instant.now().minus(Duration.ofHours(1)));
         refreshTokenRepository.save(retired);
 
-        // Переиспользование отправленного на пенсию токена.
+        // Повторное использование заменённого токена.
         refresh(original).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message", is("Invalid refresh token")));
 
-        // Сигнал для мониторинга сработал...
+        // По этой строке лога срабатывает мониторинг.
         assertTrue(output.getOut().contains("REFRESH_TOKEN_REUSE"),
                 "reuse must be logged with the REFRESH_TOKEN_REUSE marker");
 
-        // ...вся семья отозвана в базе, и отзыв пережил 401...
+        // Сессия погашена целиком, и ответ 401 это не откатил.
         List<RefreshToken> tokens = refreshTokenRepository.findAllByUserId(headId);
         assertEquals(3, tokens.size());
         assertTrue(tokens.stream().allMatch(RefreshToken::isRevoked), "reuse must revoke every token of the family");
         assertEquals(1, tokens.stream().map(RefreshToken::getFamilyId).distinct().count());
 
-        // ...поэтому и токен, оставшийся у законного владельца, перестаёт работать.
+        // Токен законного владельца тоже больше не работает.
         refresh(successor).andExpect(status().isUnauthorized());
     }
-
-    // Хелперы
 
     private JsonNode login(String email, String password) throws Exception {
         return mockMvc.perform(post("/api/v1/auth/login")
@@ -546,7 +517,7 @@ public class RefreshTokenIntegrationTest {
         }
     }
 
-    // Независимый SHA-256, чтобы тест не заимствовал ту реализацию, которую проверяет.
+    // Свой SHA-256, чтобы не проверять код им же самим.
     private static String sha256Hex(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));

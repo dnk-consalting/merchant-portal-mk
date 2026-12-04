@@ -36,12 +36,12 @@ import {
 
 type StatsTexts = TranslationDictionary['linkStats']['charts'];
 
-// Доля шага от созданных ссылок; ширина полосы — та же доля, без минимальной ширины: пустой шаг пуст.
+// Доля от созданных ссылок. Минимальной ширины у полосы нет: пустой шаг пуст.
 function share(count: number, total: number): number {
   return total > 0 ? Math.round((count / total) * 100) : 0;
 }
 
-// «2 ч 15 мин», «3 д 4 ч»: число и единица рядом, без подстановок во фразу (P3-5a).
+// Например, «2 ч 15 мин» или «3 д 4 ч».
 function formatElapsed(seconds: number, units: StatsTexts['units']): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 1) return units.lessThanMinute;
@@ -67,9 +67,8 @@ const ShareRow: React.FC<{ label: string; count: number; total: number }> = ({ l
 );
 
 /**
- * Вкладка «Статистика» Pay by Link (Р-91). Сводку считает `pbl` (Р-89): оплаты, созданные в периоде,
- * минус возвраты, проведённые в периоде; статусы — попытки оплаты. Период хранит страница: вкладка
- * размонтируется при переключении.
+ * Оплаты, созданные в периоде, минус возвраты, проведённые в периоде. Период хранит страница: вкладка при
+ * переключении размонтируется.
  */
 export const LinkPaymentsStats: React.FC<{ period: PeriodKey; onPeriodChange: (period: PeriodKey) => void }> = ({
   period,
@@ -110,7 +109,7 @@ export const LinkPaymentsStats: React.FC<{ period: PeriodKey; onPeriodChange: (p
 
   return (
     <Box>
-      {/* Заголовка нет: его роль играет название вкладки. */}
+      {/* Заголовка нет, его заменяет название вкладки. */}
       <Box sx={{ mb: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
         <Box sx={{ maxWidth: 720 }}>
           <Typography variant="body2" color="text.secondary">{t.subtitle}</Typography>
@@ -130,7 +129,7 @@ export const LinkPaymentsStats: React.FC<{ period: PeriodKey; onPeriodChange: (p
       {failed && <Alert severity="error" sx={{ mb: 3 }}>{t.loadFailed}</Alert>}
       {summary && currencies.length === 0 && !failed && <Alert severity="info" sx={{ mb: 3 }}>{t.empty}</Alert>}
 
-      {/* Деньги — отдельным блоком на каждую валюту: общий итог поверх валют — число, которого нет. */}
+      {/* Отдельный блок на каждую валюту: разные валюты складывать нельзя. */}
       {summary && currencies.map(totals => (
         <Box key={totals.currency} sx={{ mb: 3 }}>
           <Chip label={totals.currency} size="small" color="primary" sx={{ mb: 2 }} />
@@ -157,8 +156,7 @@ export const LinkPaymentsStats: React.FC<{ period: PeriodKey; onPeriodChange: (p
         </Box>
       ))}
 
-      {/* Воронка и время до оплаты (Р-128) — по ссылкам периода, поэтому и без единой оплаты: созданные,
-          но не открытые ссылки — тоже ответ. */}
+      {/* Показываем и без единой оплаты: воронка считает и неоткрытые ссылки. */}
       {summary && (
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, 1fr)' }, gap: 3, mb: 3 }}>
           <Panel title={t.charts.funnel} hint={t.charts.funnelHint}>
@@ -209,7 +207,7 @@ export const LinkPaymentsStats: React.FC<{ period: PeriodKey; onPeriodChange: (p
 
       {summary && (
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(3, 1fr)' }, gap: 3 }}>
-          {/* Попытки, а не исходы платежей: каждое открытие ссылки заводит операцию, брошенная — FAILED. */}
+          {/* Это попытки, а не платежи: каждое открытие ссылки заводит операцию, брошенная становится FAILED. */}
           <Panel title={t.charts.attempts} hint={t.charts.attemptsHint}>
             <Box sx={{ width: '100%', height: 180, mb: 2 }}>
               <ResponsiveContainer width="100%" height="100%">
@@ -244,7 +242,7 @@ export const LinkPaymentsStats: React.FC<{ period: PeriodKey; onPeriodChange: (p
                 return (
                   <Box key={`${terminal.currency}-${terminal.terminalId}`}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                      {/* Подписать нечем — прочерк, а не внутренний id (Р-81). */}
+                      {/* Подписать нечем — прочерк, а не внутренний id. */}
                       <Box>
                         <Typography variant="body2" sx={{ fontWeight: 600, fontFamily: 'monospace' }}>
                           {terminal.terminalRid ?? terminal.terminalLogin ?? terminal.terminalName ?? '—'}

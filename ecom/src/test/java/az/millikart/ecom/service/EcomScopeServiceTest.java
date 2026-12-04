@@ -19,9 +19,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-// Из чего собирается скоуп выписки (Р-97). Ошибка здесь — чужие платежи на экране или свои пропавшие:
-// компания видит мерчантов только своего логина мультимерчанта, логин ищется в слепке без префикса, а
-// компания без логина получает пустую выписку, а не всю.
+// Ошибка здесь покажет чужие платежи или скроет свои. Компания без логина видит пустую выписку, а не всю.
 class EcomScopeServiceTest {
 
     private CompanyLoginRepository companies;
@@ -63,8 +61,7 @@ class EcomScopeServiceTest {
         verify(companies, never()).providerLoginOf(anyString());
     }
 
-    // Компания без кредов (заведена до Р-93) и логин без префикса мультимерчанта — пустой скоуп без
-    // запроса к слепку: пустой список логинов не должен превратиться в «все мерчанты».
+    // Пустой список логинов не должен превратиться в «все мерчанты».
     @Test
     void aCompanyWithoutAMultimerchantLogin_hasAnEmptyScope() {
         when(companies.providerLoginOf("comp-01")).thenReturn(List.of());
@@ -78,8 +75,7 @@ class EcomScopeServiceTest {
         verify(providerLogins, never()).findLinkedMerchantRids(any());
     }
 
-    // Р-131: сотрудник видит только мерчантов назначенных ему терминалов — и только тех, что связаны с логином
-    // его компании: назначение не расширяет скоуп компании, отвязанный мерчант уходит и у него.
+    // Сотрудник видит мерчантов своих терминалов, но только из тех, что есть у компании.
     @Test
     void anEmployeeSeesOnlyTheMerchantsOfItsAssignedTerminals_withinTheCompanyLogin() {
         when(companies.providerLoginOf("comp-01")).thenReturn(List.of("MultiMerchantSys/bazarstore@company.com"));
@@ -92,8 +88,7 @@ class EcomScopeServiceTest {
         Assertions.assertEquals(List.of("M-2"), scope.merchantRids());
     }
 
-    // Без назначений — пустая выписка, и слепок логинов не спрашивается: пустой список не должен стать «всей
-    // компанией».
+    // Нет назначений — пустая выписка, а не вся компания.
     @Test
     void anEmployeeWithoutAssignments_hasAnEmptyScope() {
         when(employeeMerchants.assignedMerchantRids("u-7", "comp-01")).thenReturn(List.of());
@@ -105,7 +100,7 @@ class EcomScopeServiceTest {
         verify(providerLogins, never()).findLinkedMerchantRids(any());
     }
 
-    // Отказ — с записью в журнал: роль компании без компании — сбой заведения учётки, его ищут по журналу.
+    // Роль компании без компании — отказ с записью в журнал.
     @Test
     void aRoleWithoutACompanyIsRefused() {
         Assertions.assertThrows(InvalidStateException.class,
@@ -116,7 +111,7 @@ class EcomScopeServiceTest {
                 "Denied: COMPANY_HEAD without a company asked for acquiring transactions");
     }
 
-    // Роль сверяется строго (AGENTS §6): «system_admin» — не администратор, и отказ тоже в журнале.
+    // Роль сверяется точно: «system_admin» — не администратор, отказ тоже в журнале.
     @Test
     void anUnknownRoleIsRefused() {
         Assertions.assertThrows(InvalidStateException.class,

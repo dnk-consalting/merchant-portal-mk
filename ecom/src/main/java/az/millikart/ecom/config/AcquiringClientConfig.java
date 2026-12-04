@@ -7,8 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
-// Клиент провайдера для возврата и списания заказов выписки (Р-124); сам txpg-client бинов не объявляет.
-// Таймауты — как у pbl: таймаут чтения денежного вызова — это неизвестный исход, не отказ.
+// Таймаут денежного вызова — это неизвестный исход, а не отказ.
 @Configuration
 public class AcquiringClientConfig {
 

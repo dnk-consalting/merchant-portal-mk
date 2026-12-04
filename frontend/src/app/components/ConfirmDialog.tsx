@@ -13,17 +13,16 @@ interface ConfirmDialogProps {
   open: boolean;
   title: React.ReactNode;
   question: React.ReactNode;
-  /** Карточка объекта, `Alert`, список меняемых полей — без особых случаев внутри компонента. */
   children?: React.ReactNode;
   confirmLabel: React.ReactNode;
   confirmColor?: 'error' | 'warning' | 'success' | 'primary';
   confirmIcon?: React.ReactNode;
   cancelLabel?: React.ReactNode;
-  /** Запрос идёт: обе кнопки погашены, окно не закрыть кликом мимо. */
+  /** Запрос идёт: обе кнопки погашены, окно не закрыть. */
   busy?: boolean;
   /**
-   * Гасит только подтверждение, уйти из окна можно: повторять нельзя, пока исход денежной операции
-   * не подтверждён (`utils/moneyOperationError.ts`).
+   * Гасит только подтверждение: пока исход денежной операции неизвестен, повторять её нельзя, а закрыть окно
+   * можно.
    */
   confirmDisabled?: boolean;
   maxWidth?: 'xs' | 'sm';
@@ -32,9 +31,8 @@ interface ConfirmDialogProps {
 }
 
 /**
- * Единственное окно подтверждения (P3-5b, AGENTS §10): правила безопасного окна живут только здесь.
- * Обе кнопки гаснут на время запроса — двойной клик не даёт двух запросов; подтверждение —
- * `contained` и цветное. Окна-формы (создание, правка, «поделиться ссылкой») сюда не относятся.
+ * Единственное окно подтверждения, второе не заводить. На время запроса обе кнопки гаснут, чтобы двойной клик не
+ * отправил два запроса.
  */
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   open,
@@ -56,7 +54,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   return (
     <Dialog
       open={open}
-      // Пока идёт запрос, окно не закрыть кликом мимо: кнопки погашены, а окна бы уже не было.
+      // Пока идёт запрос, окно не закрыть кликом мимо.
       onClose={() => { if (!busy) onCancel(); }}
       maxWidth={maxWidth}
       fullWidth
@@ -67,7 +65,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         {children}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
-        {/* Фокус — на безопасной кнопке: Enter по инерции ничего не подтверждает. */}
+        {/* Фокус на безопасной кнопке, чтобы случайный Enter ничего не подтвердил. */}
         <Button onClick={onCancel} variant="outlined" disabled={busy} autoFocus>
           {cancelLabel ?? tObj.common.cancel}
         </Button>

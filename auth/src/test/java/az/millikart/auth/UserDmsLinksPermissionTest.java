@@ -32,9 +32,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-// Р-132: право пользователя создавать DMS-ссылки. По умолчанию разрешено; запрещают только ролям компании —
-// администратор любому, руководитель менеджерам и сотрудникам, себе не меняет. Правка пишется в журнал, а
-// право уходит в access-токен claim'ом dmsLinks: по нему pbl отказывает в DMS-ссылке.
+// Право на DMS-ссылки: кто его меняет, запись в журнале и передача в токене.
 @SpringBootTest
 @AutoConfigureMockMvc
 class UserDmsLinksPermissionTest {
@@ -73,8 +71,7 @@ class UserDmsLinksPermissionTest {
         TerminalFixture.clean(jdbcTemplate);
     }
 
-    // Без поля — разрешено: так заведены все до Р-132, и форма по умолчанию ставит галочку. Запрет при создании
-    // пишется в журнал вместе с ролью.
+    // Без поля право есть; запрет при создании попадает в журнал.
     @Test
     void createdUsers_mayCreateDmsLinksUnlessForbidden() throws Exception {
         create(headToken, "manager@comp01.com", "COMPANY_MANAGER", "comp-01", null)
@@ -88,8 +85,7 @@ class UserDmsLinksPermissionTest {
                 lastDetails(forbidden, "CREATE"));
     }
 
-    // Запрет и разрешение — правкой, с записью «с чего на что». Руководитель себе право не меняет, как роль и
-    // статус: иначе запрет администратора снимался бы одним кликом. Администратор меняет и руководителю.
+    // Руководитель не меняет это право себе, иначе снял бы запрет администратора.
     @Test
     void headChangesItsPeople_butNotItself_andAdminChangesTheHead() throws Exception {
         User manager = saved("manager@comp01.com", "COMPANY_MANAGER", "comp-01");
@@ -108,9 +104,7 @@ class UserDmsLinksPermissionTest {
                 .andExpect(jsonPath("$.dmsLinksAllowed", is(false)));
     }
 
-    // У администратора и аудитора права на DMS нет смысла запрещать: администратор не проверяется вовсе, аудитор
-    // ссылок не создаёт. Запрет им — 400, а ставший такой ролью получает true, чтобы запрет не всплыл при
-    // возврате в компанию незамеченным.
+    // Администратору и аудитору право не запрещают. При смене роли на такую запрет снимается, чтобы не всплыть потом.
     @Test
     void nonCompanyRoles_cannotBeForbidden_andGetTheRightBack() throws Exception {
         create(adminToken, "auditor@millikart.az", "AUDITOR", null, false)
@@ -124,7 +118,7 @@ class UserDmsLinksPermissionTest {
                 .andExpect(jsonPath("$.dmsLinksAllowed", is(true)));
     }
 
-    // Право доходит до сервисов только токеном: вход выдаёт claim из строки пользователя.
+    // Право попадает в токен при входе: другие сервисы узнают о нём только оттуда.
     @Test
     void theAccessToken_carriesTheRight() throws Exception {
         User allowed = saved("allowed@comp01.com", "COMPANY_MANAGER", "comp-01");

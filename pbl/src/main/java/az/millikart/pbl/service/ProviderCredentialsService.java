@@ -9,8 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-// Запросы к провайдеру — от имени компании терминала, не терминала (Р-93). Нет кредов — отказ до
-// провайдера: его InvalidLogin выглядел бы сбоем провайдера.
+// К провайдеру ходим от имени компании, а не терминала. Нет логина или пароля — отказ сразу: ошибка провайдера
+// выглядела бы его сбоем.
 @Service
 public class ProviderCredentialsService {
 
@@ -42,7 +42,7 @@ public class ProviderCredentialsService {
         return new ProviderCredentials(stored.login(), cipher.decrypt(stored.encryptedPassword()));
     }
 
-    // Для кнопок карточки (Р-123): есть ли у компании терминала креды — без расшифровки и без отказа.
+    // Для кнопок: без расшифровки пароля и без отказа.
     public boolean hasCredentials(Terminal terminal) {
         String companyId = terminal.getCompanyId();
         return companyId != null && repository.findByCompanyId(companyId)
@@ -51,8 +51,7 @@ public class ProviderCredentialsService {
                 .isPresent();
     }
 
-    // Без номера терминала провайдер заказ не примет — отказ до него (Р-96). Номера нет у терминалов,
-    // заведённых до Р-96 без справочника.
+    // Без номера терминала провайдер заказ не примет.
     public String terminalRidOf(Terminal terminal) {
         String terminalRid = terminal.getTerminalRid();
         if (terminalRid == null || terminalRid.isBlank()) {

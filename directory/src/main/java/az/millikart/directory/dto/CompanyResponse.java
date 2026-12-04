@@ -6,9 +6,9 @@ public record CompanyResponse(
         String id,
         String name,
         String status,
-        // Только для SYSTEM_ADMIN, остальным — null (Р-93). Пароля в ответе нет вовсе.
+        // Только для SYSTEM_ADMIN, остальным null. Пароля в ответе нет вовсе.
         String providerLogin,
-        // VÖEN (Р-129) — открытый реквизит, его печатает чек; null, пока не задан.
+        // VÖEN — открытый реквизит, печатается на чеке. null, если не задан.
         String taxId,
         String createdBy,
         Instant createdAt,

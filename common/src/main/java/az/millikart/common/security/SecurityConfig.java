@@ -14,12 +14,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
-// Запрет по умолчанию (P1-1): любой путь требует токена, если PublicEndpoints не сказал иного; не
-// возвращать permitAll(). Авторизация (кому что можно) — в сервисах.
+// Без токена закрыто всё, кроме PublicEndpoints; permitAll() не возвращать. Права проверяют сервисы.
 @Configuration
 @EnableWebSecurity
-// Включено, но не используется: @PreAuthorize нет нигде, роли проверяют сервисы. Не считать вторым
-// слоем защиты.
+// @PreAuthorize нигде не используется, роли проверяют сервисы: вторым слоем защиты это не считать.
 @EnableMethodSecurity(prePostEnabled = true)
 public class SecurityConfig {
 
@@ -27,7 +25,7 @@ public class SecurityConfig {
     private final TraceIdFilter traceIdFilter;
     private final SecurityErrorResponder securityErrorResponder;
 
-    // Матчеры springdoc — только при включённом флаге: без него springdoc путей не регистрирует.
+    // Пути springdoc открываем только при включённом флаге.
     private final boolean swaggerEnabled;
 
     public SecurityConfig(JwtAuthFilter jwtAuthFilter,
@@ -43,17 +41,15 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
-                // CSRF выключен: токен — в заголовке Authorization, не в куке, сессии нет — подделывать нечего.
+                // CSRF не нужен: токен в заголовке, а не в куке.
                 .csrf(AbstractHttpConfigurer::disable)
-                // CORS выключен намеренно: SPA и API на одном origin через nginx
-                // (project_docs/guides/deployment_guide.md); включить — пустить чужие origin'ы.
+                // CORS выключен намеренно: фронтенд и API на одном домене. Включить — пустить чужие сайты.
                 .cors(AbstractHttpConfigurer::disable)
-                // Без STATELESS Spring Security кладёт исходный запрос каждого отказа в новую
-                // HTTP-сессию, и сканирование без токена выделяет по сессии на запрос.
+                // Без STATELESS каждый запрос без токена создаёт HTTP-сессию.
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> {
-                    // ERROR-диспатч — внутренний forward на /error: повторная авторизация подменила бы
-                    // ошибку пустым 401. Прямой запрос /error — REQUEST-диспатч и требует токена.
+                    // Внутренний переход на /error: без этого вместо ошибки уйдёт пустой 401. Прямой запрос /error
+                    // требует токена.
                     auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
                     auth.requestMatchers(PublicEndpoints.PUBLIC_API).permitAll();
                     auth.requestMatchers(PublicEndpoints.INFRASTRUCTURE).permitAll();
@@ -62,7 +58,7 @@ public class SecurityConfig {
                     }
                     auth.anyRequest().authenticated();
                 })
-                // Отказы отвечают тем же ErrorResponse, что и фильтр.
+                // Формат ошибки тот же, что у фильтра.
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint(securityErrorResponder)
                         .accessDeniedHandler(securityErrorResponder))
@@ -71,8 +67,7 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // Стоимость — свойством только ради тестов (там 4): в боевых yaml её нет, работает умолчание 10, ниже
-    // не опускать (сторожит ProductionConfigurationTest). Хэши с другой стоимостью по-прежнему проверяются.
+    // Меняется только в тестах (4). В проде 10, ниже не опускать.
     @Bean
     public PasswordEncoder passwordEncoder(@Value("${mp.security.bcrypt-strength:10}") int strength) {
         return new BCryptPasswordEncoder(strength);

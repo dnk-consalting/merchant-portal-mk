@@ -25,7 +25,7 @@ public class PaymentLinkMapper {
                 .toString();
     }
 
-    // Счётчики и lastPaidAt считает сервис (P2-16): маппер в базу не ходит, иначе список — N+1 (P2-15).
+    // В базу отсюда не ходить: в списке это был бы запрос на каждую строку.
     public PaymentLinkResponse toResponse(PaymentLink link, int currentPaymentsCount,
                                           int refundedPaymentsCount, Instant lastPaidAt) {
         CustomerDto customer = null;

@@ -20,21 +20,18 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     List<User> findByStatusAndLastActivityAtBefore(String status, Instant threshold);
 
-    // FOR UPDATE: без блокировки параллельные попытки теряют приращения счётчика неудач, и локаут
-    // Р-28 наступает позже шестой. Держится на время BCrypt одного входа; вторую попытку в тот же логин сюда
-    // не пускает LoginRateLimiter, чтобы она не ждала замок с соединением пула (Р-118).
+    // Без замка параллельные попытки теряют счёт неудач. Вторую попытку в тот же логин раньше отсекает
+    // LoginRateLimiter: иначе она ждала бы замок с занятым соединением.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.username = :username")
     Optional<User> findForLoginByUsername(@Param("username") String username);
 
-    // Логин без загрузки сущности: код второго фактора читает строку только под замком findForLoginByUsername,
-    // иначе счётчик неудач брался бы из снимка до него (Р-141).
+    // Читать только логин, не сущность: иначе счётчик неудач возьмётся из данных, прочитанных до замка.
     @Query("SELECT u.username FROM User u WHERE u.id = :id")
     Optional<String> findUsernameById(@Param("id") UUID id);
 
-    // Нативный SQL: у User нет связи с Company (долг общей базы, AGENTS.md §10). LEFT JOIN — иначе
-    // выпадет админ без компании. id в ORDER BY — уникальный тайбрейкер (P2-1). Каждый LIKE — с
-    // ESCAPE, иначе введённый % вернёт всю таблицу (P3-1).
+    // LEFT JOIN ради админов без компании, id в сортировке — чтобы страницы не пересекались. Без ESCAPE у LIKE ввод
+    // «%» вернёт всю таблицу.
     @Query(value = """
             SELECT u.* FROM users u
             LEFT JOIN companies c ON c.id = u.company_id

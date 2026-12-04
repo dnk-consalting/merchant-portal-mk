@@ -19,14 +19,12 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-// Сводка главной по выписке (Р-91): деньги и статусы — теми же правилами, что страница и /stats выписки,
-// плюс разрезы, которых у /stats нет, — сутки в поясе отчёта и терминалы. Суммы в фикстурах условные.
+// Деньги и статусы на главной считаются так же, как в выписке. Суммы в данных условные.
 class EcomDashboardAccumulatorTest {
 
     private static final ZoneId BAKU = ZoneId.of("Asia/Baku");
 
-    // Оплата одним сообщением, холд без списания и частично возвращённая покупка: оплаченных заказов два
-    // из трёх, среднее — списанное на оплаченный заказ, выручка — за вычетом возврата.
+    // Холд — не оплата, возврат вычитается из выручки, среднее — по оплаченным заказам.
     @Test
     void totalsCountPaidOrdersAndSubtractRefunds() {
         EcomDashboardAccumulator accumulator = accumulate(
@@ -50,8 +48,7 @@ class EcomDashboardAccumulatorTest {
         Assertions.assertEquals(1L, statuses.get("PARTIALLY_REFUNDED"));
     }
 
-    // Р-147: живой холд (Authorized без списания) теперь в выписке и на главной. Он заказ, но не выручка:
-    // ловит сборку, которая сочла бы авторизованную сумму списанной.
+    // Холд без списания — заказ, но не выручка.
     @Test
     void aLiveHoldIsAnOrderButNotRevenue() {
         EcomDashboardAccumulator accumulator = accumulate(
@@ -78,8 +75,7 @@ class EcomDashboardAccumulatorTest {
         Assertions.assertEquals(new BigDecimal("5.00"), only(totals, "USD").netAmount());
     }
 
-    // Сутки — в поясе отчёта: заказ в 23:30 и заказ в 00:30 по Баку — разные дни, хотя в UTC это один день.
-    // Все сутки периода присутствуют, пустые — с нулями.
+    // День считается по Баку, а не по UTC; пустые дни — с нулями.
     @Test
     void daysAreCutInTheReportZone_andEmptyDaysArePresent() {
         Instant beforeMidnight = LocalDate.parse("2026-09-01").atTime(23, 30).atZone(BAKU).toInstant();
@@ -100,7 +96,7 @@ class EcomDashboardAccumulatorTest {
         Assertions.assertEquals(0, days.get(2).orderCount());
     }
 
-    // Пять терминалов с наибольшей выручкой, по убыванию; шестой не попадает. Название — из выписки.
+    // Пять терминалов по убыванию выручки, шестой не попадает.
     @Test
     void topTerminalsAreTheFiveWithTheHighestNet() {
         List<List<TxpgStatementRow>> orders = new ArrayList<>();

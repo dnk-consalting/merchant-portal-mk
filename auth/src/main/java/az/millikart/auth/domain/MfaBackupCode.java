@@ -13,7 +13,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-// Резервный код второго фактора (Р-142): вход без телефона, один раз. В строке только BCrypt-хэш кода.
+// Код одноразовый, в базе только его BCrypt-хэш.
 @Entity
 @Table(name = "mfa_backup_codes")
 @Getter

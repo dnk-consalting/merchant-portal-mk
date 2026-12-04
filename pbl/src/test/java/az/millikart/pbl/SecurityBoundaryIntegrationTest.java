@@ -27,11 +27,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-// P1-1: умолчание перевернули с «разрешено, пока фильтр не возразит» на «нужна аутентификация,
-// если PublicEndpoints не сказал иного». Раньше стоял anyRequest().permitAll(), и единственной
-// преградой была проверка префикса внутри JwtAuthFilter: всё вне /api/v1/, включая actuator и
-// swagger, было публичным. Верни permitAll обратно — первый тест этого класса покраснеет.
-// StubAcquirerConfig здесь не нужен, но оставлен: с ним класс делит Spring-контекст с PaymentLinkIntegrationTest.
+// Всё, что не объявлено публичным, требует входа. StubAcquirerConfig нужен только для общего контекста с другим
+// классом.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(StubAcquirerConfig.class)
@@ -54,10 +51,7 @@ class SecurityBoundaryIntegrationTest {
                 "boundary-head", "boundary-head@test.com", "COMPANY_HEAD", "boundary-company");
     }
 
-    // Сам переворот
-
-    // Главный тест P1-1: незамапленный путь раньше проходил Spring Security нетронутым и падал
-    // только позже, в диспетчере. Теперь отказ наступает до того, как кто-то на него посмотрит.
+    // Даже несуществующий путь без токена — 401: ловит возврат к permitAll.
     @Test
     void unknownPath_withoutToken_returns401() throws Exception {
         mockMvc.perform(get("/some/unmapped/path"))
@@ -66,7 +60,7 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(jsonPath("$.path").value("/some/unmapped/path"));
     }
 
-    // С токеном того же пути просто нет: 401 выше — про учётные данные, а не про маршрутизацию.
+    // С токеном — 404: пути действительно нет.
     @Test
     void unknownPath_withToken_returns404() throws Exception {
         mockMvc.perform(get("/some/unmapped/path").header(HttpHeaders.AUTHORIZATION, headToken))
@@ -74,16 +68,13 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(jsonPath("$.status").value(404));
     }
 
-    // Запрет по умолчанию покрывает методы и префиксы, о которых никто не думал, не только GET.
     @Test
     void unknownPathUnderApiPrefix_withoutToken_returns401() throws Exception {
         mockMvc.perform(post("/api/v2/anything").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
     }
 
-    // Actuator на публичном порту проверяет ManagementPortIntegrationTest — на настоящем порту, а не под MockMvc.
-
-    // Swagger выключен, пока не поднят флаг
+    // Actuator на основном порту проверяет ManagementPortIntegrationTest.
 
     @Test
     void swaggerUi_withFlagOff_returns404() throws Exception {
@@ -97,15 +88,11 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
-    // Анонимно те же пути не доходят даже до «не найдено».
     @Test
     void apiDocs_withFlagOff_withoutToken_returns401() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isUnauthorized());
     }
-
-    // Публичные пути продолжают работать. Открытие ссылки без токена сверяет адресом целиком
-    // PaymentLinkIntegrationTest.openPaymentLink_redirectsToProvider.
 
     @Test
     void redirectPage_withoutToken_stillRenders() throws Exception {
@@ -114,17 +101,14 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(content().string(containsString("unavailable")));
     }
 
-    // Намеренное ужесточение. Старая проверка звучала как «под /api/v1/payment-links/ и кончается
-    // на /open» и совпадала на любой глубине; теперь шаблон требует ровно один сегмент, как и сам
-    // маппинг /{id}/open. Лишний сегмент больше не способ дойти куда-то анонимно.
+    // Без токена открыт только адрес с одним сегментом: лишний сегмент не должен обходить проверку.
     @Test
     void openWithExtraPathSegment_withoutToken_returns401() throws Exception {
         mockMvc.perform(get("/api/v1/payment-links/a/b/open"))
                 .andExpect(status().isUnauthorized());
     }
 
-    // Обратная сторона: законная форма из одного сегмента анонимна даже для несуществующего id — и кнопка
-    // оплаты (POST), и страница ссылки (GET, Р-143).
+    // Сама страница ссылки и кнопка оплаты открыты без токена, даже если ссылки нет.
     @Test
     void openWithSingleSegment_withoutToken_isNotRejectedBySecurity() throws Exception {
         mockMvc.perform(post("/api/v1/payment-links/{id}/open", UUID.randomUUID()))
@@ -135,17 +119,14 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(content().string(containsString("not available")));
     }
 
-    // Один формат отказа, кто бы его ни выдал
-
-    // 401 от JwtAuthFilter и 401 от entry point Spring Security обязаны быть неотличимы: те же
-    // поля, тот же порядок, те же значения, то же представление времени.
+    // Отказ фильтра и отказ Spring Security должны выглядеть одинаково.
     @Test
     void errorResponseShape_isConsistent() throws Exception {
-        // Отказ от JwtAuthFilter: замапленный защищённый путь без заголовка Authorization.
+        // Отказ фильтра.
         JsonNode fromFilter = body(mockMvc.perform(get("/api/v1/payment-links"))
                 .andExpect(status().isUnauthorized()));
 
-        // Отказ от Spring Security: здесь ничего не замаплено, фильтр не отрабатывает.
+        // Отказ Spring Security.
         JsonNode fromSecurity = body(mockMvc.perform(get("/some/unmapped/path"))
                 .andExpect(status().isUnauthorized()));
 
@@ -162,15 +143,12 @@ class SecurityBoundaryIntegrationTest {
         Assertions.assertEquals("/api/v1/payment-links", fromFilter.get("path").asText());
         Assertions.assertEquals("/some/unmapped/path", fromSecurity.get("path").asText());
 
-        // Оба проходят через ObjectMapper приложения, поэтому оба — текст ISO-8601, а не сырое
-        // число эпохи у одного из них.
+        // Время в обоих ответах — текст, а не число.
         Assertions.assertTrue(fromFilter.get("timestamp").isTextual());
         Assertions.assertTrue(fromSecurity.get("timestamp").isTextual());
         Assertions.assertDoesNotThrow(() -> Instant.parse(fromFilter.get("timestamp").asText()));
         Assertions.assertDoesNotThrow(() -> Instant.parse(fromSecurity.get("timestamp").asText()));
     }
-
-    // Хелперы
 
     private JsonNode body(ResultActions actions) throws Exception {
         return objectMapper.readTree(actions.andReturn().getResponse().getContentAsString());

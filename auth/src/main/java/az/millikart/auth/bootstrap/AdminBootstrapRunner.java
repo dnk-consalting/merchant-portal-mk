@@ -18,16 +18,15 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
-// Первый SYSTEM_ADMIN установки — из переменных окружения, не из миграции: миграция одна на все
-// установки и видна всем с доступом к репозиторию (P0-6). Только при auth.bootstrap.enabled=true и
-// пустой таблице users: удалённого админа не воскресит, существующего не перезапишет.
+// Первый администратор берётся из переменных окружения: миграция одна на все установки и видна всем, у кого есть
+// репозиторий.
 @Component
 @ConditionalOnProperty(name = "auth.bootstrap.enabled", havingValue = "true")
 public class AdminBootstrapRunner implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(AdminBootstrapRunner.class);
 
-    // Вход требует email (LoginRequest), иначе админ не войдёт. Намеренно слабо: ловит опечатку, не RFC 5322.
+    // Логин должен быть email, иначе админ не войдёт. Проверка простая, ловит только опечатки.
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     private static final String HOW_TO_FIX = """
@@ -74,25 +73,23 @@ public class AdminBootstrapRunner implements ApplicationRunner {
                 .role(Role.SYSTEM_ADMIN.name())
                 .companyId(null)
                 .status("ACTIVE")
-                // Пароль знает тот, кто ставил систему: сменить при первом входе (Р-100).
+                // Пароль знает тот, кто ставил систему, поэтому его меняют при первом входе.
                 .passwordChangeRequired(true)
                 .build();
         admin = userRepository.save(admin);
 
-        // Актор — system (P2-14). Вне транзакции: AuditLogWriter с fallbackExecution=true пишет запись
-        // сразу, не дожидаясь коммита.
+        // Транзакции здесь нет, поэтому запись журнала ложится сразу.
         eventPublisher.publishEvent(AuditEvent.of(AuditEntity.USER, admin.getId().toString(), AuditAction.CREATE,
                 "system", null,
                 "Admin bootstrap created the first SYSTEM_ADMIN " + admin.getUsername()));
 
-        // WARN — чтобы создание админа было видно в консоли. Пароль не логируется.
+        // WARN, чтобы создание админа было видно в консоли. Пароль не логировать.
         log.warn("Admin bootstrap created SYSTEM_ADMIN '{}' (id={}). "
                         + "Set AUTH_BOOTSTRAP_ENABLED=false and unset BOOTSTRAP_ADMIN_PASSWORD before the next start.",
                 admin.getUsername(), admin.getId());
     }
 
-    // Лучше не стартовать, чем создать слабого или неработоспособного админа. Политика пароля —
-    // только PasswordConstraintValidator, здесь её не переписывать.
+    // Лучше не запуститься, чем создать слабого админа. Правила пароля — только в PasswordConstraintValidator.
     private void validate(String cleanUsername) {
         if (cleanUsername.isEmpty() || password == null || password.isBlank()) {
             throw new IllegalStateException(

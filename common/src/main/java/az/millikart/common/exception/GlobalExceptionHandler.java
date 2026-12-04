@@ -31,7 +31,7 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    // Маркер мониторинга: движение денег с неизвестным исходом, человек сверяет его с эквайером.
+    // Для мониторинга: исход денежной операции неизвестен, его сверяют с эквайером вручную.
     private static final String PAYMENT_OUTCOME_UNKNOWN_MARKER = "PAYMENT_OUTCOME_UNKNOWN";
 
     private static final Pattern SIMPLE_FIELD_NAME = Pattern.compile("[A-Za-z0-9_]{1,64}");
@@ -49,7 +49,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), request);
     }
 
-    // Retry-After у 400 — только у отказа, который сам называет срок: блокировка учётки после неудач (Р-145).
+    // Retry-After есть только у отказа со сроком: блокировки учётки после неудач.
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException ex, HttpServletRequest request) {
         ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.BAD_REQUEST);
@@ -59,8 +59,7 @@ public class GlobalExceptionHandler {
         return response.body(body(HttpStatus.BAD_REQUEST, ex.getMessage(), ex.getCode(), request));
     }
 
-    // 502, а не 400: 400 сказал бы мерчанту, что операцию безопасно повторить, а у эквайера она могла
-    // пройти. Следующий шаг — проверить статус, а не повторять.
+    // 502, а не 400: операция могла пройти, повторять её нельзя. Сначала проверить статус.
     @ExceptionHandler(PaymentOutcomeUnknownException.class)
     public ResponseEntity<ErrorResponse> handlePaymentOutcomeUnknown(PaymentOutcomeUnknownException ex,
                                                                      HttpServletRequest request) {
@@ -81,7 +80,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), request);
     }
 
-    // Тело 429 без счётчиков и порогов: иначе вызывающий держится прямо под лимитом.
+    // Счётчики и пороги в ответ не писать: по ним подстроятся под лимит.
     @ExceptionHandler(TooManyRequestsException.class)
     public ResponseEntity<ErrorResponse> handleTooManyRequests(TooManyRequestsException ex, HttpServletRequest request) {
         long retryAfterSeconds = retryAfterSeconds(ex.getRetryAfter());
@@ -91,7 +90,7 @@ public class GlobalExceptionHandler {
                 .body(body(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), ex.getCode(), request));
     }
 
-    // Не меньше 1: 0 читается как «повторяй сейчас».
+    // Не меньше 1: ноль значит «повторяй сейчас».
     private static long retryAfterSeconds(Duration retryAfter) {
         return Math.max(1, retryAfter.toSeconds());
     }
@@ -101,17 +100,15 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, "The resource was updated concurrently, please retry", request);
     }
 
-    // Блокировка строки занята другим запросом (NOWAIT в pbl): до эквайера этот запрос не дошёл,
-    // повтор безопасен — поэтому 409, а не 500.
+    // Строка занята другим запросом: до эквайера этот не дошёл, повторить безопасно, поэтому 409.
     @ExceptionHandler(PessimisticLockingFailureException.class)
     public ResponseEntity<ErrorResponse> handlePessimisticLock(PessimisticLockingFailureException ex, HttpServletRequest request) {
         log.info("Refused {} {}: the row is locked by a concurrent request", request.getMethod(), request.getRequestURI());
         return build(HttpStatus.CONFLICT, "The resource is being changed by another request, please retry", request);
     }
 
-    // Ограничение базы — ошибка клиента, а не сбой: гонка «проверил — вставил» или значение, которое не
-    // остановила проверка DTO (DB-CONSTRAINT-500). Класс 22 (длина, формат) — 400, остальное — 409. Текст
-    // драйвера цитирует значения: ни в ответ, ни в лог, только SQLState и имя ограничения.
+    // Отказ базы из-за данных — ошибка клиента: 400 или 409. Текст драйвера не отдавать и не логировать: в нём бывают
+    // значения.
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
         String sqlState = sqlStateOf(ex);
@@ -132,7 +129,7 @@ public class GlobalExceptionHandler {
         return "?";
     }
 
-    // Имя ограничения Hibernate у H2 вырезает из текста драйвера, и в нём бывают значения: в лог — только простое.
+    // В имени ограничения бывают значения: в лог — только простое имя.
     private static String constraintNameOf(Throwable ex) {
         for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
             if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
@@ -155,8 +152,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, message, request);
     }
 
-    // Нет обязательного параметра или он не того типа — ошибка клиента, 400 (Р-103). Имя параметра —
-    // в ответ, присланное значение не отражаем.
+    // Имя параметра называем, присланное значение в ответ не кладём.
     @ExceptionHandler(org.springframework.web.bind.MissingServletRequestParameterException.class)
     public ResponseEntity<ErrorResponse> handleMissingParameter(
             org.springframework.web.bind.MissingServletRequestParameterException ex, HttpServletRequest request) {
@@ -171,8 +167,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Parameter '" + ex.getName() + "' has an invalid value", request);
     }
 
-    // Сообщение Jackson цитирует кусок тела: пароль без кавычек ушёл бы в лог (P0-9). В лог — только вид
-    // ошибки, место и имя поля.
+    // Сообщение Jackson в лог не писать: в нём может быть пароль.
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleHttpMessageNotReadable(
             org.springframework.http.converter.HttpMessageNotReadableException ex,
@@ -198,7 +193,7 @@ public class GlobalExceptionHandler {
         return where.toString();
     }
 
-    // Ключ у Map-поля — ввод клиента: в лог только простое имя.
+    // Ключ Map присылает клиент: в лог — только простое имя.
     private static String fieldName(JsonMappingException.Reference reference) {
         String name = reference.getFieldName();
         if (name == null) {
@@ -207,8 +202,7 @@ public class GlobalExceptionHandler {
         return SIMPLE_FIELD_NAME.matcher(name).matches() ? name : "?";
     }
 
-    // Путь без обработчика — 404, а не 500 с ERROR за опечатку в URL. Сюда же попадают actuator и
-    // выключенный springdoc на рабочем порту (P1-1).
+    // Неизвестный путь — 404, а не 500. Сюда же попадают actuator и выключенный springdoc на рабочем порту.
     @ExceptionHandler({
             org.springframework.web.servlet.resource.NoResourceFoundException.class,
             org.springframework.web.servlet.NoHandlerFoundException.class
@@ -218,7 +212,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, "Endpoint not found", request);
     }
 
-    // Верный путь, неверный метод — 405, а не 500 со стектрейсом. Allow на 405 требует RFC 9110.
+    // Неверный метод — 405, а не 500; заголовок Allow требует RFC 9110.
     @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ErrorResponse> handleMethodNotSupported(
             org.springframework.web.HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
@@ -237,7 +231,7 @@ public class GlobalExceptionHandler {
         return response.body(body(HttpStatus.METHOD_NOT_ALLOWED, message, request));
     }
 
-    // Тело, которое эндпоинт не читает (form-post, нет Content-Type), — ошибка клиента: 415, а не 500.
+    // Неподходящий Content-Type — ошибка клиента: 415, а не 500.
     @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(
             org.springframework.web.HttpMediaTypeNotSupportedException ex, HttpServletRequest request) {
@@ -247,9 +241,8 @@ public class GlobalExceptionHandler {
                         + " is not supported by this endpoint; send application/json", request);
     }
 
-    // Клиент не принимает JSON (Accept): ошибка клиента, 406, а не 500 «сбой у нас» — при возврате или списании
-    // метод уже выполнен, и 500 читался бы как «повторите» (NOT-ACCEPTABLE-ERROR). Тело не пишем: JSON этот
-    // клиент не примет, и запись тела упала бы снова. Значение Accept — ввод клиента, в лог не идёт.
+    // 406, а не 500: возврат уже мог пройти, а 500 читается как «повторите». Тело не писать: JSON клиент не примет.
+    // Accept в лог не класть.
     @ExceptionHandler(org.springframework.web.HttpMediaTypeNotAcceptableException.class)
     public ResponseEntity<Void> handleMediaTypeNotAcceptable(
             org.springframework.web.HttpMediaTypeNotAcceptableException ex, HttpServletRequest request) {
@@ -275,7 +268,6 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(status).body(body(status, message, request));
     }
 
-    // Единая форма любого ответа об ошибке.
     private ErrorResponse body(HttpStatus status, String message, HttpServletRequest request) {
         return body(status, message, null, request);
     }

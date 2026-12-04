@@ -8,8 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-// Ночная проверка цепочки журнала (Р-138, PCI DSS 10.3.4): правка журнала мимо приложения поднимает тревогу —
-// ERROR с маркером AUDIT_CHAIN_BROKEN и запись UNRESOLVED, не дожидаясь, пока кто-то нажмёт кнопку.
+// Ночная проверка журнала (PCI DSS 10.3.4): правку мимо приложения надо заметить, не дожидаясь нажатия кнопки.
 @Component
 @ConditionalOnProperty(name = "mp.audit.integrity.enabled", havingValue = "true", matchIfMissing = true)
 public class AuditIntegrityScheduler {

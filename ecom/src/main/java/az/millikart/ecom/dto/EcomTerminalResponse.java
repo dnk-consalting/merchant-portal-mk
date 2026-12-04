@@ -1,7 +1,6 @@
 package az.millikart.ecom.dto;
 
-// Мерчант скоупа для фильтра выписки (Р-97). Мерчанта без строки в provider_terminals название — из
-// слепка логинов, номера и логина у него нет.
+// Если мерчанта нет в слепке терминалов, название берётся из слепка логинов, номера и логина нет.
 public record EcomTerminalResponse(
         String merchantRid,
         String title,

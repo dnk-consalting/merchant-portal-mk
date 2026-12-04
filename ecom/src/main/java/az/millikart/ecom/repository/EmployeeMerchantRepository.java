@@ -7,16 +7,14 @@ import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
 
-// Мерчанты терминалов, назначенных сотруднику (Р-131). user_terminals и terminals — чужие таблицы (auth,
-// directory): нативный запрос, а не сущность. ecom стартует после directory (AGENTS §4) — таблицы на месте.
+// Таблицы чужие, поэтому нативный запрос, а не сущность.
 @Repository
 public class EmployeeMerchantRepository {
 
     @PersistenceContext
     private EntityManager entityManager;
 
-    // Только терминалы его компании: перенесённый из скоупа выпадает сам. Терминал без merchant_rid выписке
-    // ничего не даёт. userId не UUID — назначений нет: пусто, а не «вся компания».
+    // Только терминалы его компании. Если userId не UUID, список пуст, а не «вся компания».
     public List<String> assignedMerchantRids(String userId, String companyId) {
         UUID id = parse(userId);
         if (id == null || companyId == null) {

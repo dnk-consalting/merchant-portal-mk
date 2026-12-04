@@ -38,8 +38,7 @@ dependencies {
     runtimeOnly 'com.h2database:h2'
     annotationProcessor "org.projectlombok:lombok:${lombokVersion}"
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    // Тесты схемы, миграций и конкурентности идут на настоящей PostgreSQL в контейнере:
-    // H2 в режиме совместимости их вопросы не проверяет. См. common PostgresTestContainer.
+    // Миграции и блокировки проверяем на настоящей PostgreSQL: H2 ведёт себя иначе.
     testImplementation testFixtures(project(':common'))
 }
 

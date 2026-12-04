@@ -29,11 +29,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// Чтение после P2-2: фильтрация и постраничность — на стороне БД, порядок всегда от новых к
-// старым, а скоуп по компании держится ровно так же, как прежний фильтр в памяти.
-//
-// Сортировка, срезы по времени и поиск через LIKE: у PostgreSQL здесь своя локаль и своя
-// работа с временными типами, и проверять их на H2 значит проверять другую СУБД.
+// Чтение журнала: фильтры, страницы и права по компании. Нужна PostgreSQL: у H2 другие сортировка, поиск и время.
 @PostgresIntegrationTest
 public class AuditLogQueryTest {
 
@@ -58,7 +54,7 @@ public class AuditLogQueryTest {
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
-    // Пишущая сторона журнала из common — та, что у приложения.
+    // Репозиторий записи, которым пользуется приложение.
     @Autowired
     private AuditLogRepository journal;
 
@@ -82,8 +78,7 @@ public class AuditLogQueryTest {
         headTokenCompany2 = "Bearer " + jwtProvider.generateToken("222", "head@comp2.com", "COMPANY_HEAD", "comp-02");
     }
 
-    // Проверяется чтение, а не запись, поэтому запись кладётся напрямую. Пауза держит created_at
-    // строго возрастающим даже на грубых часах, иначе порядок от новых к старым неоднозначен.
+    // Пауза нужна, чтобы время записей различалось и порядок был однозначным.
     private AuditLog seed(String entityType, String entityId, String action, String companyId) {
         AuditLog saved = auditLogRepository.saveAndFlush(AuditLog.builder()
                 .entityType(entityType)
@@ -100,8 +95,7 @@ public class AuditLogQueryTest {
         return saved;
     }
 
-    // Р-42 на настоящей базе: save пишущей стороны на записи с id существующей делал merge и переписывал её.
-    // Отказ или молчаливый пропуск — оба годятся; изменённая строка — нет.
+    // save с существующим id не должен переписать запись журнала.
     @Test
     public void savingARecordWithAnExistingId_neverRewritesTheJournal() {
         AuditLog original = seed("TERMINAL", "42", "CREATE", "comp-01");
@@ -109,13 +103,13 @@ public class AuditLogQueryTest {
                 .entityType("TERMINAL").entityId("42").action("CREATE")
                 .performedBy("forger@test").companyId("comp-01").details("forged")
                 .build();
-        // Билдер id не задаёт; подделка идёт в обход — как пошёл бы рефакторинг, вернувший его.
+        // Билдер id не задаёт, поэтому ставим его через рефлексию.
         ReflectionTestUtils.setField(forged, "id", original.getId());
 
         try {
             journal.save(forged);
         } catch (RuntimeException refused) {
-            // отказ Hibernate тоже оставляет журнал целым
+            // Отказ Hibernate тоже подходит: запись цела.
         }
 
         assertThat(jdbcTemplate.queryForMap("SELECT performed_by, details FROM audit_logs WHERE id = ?", original.getId()))
@@ -123,7 +117,7 @@ public class AuditLogQueryTest {
                 .containsEntry("details", null);
     }
 
-    // Загруженная запись, изменённая в памяти (рефлексией или вернувшимся сеттером), в базу не уходит: @Immutable.
+    // Изменение загруженной записи не уходит в базу.
     @Test
     public void aLoadedRecordChangedInMemory_isNotWrittenBack() {
         AuditLog original = seed("TERMINAL", "43", "CREATE", "comp-01");
@@ -138,8 +132,6 @@ public class AuditLogQueryTest {
                 .isEqualTo("seeder@test");
     }
 
-    // 8. Фильтр в БД делает ровно то же, что делал фильтр в памяти
-
     @Test
     public void entityFilter_forCompanyHead_matchesFormerInMemoryFiltering() throws Exception {
         seed("TERMINAL", "777", "CREATE", "comp-01");
@@ -148,7 +140,7 @@ public class AuditLogQueryTest {
         seed("COMPANY", "comp-01", "CREATE", "comp-01");
         seed("TERMINAL", "777", "CREATE", "comp-02");
 
-        // Нижний регистр намеренно: прежний фильтр в памяти сравнивал через equalsIgnoreCase.
+        // Фильтр не зависит от регистра.
         mockMvc.perform(get("/api/v1/audit-logs")
                         .param("entityType", "terminal")
                         .param("entityId", "777")
@@ -162,7 +154,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.content[1].action", Matchers.is("CREATE")));
     }
 
-    // 9. Чужие записи не видны даже при точном совпадении entityId
+    // Чужие записи не видны даже при точном совпадении entityId.
 
     @Test
     public void companyHead_doesNotSeeForeignRecords_evenWithExactEntityId() throws Exception {
@@ -176,8 +168,6 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.content", Matchers.hasSize(0)))
                 .andExpect(jsonPath("$.totalElements", Matchers.is(0)));
     }
-
-    // 10. Постраничность: страницы не пересекаются, итоги верны
 
     @Test
     public void pagination_pagesAreDisjoint_andTotalsAreCorrect() throws Exception {
@@ -199,8 +189,6 @@ public class AuditLogQueryTest {
         assertThat(firstPage.get("size").asInt()).isEqualTo(10);
     }
 
-    // 11. Порядок: всегда от новых к старым
-
     @Test
     public void order_isNewestFirst() throws Exception {
         seed("TERMINAL", "oldest", "CREATE", "comp-01");
@@ -219,10 +207,7 @@ public class AuditLogQueryTest {
         }
     }
 
-    // Параметры страницы зажимаются, а не передаются как есть: PageRequest.of бросает на page < 0
-    // и size < 1, обработчика у этого исключения нет, и опечатка в query вернулась бы 500 со
-    // стектрейсом. Верхняя граница нужна по другой причине: audit_logs только растёт, и size без
-    // потолка — это просьба загрузить весь журнал в heap.
+    // Неверные page и size исправляются, а не дают 500; огромный size загрузил бы в память весь журнал.
     @Test
     public void pagingParameters_areClamped_notRejectedWithAnError() throws Exception {
         for (int i = 0; i < 3; i++) {
@@ -244,8 +229,6 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.size", Matchers.is(200)));
     }
 
-    // 12. AUDITOR видит записи всех компаний
-
     @Test
     public void auditor_seesRecordsOfAllCompanies() throws Exception {
         seed("TERMINAL", "111", "CREATE", "comp-01");
@@ -259,8 +242,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.totalElements", Matchers.is(3)));
     }
 
-    // P3-1, D.1: регресс тихого «фильтра только парой» — entityType без entityId раньше
-    // игнорировался и возвращался весь журнал. Теперь каждый из двух фильтрует сам по себе.
+    // entityType и entityId фильтруют и по отдельности.
     @Test
     public void entityTypeAlone_andEntityIdAlone_eachFilterOnTheirOwn() throws Exception {
         seed("TERMINAL", "777", "CREATE", "comp-01");
@@ -281,10 +263,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.content[0].entityId", Matchers.is("777")));
     }
 
-    // P3-1, D.3: одна операция пишет несколько событий в одну миллисекунду, так что одинаковый
-    // created_at — норма, а не край. При сортировке только по createdAt порядок свой на каждый
-    // запрос, и строка попадает то на две страницы, то ни на одну. Довесок id DESC делает порядок
-    // полным: пять строк с одним временем при size=2 обязаны вернуться ровно по разу.
+    // У записей бывает одинаковое время: без сортировки ещё и по id строка попадёт на две страницы или ни на одну.
     @Test
     public void equalCreatedAt_doesNotDuplicateOrLoseRowsAcrossPages() throws Exception {
         Instant sameMoment = Instant.parse("2026-08-24T10:00:00Z");
@@ -304,9 +283,7 @@ public class AuditLogQueryTest {
         assertThat(seenIds).as("every row exactly once, none twice, none lost").hasSize(5);
     }
 
-    // P3-1, D.2: search, outcome и диапазон created_at
-
-    // SEARCH-CASE: поиск по журналу — Criteria, свой путь к lower(); «İlham» в details должен находиться так же.
+    // Поиск по журналу тоже находит «İlham» с заглавной «İ».
     @Test
     public void search_findsAzerbaijaniCapitalsInTheDetails() throws Exception {
         seedFull("COMPANY", "c-az", "UPDATE", "comp-01", "bob@comp1.com", "Renamed to İlham Ticarət");
@@ -339,7 +316,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.totalElements", Matchers.is(1)))
                 .andExpect(jsonPath("$.content[0].entityId", Matchers.is("c-1")));
 
-        // Пустой search значит «без поиска», а не «ничего не нашлось».
+        // Пустой поиск возвращает все записи.
         mockMvc.perform(get("/api/v1/audit-logs")
                         .param("search", "   ")
                         .header(HttpHeaders.AUTHORIZATION, adminToken))
@@ -347,7 +324,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.totalElements", Matchers.is(2)));
     }
 
-    // «haus» — ловушка: неэкранированный h_u поймал бы и её, поэтому её отсутствие и есть проверка.
+    // _ ищется буквально: «haus» по запросу h_u находиться не должен.
     @Test
     public void searchWildcards_percentAndUnderscore_areLiteral() throws Exception {
         seedFull("TERMINAL", "pct", "CREATE", "comp-01", "seeder@test", "Discount 100% applied");
@@ -369,7 +346,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.content[0].entityId", Matchers.is("und")));
     }
 
-    // Скоуп по компании остаётся жёстким предикатом: поиск по тексту чужой записи не найдёт ничего.
+    // Поиск не находит записи чужой компании.
     @Test
     public void search_doesNotBypassTheCompanyScope() throws Exception {
         seedFull("TERMINAL", "f-1", "CREATE", "comp-02", "head@comp2.com", "unique foreign words");
@@ -396,8 +373,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.totalElements", Matchers.is(1)))
                 .andExpect(jsonPath("$.content[0].entityId", Matchers.is("denied-1")));
 
-        // Неизвестное enum значение вырождается в «без фильтра»: параметры здесь приводятся, а не
-        // отвергаются.
+        // Неизвестное значение значит «без фильтра», а не ошибка.
         mockMvc.perform(get("/api/v1/audit-logs")
                         .param("outcome", "WHATEVER")
                         .header(HttpHeaders.AUTHORIZATION, adminToken))
@@ -405,8 +381,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.totalElements", Matchers.is(2)));
     }
 
-    // Действие — точное равенство кода в любом регистре; пользователь — часть логина без учёта регистра, с
-    // буквальными % и _ (SearchTerms): иначе «%» в поле выдал бы все записи.
+    // Действие ищется точно, пользователь — по части логина; «%» не должен выдать все записи.
     @Test
     public void actionAndPerformedByFilters_narrowTheJournal() throws Exception {
         seedFull("USER", "u-1", "UPDATE", "comp-01", "Head@Comp1.com", "Changed role");
@@ -431,8 +406,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.totalElements", Matchers.is(0)));
     }
 
-    // Этап 2: запись несёт traceId запроса — из заголовка X-Trace-Id или выданный фильтром, — ответ его отдаёт, а
-    // общий поиск находит запись по нему: от записи журнала — к строкам логов сервиса и обратно.
+    // По traceId из ответа находится запись журнала.
     @Test
     public void aRecord_carriesTheTraceIdOfItsRequest_andSearchFindsIt() throws Exception {
         String employeeToken = "Bearer " + jwtProvider.generateToken("777", "clerk@comp1.com", "COMPANY_EMPLOYEE", "comp-01");
@@ -450,7 +424,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.content[0].traceId", Matchers.is("trace-journal-42")));
     }
 
-    // Р-137: «Требует внимания» — неподтверждённое и признаки атаки на вход; обычный отказ и успех туда не попадают.
+    // «Требует внимания» — неподтверждённое и признаки атаки на вход, но не обычные отказы.
     @Test
     public void attentionFilter_keepsUnresolvedAndSignInAttacks() throws Exception {
         seed("USER", "u-ok", "UPDATE", "comp-01");
@@ -471,8 +445,7 @@ public class AuditLogQueryTest {
         org.assertj.core.api.Assertions.assertThat(body).contains("stolen", "money-unknown").doesNotContain("login-denied", "u-ok");
     }
 
-    // Р-137: выгрузка — CSV с BOM и точкой с запятой, старые записи раньше, в скоупе роли; значение с разделителем —
-    // в кавычках, начало формулы — с апострофом (CSV-инъекция). Сама выгрузка — запись EXPORT в журнале.
+    // Выгрузка CSV не выходит за права роли, не запускает формулы в Excel и сама пишется в журнал.
     @Test
     public void export_isACsvOfTheScopedJournal_andIsItselfJournaled() throws Exception {
         seedFull("USER", "first", "UPDATE", "comp-01", "head@comp1.com", "Changed role; status");
@@ -503,7 +476,7 @@ public class AuditLogQueryTest {
                 .startsWith("Exported 2 records up to ").endsWith(", filters: companyId=comp-01");
     }
 
-    // Р-137: выгружать журнал может тот, кто его читает; остальным — 403 с отказом EXPORT в журнале.
+    // Выгружает журнал тот, кто его читает; остальным 403 и запись об отказе.
     @Test
     public void export_isRefusedToRolesThatCannotReadTheJournal() throws Exception {
         String employeeToken = "Bearer " + jwtProvider.generateToken("777", "clerk@comp1.com", "COMPANY_EMPLOYEE", "comp-01");
@@ -516,8 +489,7 @@ public class AuditLogQueryTest {
                 .isEqualTo(1);
     }
 
-    // Компанию выбирают администратор и аудитор. Руководителю чужой companyId ничего не открывает: скоуп —
-    // его компания, параметр не применяется.
+    // Чужой companyId руководителю ничего не открывает.
     @Test
     public void companyFilter_forGlobalReadersOnly() throws Exception {
         seed("TERMINAL", "t-1", "CREATE", "comp-01");
@@ -556,7 +528,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.totalElements", Matchers.is(1)))
                 .andExpect(jsonPath("$.content[0].entityId", Matchers.is("old-1")));
 
-        // Голая дата покрывает весь свой UTC-день с обоих концов.
+        // Дата без времени охватывает весь день по UTC.
         mockMvc.perform(get("/api/v1/audit-logs")
                         .param("from", "2026-01-10").param("to", "2026-01-10")
                         .header(HttpHeaders.AUTHORIZATION, adminToken))
@@ -564,7 +536,7 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.totalElements", Matchers.is(1)))
                 .andExpect(jsonPath("$.content[0].entityId", Matchers.is("old-1")));
 
-        // Мусор приводится к «без фильтра», но никогда к 400 или 500.
+        // Неверная дата значит «без фильтра», а не ошибка.
         mockMvc.perform(get("/api/v1/audit-logs")
                         .param("from", "not-a-date")
                         .header(HttpHeaders.AUTHORIZATION, adminToken))
@@ -572,9 +544,6 @@ public class AuditLogQueryTest {
                 .andExpect(jsonPath("$.totalElements", Matchers.is(2)));
     }
 
-    // Фикстуры
-
-    // Запись с актором и details, по которым ищут тесты поиска; outcome остаётся SUCCESS.
     private void seedFull(String entityType, String entityId, String action, String companyId,
                           String performedBy, String details) {
         auditLogRepository.saveAndFlush(AuditLog.builder()
@@ -582,15 +551,14 @@ public class AuditLogQueryTest {
                 .performedBy(performedBy).companyId(companyId).details(details).build());
     }
 
-    // Запись с точным created_at вставляется SQL-ом: CreationTimestamp перебивает всё, что задал
-    // builder, а тесту D.3 нужны несколько строк на одном моменте, чего через сущность не добиться.
+    // Время записи задаём через SQL: @CreationTimestamp перезаписал бы его.
     private void seedAt(String entityId, Instant createdAt) {
         jdbcTemplate.update("""
                 INSERT INTO audit_logs (id, entity_type, entity_id, action, performed_by, company_id, outcome, created_at)
                 VALUES (?, 'TERMINAL', ?, 'CREATE', 'seeder@test', 'comp-01', 'SUCCESS', ?)
                 """,
                 java.util.UUID.randomUUID(), entityId,
-                // В UTC, как пишет Hibernate (AGENTS §11): Timestamp.from кодирует время в поясе JVM.
+                // В UTC, как пишет Hibernate: Timestamp.from взял бы пояс JVM.
                 java.time.LocalDateTime.ofInstant(createdAt, java.time.ZoneOffset.UTC));
     }
 

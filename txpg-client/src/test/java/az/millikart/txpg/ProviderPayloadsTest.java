@@ -19,17 +19,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// P0-9: два взгляда на данные эквайера, которые могут попасть в лог или в базу, без Spring.
-// Пароль заказа едет в query каждого следующего вызова (Р-25) и лежит на верхнем уровне payload
-// (§5.8.3) — эти функции держат его вне лога и вне provider_response. Плюс единственное правило
-// о том, что считать значением в payload (scalarText, P1-8b → P1-16): второй копии быть не должно.
+// Пароль заказа не должен попасть ни в лог, ни в provider_response.
 class ProviderPayloadsTest {
 
     private static final String PASSWORD = "1h1pq153fk8xk";
 
-    // urlForLog
-
-    // Форма любого опроса статуса: сначала пароль, затем константы уровней детализации.
     @Test
     void urlForLog_dropsTheWholeQueryString() {
         String url = "https://api.txpg.example.com/order/11338?password=" + PASSWORD
@@ -42,16 +36,13 @@ class ProviderPayloadsTest {
         assertFalse(logged.contains(PASSWORD), logged);
     }
 
-    // У createEcomOrder нет query: адрес логируется как есть.
     @Test
     void urlForLog_leavesAnAddressWithoutQueryStringAsItIs() {
         assertEquals("https://gateway.txpg.example.com/order",
                 ProviderPayloads.urlForLog("https://gateway.txpg.example.com/order"));
     }
 
-    // Почему выбрасывают весь query, а не маскируют один параметр: replaceQueryParam("password",
-    // "***") добавил бы параметр там, где его не было, и лог утверждал бы, что пароль отправляли
-    // в вызове, который его не слал.
+    // Вырезаем всю строку запроса: замена одного параметра на маску дописала бы пароль туда, где его не было.
     @Test
     void urlForLog_doesNotInventAPasswordMarkerWhereThereWasNoQuery() {
         String logged = ProviderPayloads.urlForLog("https://gateway.txpg.example.com/order");
@@ -60,7 +51,6 @@ class ProviderPayloadsTest {
         assertFalse(logged.contains("?"), logged);
     }
 
-    // Редирект плательщика: адрес HPP с приписанными ?id=…&password=…
     @Test
     void urlForLog_stripsThePayerRedirect() {
         String logged = ProviderPayloads.urlForLog("https://test.millikart.az:8004?id=11338&password=" + PASSWORD);
@@ -68,7 +58,7 @@ class ProviderPayloadsTest {
         assertEquals("https://test.millikart.az:8004", logged);
     }
 
-    // Логирование не имеет права упасть из-за того, что собиралось записать.
+    // Запись в лог не должна падать из-за того, что в неё передали.
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"не-url", "http://", "http://[::1", "   ", "?password=" + PASSWORD})
@@ -76,15 +66,13 @@ class ProviderPayloadsTest {
         assertDoesNotThrow(() -> ProviderPayloads.urlForLog(url));
     }
 
-    // null и "" возвращаются как есть — вырезать в них нечего.
     @Test
     void urlForLog_keepsNullAndEmpty() {
         assertNull(ProviderPayloads.urlForLog(null));
         assertEquals("", ProviderPayloads.urlForLog(""));
     }
 
-    // Неразобранный адрес заменяется заглушкой, а не возвращается как пришёл: строку, которую не
-    // смогли прочитать, нельзя считать свободной от пароля.
+    // Адрес, который не удалось разобрать, в лог не пишем: в нём может быть пароль.
     @ParameterizedTest
     @ValueSource(strings = {"http://", "http://[::1"})
     void urlForLog_unparseableAddress_isAPlaceholderNotTheInput(String url) {
@@ -94,7 +82,6 @@ class ProviderPayloadsTest {
         assertFalse(logged.contains("["), "the raw input must not leak through: " + logged);
     }
 
-    // Что бы парсер ни сделал со строкой, не являющейся URL, секретная часть уцелеть не должна.
     @Test
     void urlForLog_queryOnlyString_losesThePassword() {
         String logged = ProviderPayloads.urlForLog("?password=" + PASSWORD);
@@ -102,8 +89,7 @@ class ProviderPayloadsTest {
         assertFalse(logged.contains(PASSWORD), logged);
     }
 
-    // У opaque URI «query» лежит внутри scheme-specific части, которую replaceQuery из
-    // UriComponentsBuilder не трогает. Сервис такого не логирует, но гарантия держится и здесь.
+    // У таких адресов (opaque URI) replaceQuery не вырезает параметры, а пароль всё равно не должен уцелеть.
     @Test
     void urlForLog_opaqueUri_losesThePasswordToo() {
         String logged = ProviderPayloads.urlForLog("mailto:ops@example.com?password=" + PASSWORD);
@@ -112,9 +98,6 @@ class ProviderPayloadsTest {
         assertFalse(logged.contains("?"), logged);
     }
 
-    // withoutSecrets
-
-    // Объект order из §5.8.3: пароль уходит, всё остальное остаётся, включая вложенное.
     @Test
     void withoutSecrets_removesThePasswordAndKeepsTheRest() {
         Map<String, Object> order = new LinkedHashMap<>();
@@ -136,7 +119,6 @@ class ProviderPayloadsTest {
         assertFalse(cleaned.toString().contains(PASSWORD), cleaned.toString());
     }
 
-    // Вход не меняется: неизменяемая карта обязана работать, а оригинал сохраняет свой ключ.
     @Test
     void withoutSecrets_doesNotModifyTheInput() {
         Map<String, Object> immutable = Map.of("id", 11338L, "password", PASSWORD, "status", "Preparing");
@@ -149,7 +131,6 @@ class ProviderPayloadsTest {
         assertEquals(2, cleaned.size());
     }
 
-    // Payload без этого ключа копируется как есть.
     @Test
     void withoutSecrets_payloadWithoutPassword_isUnchanged() {
         Map<String, Object> tran = Map.of("tran", Map.of("approvalCode", "340775"));
@@ -157,13 +138,12 @@ class ProviderPayloadsTest {
         assertEquals(tran, ProviderPayloads.withoutSecrets(tran));
     }
 
-    // Оборонительно: отсутствующий payload не бросает и остаётся отсутствующим.
     @Test
     void withoutSecrets_null_doesNotThrow() {
         assertNull(assertDoesNotThrow(() -> ProviderPayloads.withoutSecrets(null)));
     }
 
-    // Копия — рабочая карта: сервисы кладут поверх неё свои маркеры.
+    // Копия должна быть изменяемой: сервисы дописывают в неё свои отметки.
     @Test
     void withoutSecrets_returnsAMutableCopy() {
         Map<String, Object> cleaned = ProviderPayloads.withoutSecrets(Map.of("status", "Preparing"));
@@ -172,9 +152,6 @@ class ProviderPayloadsTest {
         assertEquals("NON_FINAL", cleaned.get("mpStatusOutcome"));
     }
 
-    // scalarText
-
-    // Значения из самого контракта: идентификаторы — строки.
     @Test
     void scalarText_keepsAString() {
         assertEquals("220613334596244733", ProviderPayloads.scalarText("220613334596244733"));
@@ -182,7 +159,6 @@ class ProviderPayloadsTest {
         assertEquals("Purchase - Void", ProviderPayloads.scalarText("Purchase - Void"));
     }
 
-    // Шлюз, сериализующий идентификатор числом, всё равно называет операцию.
     @ParameterizedTest
     @MethodSource("numbers")
     void scalarText_keepsANumberAsText(Number value, String expected) {
@@ -196,7 +172,6 @@ class ProviderPayloadsTest {
                 Arguments.of(new BigDecimal("629677123123123123"), "629677123123123123"));
     }
 
-    // Пробельная строка — отсутствие: пустой id ничего не идентифицирует.
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {" ", "   ", "\t"})
@@ -204,9 +179,7 @@ class ProviderPayloadsTest {
         assertNull(ProviderPayloads.scalarText(value));
     }
 
-    // Структура вместо значения — «нет значения», а не java-представление: String.valueOf карты
-    // дал бы непустое "{a=1}", которое однажды сошло за подтверждённую денежную операцию (P1-8b),
-    // а теперь показалось бы как RRN на экране мерчанта (P1-16).
+    // Объект вместо значения — это «нет значения». Иначе текст "{a=1}" сойдёт за номер подтверждённой операции.
     @ParameterizedTest
     @MethodSource("structures")
     void scalarText_structureOrBoolean_isAbsent(Object value) {

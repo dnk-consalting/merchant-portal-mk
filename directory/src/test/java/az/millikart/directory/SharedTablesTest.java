@@ -13,10 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// TABLE-CHECK-POOL: проверка чужой таблицы брала своё соединение из пула, хотя вызывающий уже держал
-// соединение транзакции. При занятом пуле она ждала connectionTimeout и отвечала «неизвестно» — блокировка
-// терминала при десяти одновременных правках висела секундами. Пул здесь из одного соединения: второе
-// взять негде, и правильный ответ возможен только из соединения транзакции. Не спринговый, своя H2.
+// Чужую таблицу проверяем в соединении транзакции. В пуле оно одно: попытка взять второе сломает тест.
 class SharedTablesTest {
 
     private HikariDataSource pool;

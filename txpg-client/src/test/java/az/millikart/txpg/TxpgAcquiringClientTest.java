@@ -37,24 +37,18 @@ import org.springframework.test.web.client.match.MockRestRequestMatchers;
 import org.springframework.test.web.client.ResponseCreator;
 import org.springframework.web.client.RestClient;
 
-// P0-7: как реальный клиент эквайринга классифицирует неудавшееся движение денег. Два вывода
-// не взаимозаменяемы: "шлюз отказал" — ничего не сдвинулось, повтор безопасен, HTTP 400 — и
-// "неизвестно" — могло исполниться, HTTP 502. Раньше всё сводилось к первому, и оборванный refund
-// оборачивался ручным повтором. Плюс P0-9: order password едет в query опроса статуса (Р-25) и в теле (§5.8.3),
-// в денежные вызовы — нет (Р-121).
+// «Шлюз отказал» и «исход неизвестен» нельзя путать: после неизвестного исхода повтор может провести деньги дважды.
 class TxpgAcquiringClientTest {
 
     private static final String ORDER_ID = "1234567";
 
-    // Креды компании (Р-93): с ними идёт каждый вызов к провайдеру.
     private static final ProviderCredentials COMPANY_CREDENTIALS =
             new ProviderCredentials("TerminalSys/Admin", "company-password");
 
-    // Номер терминала у провайдера (Р-96): уходит в адрес создания заказа, POST /order?terminalRid=….
     private static final String TERMINAL_RID = "00044558";
     private static final BigDecimal AMOUNT = new BigDecimal("100.00");
 
-    // Ответ на refund из §5.7 контракта, дословно.
+    // Ответ на возврат дословно из контракта.
     private static final String CONFIRMED_BODY = "{\"tran\":{\"approvalCode\":\"340775\","
             + "\"match\":{\"tranActionId\":\"220613-09172925-000hbr=\",\"ridByPmo\":\"220613334596244733\"}}}";
 
@@ -77,8 +71,7 @@ class TxpgAcquiringClientTest {
 
         logEvents = new ListAppender<>();
         logEvents.start();
-        // Ловим всё, что клиент вообще пишет, включая DEBUG: проверки P0-9 идут по всем уровням, а
-        // тела запроса и ответа логируются на DEBUG. Уровень, выставленный другим тестом, не решает.
+        // Пароль ищем во всех строках лога, поэтому включаем DEBUG: тела запросов пишутся на нём.
         previousLevel = clientLogger().getLevel();
         clientLogger().setLevel(Level.TRACE);
         clientLogger().addAppender(logEvents);
@@ -90,7 +83,7 @@ class TxpgAcquiringClientTest {
         clientLogger().setLevel(previousLevel);
     }
 
-    // --- шлюз вынес вердикт: отказ, ничего не сдвинулось -------------------------------------
+    // --- Отказ шлюза: деньги не двигались ---
 
     @Test
     void refund_errorCodeInsideSuccessfulResponse_isAPlainRefusal() {
@@ -126,9 +119,9 @@ class TxpgAcquiringClientTest {
         Assertions.assertThrows(BusinessException.class, this::completeDms);
     }
 
-    // --- исход неизвестен: операция могла уже исполниться ------------------------------------
+    // --- Исход неизвестен: операция могла пройти ---
 
-    // Шлюз принял запрос и упал уже за ним — операция могла исполниться.
+    // Шлюз мог упасть уже после того, как провёл операцию.
     @Test
     void refund_serverError_leavesTheOutcomeUnknown() {
         respondWith(withServerError());
@@ -136,7 +129,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertThrows(PaymentOutcomeUnknownException.class, this::refund);
     }
 
-    // Read timeout ничего не говорит о том, исполнил ли TXPG refund до обрыва.
+    // Таймаут не говорит, прошёл возврат или нет.
     @Test
     void refund_readTimeout_leavesTheOutcomeUnknown() {
         respondWith(request -> {
@@ -162,10 +155,9 @@ class TxpgAcquiringClientTest {
         Assertions.assertThrows(PaymentOutcomeUnknownException.class, this::completeDms);
     }
 
-    // --- P0-8: что реально уходит на провод --------------------------------------------------
+    // --- Что уходит шлюзу ---
 
-    // Тело Clearing раньше шло без amount, и эквайер списывал весь холд независимо от того, что
-    // просил мерчант. MilliKart подтвердили, что фаза принимает amount.
+    // Без суммы в запросе эквайер спишет весь холд.
     @Test
     void completeDms_sendsClearingPhaseWithTheAmount() {
         server.expect(requestTo(Matchers.containsString("/order/" + ORDER_ID + "/exec-tran")))
@@ -173,15 +165,14 @@ class TxpgAcquiringClientTest {
                         .json("{\"tran\":{\"phase\":\"Clearing\",\"amount\":\"500.00\"}}", true))
                 .andRespond(withSuccess(CONFIRMED_BODY, MediaType.APPLICATION_JSON));
 
-        // На входе scale 0, на выходе два знака: шлюзу уходит денежная строка, не голое целое.
+        // Целая сумма должна уйти с двумя знаками после точки.
         client.completeDms(ORDER_ID, COMPANY_CREDENTIALS,
                 new BigDecimal("500"));
 
         server.verify();
     }
 
-    // Здесь стоял BigDecimal.toString(), а он даёт научную нотацию: new BigDecimal("1E+3")
-    // печатается как "1E+3" — для шлюза это не тысяча манат. Scale приходит из JSON вызывающего.
+    // Сумма не должна уйти в виде "1E+3": BigDecimal.toString() может дать такую запись.
     @Test
     void refund_sendsThePlainAmountNotScientificNotation() {
         server.expect(requestTo(Matchers.containsString("/order/" + ORDER_ID + "/exec-tran")))
@@ -195,7 +186,7 @@ class TxpgAcquiringClientTest {
         server.verify();
     }
 
-    // Р-93: Basic-авторизация — креды компании, логин ровно как его ввёл администратор, без подстановок.
+    // Все вызовы идут с логином и паролем компании, логин не меняется.
     @Test
     void everyCall_authenticatesWithTheCompanyCredentials() {
         String basic = "Basic " + java.util.Base64.getEncoder().encodeToString(
@@ -224,9 +215,8 @@ class TxpgAcquiringClientTest {
                 "the company password is never logged");
     }
 
-    // --- P1-8b: успех — это подтверждение эквайера, а не отсутствие ошибки -------------------
+    // --- Успех — только с подтверждением эквайера ---
 
-    // Ответ §5.7 дословно: все три идентификатора на месте, сырое тело остаётся в providerResponse.
     @Test
     void refund_confirmedResponse_yieldsAllThreeIdentifiers() {
         respondWith(withSuccess(CONFIRMED_BODY, MediaType.APPLICATION_JSON));
@@ -240,8 +230,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertTrue(result.raw().containsKey("tran"), "the raw body is the response as it came");
     }
 
-    // Главный тест P1-8b: "нет errorCode" читалось как "получилось", тогда как маркер успеха по
-    // контракту — tran.match.ridByPmo. Без него не известно ничего: 502, а не 400 (Р-23).
+    // Нет ошибки — ещё не успех. Без tran.match.ridByPmo исход неизвестен: 502, а не 400.
     @Test
     void refund_responseWithoutRidByPmo_leavesTheOutcomeUnknown() {
         respondWith(withSuccess("{\"tran\":{\"approvalCode\":\"340775\","
@@ -255,7 +244,6 @@ class TxpgAcquiringClientTest {
                 "the full body must be in the ERROR log so a shape mismatch is visible at once");
     }
 
-    // Пустой объект, tran нет вовсе: тот же вердикт и так же без ClassCast.
     @Test
     void completeDms_emptyObjectResponse_leavesTheOutcomeUnknown() {
         respondWith(withSuccess("{}", MediaType.APPLICATION_JSON));
@@ -265,8 +253,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertTrue(thrown.getMessage().contains("tran.match.ridByPmo"), thrown.getMessage());
     }
 
-    // tran есть, а match — не map. Защитное чтение: неверный тип это "не подтверждено", а не
-    // ClassCastException из денежного потока.
+    // Неверный тип match — это «не подтверждено», а не ClassCastException.
     @Test
     void refund_matchIsNotAnObject_leavesTheOutcomeUnknownWithoutClassCast() {
         respondWith(withSuccess("{\"tran\":{\"approvalCode\":\"340775\",\"match\":\"220613334596244733\"}}",
@@ -282,9 +269,8 @@ class TxpgAcquiringClientTest {
         assertUnconfirmedNotWrapped(Assertions.assertThrows(PaymentOutcomeUnknownException.class, this::completeDms));
     }
 
-    // catch-all в classifyMoneyOperationFailure заворачивает ClassCastException в тот же тип, так
-    // что тип сам по себе ничего не доказывает: у честного вердикта есть формулировка про
-    // tran.match.ridByPmo и нет cause, у завёрнутого каста — ни того, ни другого.
+    // Одного типа исключения мало: в него заворачивается и ClassCastException. Поэтому проверяем текст и отсутствие
+    // cause.
     private static void assertUnconfirmedNotWrapped(PaymentOutcomeUnknownException thrown) {
         Assertions.assertTrue(thrown.getMessage().contains("tran.match.ridByPmo"),
                 "must be the confirmation verdict, not a wrapped failure: " + thrown.getMessage());
@@ -292,7 +278,6 @@ class TxpgAcquiringClientTest {
                 "a wrapped exception (e.g. ClassCastException) would show up as the cause: " + thrown.getCause());
     }
 
-    // Шлюз, сериализующий id числом, всё равно подтверждает; id хранится текстом.
     @Test
     void refund_ridByPmoAsNumber_isAcceptedAsText() {
         respondWith(withSuccess("{\"tran\":{\"approvalCode\":\"340775\","
@@ -304,7 +289,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertEquals("220613334596244733", result.ridByPmo());
     }
 
-    // ridByPmo — это вердикт, approvalCode — для разбора спора. Нет approvalCode: успех, но с WARN.
+    // Без approvalCode операция всё равно успешна, но в логе есть WARN.
     @Test
     void refund_ridByPmoWithoutApprovalCode_isConfirmedButWarned() {
         respondWith(withSuccess("{\"tran\":{\"match\":{\"tranActionId\":\"220613-09172925-000hbr=\","
@@ -318,7 +303,7 @@ class TxpgAcquiringClientTest {
                 "a missing approvalCode must be visible in the WARN log");
     }
 
-    // То же для tranActionId: предупреждаем, но не отказываем.
+    // Без tranActionId операция тоже успешна, с WARN в логе.
     @Test
     void completeDms_ridByPmoWithoutTranActionId_isConfirmedButWarned() {
         respondWith(withSuccess("{\"tran\":{\"approvalCode\":\"340775\",\"match\":{\"ridByPmo\":\"220613334596244733\"}}}",
@@ -331,7 +316,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertTrue(warnLogs().anyMatch(m -> m.contains("tranActionId")));
     }
 
-    // Пустой id никого не идентифицирует — он всё равно что отсутствует.
+    // Пустой ridByPmo ничего не подтверждает.
     @Test
     void refund_blankRidByPmo_leavesTheOutcomeUnknown() {
         respondWith(withSuccess("{\"tran\":{\"match\":{\"ridByPmo\":\"  \"}}}", MediaType.APPLICATION_JSON));
@@ -339,8 +324,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertThrows(PaymentOutcomeUnknownException.class, this::refund);
     }
 
-    // Идентификатор — скаляр, строка или число. Структура на его месте значит, что ответ вообще не
-    // по §5.5–5.7, и String.valueOf от неё ("{}", "[]", "{id=x}") не должен сойти за подтверждение.
+    // Объект вместо ridByPmo не должен сойти за подтверждение.
     @Test
     void refund_ridByPmoAsObject_leavesTheOutcomeUnknown() {
         respondWith(withSuccess("{\"tran\":{\"match\":{\"ridByPmo\":{}}}}", MediaType.APPLICATION_JSON));
@@ -366,8 +350,7 @@ class TxpgAcquiringClientTest {
                 "a java rendering of the structure must not leak into the verdict: " + thrown.getMessage());
     }
 
-    // То же правило для необязательных идентификаторов, но с необязательным следствием: структура
-    // в approvalCode — это "нет значения" (WARN), а подтверждённая операция держится на ridByPmo.
+    // Объект вместо approvalCode — «нет значения», но операция остаётся подтверждённой.
     @Test
     void refund_approvalCodeAsObject_isTreatedAsAbsent() {
         respondWith(withSuccess("{\"tran\":{\"approvalCode\":{\"code\":\"340775\"},"
@@ -382,8 +365,7 @@ class TxpgAcquiringClientTest {
                 "the missing approvalCode must be visible in the WARN log");
     }
 
-    // Порядок проверок не менялся: errorCode — по-прежнему определённый отказ (400) и решается до
-    // проверки подтверждения, так что отказ не будет прочитан как 502.
+    // Ответ с errorCode — это отказ (400), даже если подтверждения в нём нет.
     @Test
     void refund_errorCodeStillWinsOverMissingConfirmation() {
         respondWith(withSuccess("{\"errorCode\":\"116\",\"errorDescription\":\"Not enough funds\"}",
@@ -393,22 +375,21 @@ class TxpgAcquiringClientTest {
         Assertions.assertTrue(thrown.getMessage().contains("Not enough funds"));
     }
 
-    // --- P0-9: order password отправляется, но не логируется -------------------------------
+    // --- Пароль заказа не попадает в лог ---
 
     private static final String ORDER_PASSWORD = "1h1pq153fk8xk";
 
-    // Тело статуса из §5.8.3: объект order несёт password на верхнем уровне.
+    // Пароль приходит и в ответе на запрос статуса.
     private static final String ORDER_STATUS_BODY = "{\"order\":{\"id\":" + ORDER_ID + ","
             + "\"hppUrl\":\"https://test.millikart.az:8004\",\"password\":\"" + ORDER_PASSWORD + "\","
             + "\"status\":\"FullyPaid\",\"ridByMerchant\":\"123123871283618376123\",\"amount\":5,"
             + "\"currency\":\"AZN\"}}";
 
-    // Ответ create-order из §5.3: свежевыданный password возвращается в теле.
+    // Новый пароль приходит в ответе на создание заказа.
     private static final String CREATED_ORDER_BODY = "{\"order\":{\"hppUrl\":\"https://test.millikart.az:8004\","
             + "\"id\":11338,\"status\":\"Preparing\",\"password\":\"" + ORDER_PASSWORD + "\"}}";
 
-    // Опрос статуса течёт дважды: password в URL запроса (Р-25) и снова в ответе (§5.8.3). URL
-    // логируется без query, тело — без ключа; тело всё же логируется, остальное в нём и есть диагноз.
+    // Пароль есть и в адресе запроса, и в ответе: ни оттуда, ни оттуда он не должен попасть в лог.
     @Test
     void getOrderStatus_neverLogsTheOrderPassword() {
         server.expect(requestTo(Matchers.containsString("/order/" + ORDER_ID + "?")))
@@ -427,7 +408,6 @@ class TxpgAcquiringClientTest {
                 "the payload must still be logged, minus the password: " + allLogs().toList());
     }
 
-    // Отказной опрос: ветка errorCode тоже логирует тело, строка запроса та же.
     @Test
     void getOrderStatus_errorCode_neverLogsTheOrderPassword() {
         server.expect(requestTo(Matchers.containsString("password=" + ORDER_PASSWORD)))
@@ -440,7 +420,7 @@ class TxpgAcquiringClientTest {
         assertNoLogLineContains(ORDER_PASSWORD);
     }
 
-    // URL с паролем попадает и в сообщения исключений Spring — проверяем и это.
+    // Spring пишет адрес с паролем и в текст исключения.
     @Test
     void getOrderStatus_connectionFailure_neverLogsTheOrderPassword() {
         server.expect(requestTo(Matchers.containsString("password=" + ORDER_PASSWORD)))
@@ -454,8 +434,7 @@ class TxpgAcquiringClientTest {
         assertNoLogLineContains(ORDER_PASSWORD);
     }
 
-    // Р-121: шлюз проводит списание и возврат по номеру заказа и кредам компании. Адрес — ровно путь, без query:
-    // пароль заказа в денежные вызовы не уходит вовсе, и утекать ему неоткуда.
+    // Списанию и возврату пароль заказа не нужен: он не должен уходить в адресе.
     @Test
     void moneyCalls_sendNoOrderPassword() {
         String execTran = "https://api.txpg.example.com/order/" + ORDER_ID + "/exec-tran";
@@ -470,9 +449,7 @@ class TxpgAcquiringClientTest {
                 "the address must still be logged: " + allLogs().toList());
     }
 
-    // Строка ERROR "Full body" из P1-8b — это лог сырого тела эквайера. Контракт не кладёт password
-    // в ответ exec-tran, но если он там окажется, утечь через эту строку он не должен. Остальное тело
-    // логируется: строка и существует, чтобы показать расхождение формы.
+    // Неподтверждённый ответ пишется в лог целиком, но без пароля, если он там окажется.
     @Test
     void refund_unconfirmedResponse_fullBodyLogIsWithoutSecrets() {
         server.expect(requestTo(Matchers.containsString("/order/" + ORDER_ID + "/exec-tran")))
@@ -487,15 +464,13 @@ class TxpgAcquiringClientTest {
                 "the rest of the body must still be in the ERROR log");
     }
 
-    // При создании заказа password и рождается: он приходит в теле, которое логируется на DEBUG.
-    // toString() рекорда его маскирует, поэтому строка безопасна на любом уровне — а сам password,
-    // конечно, возвращается: из него строится редирект плательщика.
+    // Ответ на создание заказа пишется в лог с маской, а сам пароль возвращается: он нужен для перехода на оплату.
     @Test
     void createEcomOrder_neverLogsTheOrderPassword() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=" + TERMINAL_RID))
                 .andExpect(MockRestRequestMatchers.method(HttpMethod.POST))
                 .andRespond(withSuccess(CREATED_ORDER_BODY, MediaType.APPLICATION_JSON));
-        NewOrder order = new NewOrder(false, new BigDecimal("5.00"), "AZN", "P0-9 fixture", null);
+        NewOrder order = new NewOrder(false, new BigDecimal("5.00"), "AZN", "fixture", null);
 
         EcomCreateOrderResponse response = client.createEcomOrder(order, COMPANY_CREDENTIALS, TERMINAL_RID,
                 UUID.randomUUID(), "https://pay.example.com/api/v1/payment-links/redirect/x");
@@ -507,9 +482,7 @@ class TxpgAcquiringClientTest {
         assertNoLogLineContains(ORDER_PASSWORD);
     }
 
-    // Р-96: заказ создаётся на терминале провайдера — номер в адресе. Плательщик уходит в tdsPresetAreq,
-    // телефон раздельно — код страны и номер; billingAddress, homePhone, workPhone — нет. Персональные
-    // данные в лог не попадают. Кого из клиентов ссылки отправлять — ProviderOrdersTest в pbl.
+    // Заказ создаётся на терминале провайдера, данные плательщика уходят в tdsPresetAreq, но не в лог.
     @Test
     void createEcomOrder_sendsTheTerminalAndThePayer() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=00044558"))
@@ -519,7 +492,7 @@ class TxpgAcquiringClientTest {
                 .andExpect(MockRestRequestMatchers.jsonPath("$.order.billingAddress").doesNotExist())
                 .andExpect(MockRestRequestMatchers.jsonPath("$.order.tdsPresetAreq.homePhone").doesNotExist())
                 .andRespond(withSuccess(CREATED_ORDER_BODY, MediaType.APPLICATION_JSON));
-        NewOrder order = new NewOrder(false, new BigDecimal("5.00"), "AZN", "Р-96 fixture",
+        NewOrder order = new NewOrder(false, new BigDecimal("5.00"), "AZN", "fixture",
                 new EcomCreateOrderRequest.TdsPresetAreq("Test Testov", "test@test.az",
                         new EcomCreateOrderRequest.Phone("703301025", "994")));
 
@@ -531,7 +504,6 @@ class TxpgAcquiringClientTest {
         assertNoLogLineContains("703301025");
     }
 
-    // Без плательщика блока tdsPresetAreq нет вовсе, а DMS — это Order_DMS.
     @Test
     void createEcomOrder_withoutAPayer_sendsNoTdsPresetAreq() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=" + TERMINAL_RID))
@@ -545,8 +517,7 @@ class TxpgAcquiringClientTest {
         server.verify();
     }
 
-    // Гарантия, на которой держится предыдущий случай: рекорд печатает все компоненты, поэтому
-    // единственный способ сделать log.debug("{}", response) безопасным — toString() с маской.
+    // Без маски в toString() пароль попал бы в лог вместе с ответом.
     @Test
     void ecomCreateOrderResponse_toString_masksThePasswordAndKeepsTheRest() {
         EcomCreateOrderResponse.Order order = new EcomCreateOrderResponse.Order(
@@ -563,7 +534,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertEquals(ORDER_PASSWORD, order.password(), "masking is for toString() only");
     }
 
-    // Отсутствующий password — заметная проблема; маска его не прячет.
+    // Маска не должна скрывать, что пароля нет.
     @Test
     void ecomCreateOrderResponse_toString_showsAMissingPasswordAsNull() {
         String rendered = new EcomCreateOrderResponse.Order("https://test.millikart.az:8004", 11338L, "Preparing", null).toString();
@@ -576,8 +547,6 @@ class TxpgAcquiringClientTest {
         Assertions.assertTrue(offending.isEmpty(), "the order password reached the log: " + offending);
         Assertions.assertFalse(allLogs().toList().isEmpty(), "nothing was logged at all, so nothing was checked");
     }
-
-    // --- вспомогательное ---------------------------------------------------------------------
 
     private void respondWith(ResponseCreator responseCreator) {
         server.expect(requestTo(Matchers.containsString("/order/" + ORDER_ID + "/exec-tran")))
@@ -610,8 +579,7 @@ class TxpgAcquiringClientTest {
                 .map(ILoggingEvent::getFormattedMessage);
     }
 
-    // Каждая пойманная строка любого уровня, вместе с отрисованным throwable: сообщение исключения
-    // с URL запроса иначе проскочило бы мимо проверки только по тексту сообщения.
+    // Вместе с исключениями: в их тексте может быть адрес с паролем.
     private Stream<String> allLogs() {
         return logEvents.list.stream().map(event -> {
             StringBuilder line = new StringBuilder(event.getFormattedMessage());
@@ -622,9 +590,9 @@ class TxpgAcquiringClientTest {
         });
     }
 
-    // --- кнопка «Тест»: пробный заказ с кредами компании (Р-93) --------------------------------------------------
+    // --- Кнопка «Тест»: пробный заказ ---
 
-    // Заказ заведён — значит сразу и логин с паролем верны, и оплаты терминалу разрешены.
+    // Заказ создан — значит, логин с паролем верны и терминал принимает оплату.
     @Test
     void terminalCheck_orderCreated_isOk() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=" + TERMINAL_RID))
@@ -638,7 +606,7 @@ class TxpgAcquiringClientTest {
         server.verify();
     }
 
-    // Ровно тот ответ, что прислал провайдер на неверный пароль.
+    // Настоящий ответ провайдера на неверный пароль.
     @Test
     void terminalCheck_invalidLogin_isInvalidCredentials() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=" + TERMINAL_RID))
@@ -652,7 +620,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertEquals("Invalid login or password", result.providerMessage());
     }
 
-    // Тот же код может прийти и в 4xx — разбирать надо тело, а не статус.
+    // Смотрим на код в теле, а не на HTTP-статус: этот же код приходит и с 4xx.
     @Test
     void terminalCheck_invalidLoginInA4xx_isStillInvalidCredentials() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=" + TERMINAL_RID))
@@ -663,8 +631,7 @@ class TxpgAcquiringClientTest {
                 client.checkOrderCreation(new ProviderCredentials("TerminalSys/Admin", "wrong"), TERMINAL_RID).outcome());
     }
 
-    // Пароль подошёл, но заказ завести не дали — это не «неверный пароль», и выдать его за
-    // такой нельзя: администратор пошёл бы менять ключ, который исправен.
+    // Другой отказ нельзя выдавать за неверный пароль: администратор стал бы менять исправный.
     @Test
     void terminalCheck_otherProviderError_isRejectedWithItsWords() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=" + TERMINAL_RID))
@@ -677,7 +644,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertEquals("Merchant is blocked", result.providerMessage());
     }
 
-    // 5xx ничего не говорит о терминале. «Пароль неверный» здесь был бы ложью.
+    // Сбой провайдера не значит, что пароль неверный.
     @Test
     void terminalCheck_serverError_isUnreachableNotInvalid() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=" + TERMINAL_RID))
@@ -687,8 +654,7 @@ class TxpgAcquiringClientTest {
                 client.checkOrderCreation(new ProviderCredentials("TerminalSys/Admin", "right"), TERMINAL_RID).outcome());
     }
 
-    // Р-103: ответ с телом без кода ошибки — это не успех. Раньше 500 с {"message":…} давал OK, и
-    // администратор видел исправный терминал, по которому оплаты не пройдут.
+    // Ошибка без кода — не успех: администратор увидел бы исправным терминал, который не принимает оплату.
     @Test
     void terminalCheck_errorWithABodyButNoErrorCode_isOrderNotCreated() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=" + TERMINAL_RID))
@@ -712,7 +678,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertEquals("Acquirer answered HTTP 502", badGateway.providerMessage());
     }
 
-    // Успех — только заведённый заказ: 200 без него и без кода ошибки тоже «заказ не создан».
+    // Ответ 200 без заказа — тоже не успех.
     @Test
     void terminalCheck_successWithoutAnOrder_isOrderNotCreated() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=" + TERMINAL_RID))
@@ -728,7 +694,7 @@ class TxpgAcquiringClientTest {
         Assertions.assertEquals("HTTP 404", emptyNotFound.providerErrorCode());
     }
 
-    // Проверка идёт без повторов: каждый повтор — ещё один пробный заказ у провайдера.
+    // Повторять проверку нельзя: каждый повтор создаёт у провайдера ещё один заказ.
     @Test
     void terminalCheck_isSentExactlyOnce() {
         server.expect(org.springframework.test.web.client.ExpectedCount.once(),
@@ -740,7 +706,6 @@ class TxpgAcquiringClientTest {
         server.verify();
     }
 
-    // Пароль терминала не должен оказаться в логах ни на каком уровне.
     @Test
     void terminalCheck_neverLogsThePassword() {
         server.expect(requestTo("https://gateway.txpg.example.com/order?terminalRid=" + TERMINAL_RID))
@@ -754,8 +719,7 @@ class TxpgAcquiringClientTest {
                 "the terminal password must never reach the logs");
     }
 
-    // ДН-04 (Р-148): на стенде PROVIDER_EXEC_TRAN_PATH был в старом виде /order/%s/exec-tran — сервис стартовал,
-    // а каждый возврат уходил на /order/%25s/exec-tran и получал 400. Теперь такой путь роняет старт.
+    // Путь с %s должен ронять старт: иначе каждый возврат уходит по неверному адресу.
     @Test
     void anExecTranPathInPrintfForm_failsTheStart() {
         IllegalStateException thrown = Assertions.assertThrows(IllegalStateException.class,
@@ -771,8 +735,7 @@ class TxpgAcquiringClientTest {
                 () -> clientWithPaths("/order", "/order/{orderId}/exec-tran", "/order"));
     }
 
-    // buildAndExpand подставляет номер по позиции в любую переменную: {id} и вторая переменная прошли бы
-    // молча и собрали бы не тот адрес.
+    // Любая другая или вторая переменная в пути молча дала бы неверный адрес.
     @Test
     void anotherVariableOrTwoOfThem_failTheStart() {
         Assertions.assertThrows(IllegalStateException.class,
@@ -783,7 +746,7 @@ class TxpgAcquiringClientTest {
                 () -> clientWithPaths("/order", "/order/{orderId}/{tran}", "/order/{orderId}"));
     }
 
-    // Адрес создания заказа не раскрывается: переменная или % ушли бы к провайдеру буквально.
+    // В этот путь ничего не подставляется: переменная или % ушли бы провайдеру как есть.
     @Test
     void aCreateOrderPathWithPlaceholders_orBlank_failsTheStart() {
         Assertions.assertThrows(IllegalStateException.class,
@@ -794,7 +757,7 @@ class TxpgAcquiringClientTest {
                 () -> clientWithPaths(" ", "/order/{orderId}/exec-tran", "/order/{orderId}"));
     }
 
-    // Пути по умолчанию из application.yaml pbl и ecom проходят — иначе проверка уронила бы обычный старт.
+    // Иначе сервис не запустился бы с обычными настройками.
     @Test
     void theDefaultPaths_areAccepted() {
         Assertions.assertDoesNotThrow(() -> clientWithPaths("/order", "/order/{orderId}/exec-tran", "/order/{orderId}"));

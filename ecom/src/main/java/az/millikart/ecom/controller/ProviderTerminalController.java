@@ -20,8 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// Слепок из нашей базы, а не живой запрос к шлюзу: экран не должен падать вместе с чужой базой.
-// Форма заведения терминала берёт список у directory (Р-96).
+// Читаем слепок из нашей базы, чтобы экран работал и при недоступном шлюзе.
 @RestController
 @RequestMapping("/api/v1/ecom/provider-terminals")
 public class ProviderTerminalController {
@@ -41,7 +40,7 @@ public class ProviderTerminalController {
         this.auditLogService = auditLogService;
     }
 
-    // includeInactive — для разбора, куда делся знакомый администратору терминал.
+    // С includeInactive видно, куда делся пропавший терминал.
     @GetMapping
     public List<ProviderTerminalResponse> list(
             @RequestParam(defaultValue = "false") boolean includeInactive,
@@ -56,15 +55,14 @@ public class ProviderTerminalController {
                 .toList();
     }
 
-    // Одна кнопка обновляет оба слепка — терминалов и логинов мультимерчантов (Р-94): её ждут и форма
-    // терминала, и форма компании, чей логин только что завели у провайдера.
+    // Обновляет оба слепка: терминалы и логины.
     @PostMapping("/sync")
     public ProviderSyncResponse sync(@AuthenticationPrincipal UserPrincipal principal) {
         requireSystemAdmin(principal, AuditAction.UPDATE, "sync provider snapshots");
         return ProviderSyncResponse.of(syncService.sync(), loginSyncService.sync());
     }
 
-    // Карта всех мерчантов провайдера, включая чужих, — только SYSTEM_ADMIN.
+    // Только SYSTEM_ADMIN: здесь все мерчанты провайдера, и чужие тоже.
     private void requireSystemAdmin(UserPrincipal principal, String action, String attempted) {
         if (UserPrincipal.getRole(principal) != Role.SYSTEM_ADMIN) {
             auditLogService.logDenied(AuditEntity.TERMINAL, "ALL", action, UserPrincipal.getUsername(principal),

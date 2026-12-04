@@ -29,9 +29,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.transaction.PlatformTransactionManager;
 
-// Слепок терминалов провайдера: что бы ни ответил шлюз, живые терминалы не должны гаснуть от одного
-// сбоя. Выключенный терминал приостанавливает платёжные ссылки под ним, поэтому цена ошибки здесь —
-// остановленный приём платежей.
+// Один сбой шлюза не должен гасить терминалы: вместе с ними остановится приём платежей.
 class ProviderTerminalSyncTest {
 
     private ProviderTerminalSource source;
@@ -77,8 +75,7 @@ class ProviderTerminalSyncTest {
         verify(repository, never()).save(any());
     }
 
-    // Пустой список технически валиден, но у работающего эквайринга его не бывает: это признак
-    // оборванной выборки, и действовать по нему значит выключить всё разом.
+    // Пустой список — признак сбоя: применить его значит выключить всё разом.
     @Test
     void anEmptyAnswerIsRefusedRatherThanApplied() {
         when(source.fetchActive()).thenReturn(List.of());
@@ -101,11 +98,11 @@ class ProviderTerminalSyncTest {
         Assertions.assertEquals(0, outcome.disabled());
     }
 
-    // Главное правило: одно пропадание ничего не выключает, нужно три подряд.
+    // Одно пропадание ничего не выключает, нужно три подряд.
     @Test
     void aTerminalIsDisabledOnlyAfterThreeConsecutiveAbsences() {
         stored.add(ProviderTerminal.builder().rid("E1120020").active(true).missingRuns(0).build());
-        // В выгрузке приходит другой терминал: список не пуст, но нашего в нём нет.
+        // Список не пуст, но нашего терминала в нём нет.
         when(source.fetchActive()).thenReturn(List.of(new ProviderTerminalRow("OTHER", "Other", "login-2", "login-2")));
 
         Assertions.assertEquals(0, service.sync().disabled(), "first absence must not disable anything");
@@ -119,7 +116,7 @@ class ProviderTerminalSyncTest {
         Assertions.assertFalse(stored.getFirst().isActive());
     }
 
-    // Вернулся на втором проходе — счётчик обнуляется, и до гашения дело не доходит.
+    // Терминал вернулся — счётчик пропаданий обнуляется.
     @Test
     void aTerminalThatComesBackResetsItsAbsenceCount() {
         ProviderTerminal terminal = ProviderTerminal.builder()
@@ -137,8 +134,7 @@ class ProviderTerminalSyncTest {
         Assertions.assertTrue(terminal.isActive());
     }
 
-    // Выключенный после трёх пропаданий терминал вернулся в выгрузку — снова активен: иначе включённый у
-    // провайдера терминал навсегда остался бы выключенным у нас, и включить его вручную нельзя (Р-66).
+    // Вернувшийся терминал снова активен: включить его вручную нельзя.
     @Test
     void aDisabledTerminalThatComesBack_isActiveAgain() {
         ProviderTerminal terminal = ProviderTerminal.builder()
@@ -152,8 +148,7 @@ class ProviderTerminalSyncTest {
         Assertions.assertEquals(0, terminal.getMissingRuns());
     }
 
-    // Логин, название и номер терминала принадлежат провайдеру: сменил у себя — сменилось и у нас, иначе
-    // заказ однажды уйдёт на чужой или несуществующий терминал (Р-96).
+    // Логин, название и номер обновляются вслед за провайдером, иначе заказ уйдёт на чужой терминал.
     @Test
     void theLoginAndTitleAlwaysFollowTheProvider() {
         ProviderTerminal terminal = ProviderTerminal.builder()
@@ -168,8 +163,7 @@ class ProviderTerminalSyncTest {
         Assertions.assertEquals("00044556", terminal.getTerminalRid());
     }
 
-    // Одинаковые строки одного мерчанта — это один терминал (например, две привязки PBY), а не
-    // неоднозначность: применяются как одна.
+    // Одинаковые строки мерчанта — один терминал, а не неоднозначность.
     @Test
     void identicalRowsForOneMerchant_countAsOne() {
         when(source.fetchActive()).thenReturn(List.of(
@@ -185,8 +179,7 @@ class ProviderTerminalSyncTest {
         Assertions.assertEquals("BS00001", saved.getValue().getLogin());
     }
 
-    // Р-79: у мерчанта одна строка. Пришли два разных логина — какой из них наш, неизвестно: логин
-    // не меняется, но мерчант у провайдера есть, и гасить наш терминал из-за этого нельзя.
+    // У мерчанта два разных логина: свой не меняем, но и терминал не гасим.
     @Test
     void differentLoginsForOneMerchant_areNotAppliedAndNeverDisableIt() {
         ProviderTerminal terminal = ProviderTerminal.builder()
@@ -207,7 +200,7 @@ class ProviderTerminalSyncTest {
         Assertions.assertTrue(terminal.isActive());
     }
 
-    // Нового мерчанта с двумя логинами не заводим: админ выбрал бы его и получил чужой логин.
+    // Нового мерчанта с двумя логинами не заводим: администратор мог бы получить чужой логин.
     @Test
     void anAmbiguousNewMerchant_isNotCreated() {
         when(source.fetchActive()).thenReturn(List.of(
@@ -221,7 +214,7 @@ class ProviderTerminalSyncTest {
         verify(repository, never()).save(any());
     }
 
-    // Строка без идентификатора не с чем сопоставить — она пропускается, а проход продолжается.
+    // Строка без идентификатора пропускается, проход продолжается.
     @Test
     void aRowWithoutARidIsIgnoredWithoutFailingTheRun() {
         when(source.fetchActive()).thenReturn(List.of(
@@ -234,8 +227,7 @@ class ProviderTerminalSyncTest {
         Assertions.assertEquals(1, outcome.seen());
     }
 
-    // Второй проход идёт к шлюзу только после коммита первого: без замка оба видели новый терминал
-    // неизвестным, и второй падал на первичном ключе (ECOM-SYNC-RACE, Р-119).
+    // Без замка до коммита два прохода вставляли один терминал, и второй падал на ключе.
     @Test
     void aSecondSync_waitsUntilTheFirstHasCommitted() throws Exception {
         ConcurrentSyncs syncs = new ConcurrentSyncs();
@@ -254,8 +246,8 @@ class ProviderTerminalSyncTest {
         order.verify(transactionManager).commit(any());
     }
 
-    // Шлюз лёг на ночь: ERROR со стектрейсом — при начале и при смене причины, а не каждые 15 минут, и строка,
-    // когда он вернулся (ECOM-SYNC-LOG, Р-98). Текст ошибки Oracle у каждой попытки свой — по нему не сравнивать.
+    // Ошибка в логе — при начале сбоя и смене причины, а не каждые 15 минут. Текст не сравнивать: у Oracle он каждый
+    // раз другой.
     @Test
     void aGatewayOutage_isLoggedWhenItStartsWhenItChangesAndWhenItEnds() {
         when(source.fetchActive())
@@ -278,7 +270,7 @@ class ProviderTerminalSyncTest {
                 .filter(event -> event.getFormattedMessage().contains("applied again")).count());
     }
 
-    // Мерчант с двумя логинами приходит так каждый проход: WARN при появлении, строка — когда он снова один.
+    // Мерчант с двумя логинами попадает в лог один раз, а не каждый проход.
     @Test
     void anAmbiguousMerchant_isLoggedWhenItAppearsAndWhenItResolves() {
         ProviderTerminalRow ours = new ProviderTerminalRow("E1120020", "BazarStore", "BS00001", "BS00001");

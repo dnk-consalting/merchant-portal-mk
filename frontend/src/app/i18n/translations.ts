@@ -42,7 +42,7 @@ export interface TranslationDictionary {
     create: string;
     update: string;
     loadFailed: string;
-    /** Периоды панелей: главной и статистики по ссылкам (Р-89, Р-91). */
+    /** Периоды главной и статистики по ссылкам. */
     periods: { today: string; days7: string; days30: string; days90: string };
   };
   nav: {
@@ -70,9 +70,9 @@ export interface TranslationDictionary {
   };
   home: {
     title: string;
-    /** Главная — оплаты картой по мерчантам логина компании из выписки провайдера (Р-91, Р-97). */
+    /** Оплаты картой по мерчантам логина компании. */
     subtitle: string;
-    /** То же для SYSTEM_ADMIN и AUDITOR — по мерчантам всех компаний (Р-97). */
+    /** То же для SYSTEM_ADMIN и AUDITOR, по всем компаниям. */
     subtitleAll: string;
     openStatement: string;
     period: string;
@@ -98,7 +98,7 @@ export interface TranslationDictionary {
       empty: string;
     };
   };
-  /** Р-91: статистика во вкладке Pay by Link — только оплаты по платёжным ссылкам (сводка `pbl`, Р-89). */
+  /** Статистика только по оплатам платёжных ссылок. */
   linkStats: {
     subtitle: string;
     loadFailed: string;
@@ -109,19 +109,19 @@ export interface TranslationDictionary {
       paidCount: string;
       paidCountHint: string;
       refunded: string;
-      /** Возвраты считаются по дате возврата, а не платежа (Р-89). */
+      /** Возвраты считаются по дате возврата, а не платежа. */
       refundedHint: string;
       averagePayment: string;
     };
     charts: {
       daily: string;
-      /** Каждое открытие ссылки — попытка; брошенная становится «Неуспешной». Это не исходы платежей. */
+      /** Это попытки, а не платежи: каждое открытие ссылки — попытка, брошенная становится «Неуспешной». */
       attempts: string;
       attemptsHint: string;
       terminals: string;
       links: string;
       linksHint: string;
-      /** Воронка — по ссылкам, созданным в периоде (Р-128): оплаты после периода тоже засчитываются. */
+      /** Воронка по ссылкам, созданным в периоде; оплаты после него тоже считаются. */
       funnel: string;
       funnelHint: string;
       funnelSteps: { created: string; opened: string; paymentStarted: string; paid: string };
@@ -131,7 +131,7 @@ export interface TranslationDictionary {
       paidLinks: string;
       noPaidLinks: string;
       timeToPayRanges: { UP_TO_1_HOUR: string; UP_TO_1_DAY: string; UP_TO_7_DAYS: string; OVER_7_DAYS: string };
-      /** Единицы для «2 ч 15 мин»: число и единица ставятся рядом, фраз с подстановкой нет. */
+      /** Единицы для «2 ч 15 мин»: стоят рядом с числом, без подстановки во фразу. */
       units: { lessThanMinute: string; minute: string; hour: string; day: string };
     };
   };
@@ -158,7 +158,7 @@ export interface TranslationDictionary {
       themeLight: string;
       themeDark: string;
     };
-    /** Второй фактор вошедшего: остаток резервных кодов и новый набор по коду из приложения (Р-142). */
+    /** Резервные коды второго фактора: остаток и новый набор. */
     mfa: {
       title: string;
       notSetUp: string;
@@ -192,7 +192,7 @@ export interface TranslationDictionary {
     customerNameLabel: string;
     customerEmailLabel: string;
     customerPhoneLabel: string;
-    /** Телефон клиента — только азербайджанский номер (Р-96): провайдер ждёт код страны и номер раздельно. */
+    /** Только азербайджанский номер: провайдеру код страны и номер нужны раздельно. */
     customerPhoneHint: string;
     customerPhoneInvalid: string;
     usageTypeLabel: string;
@@ -203,11 +203,10 @@ export interface TranslationDictionary {
     paymentTypeLabel: string;
     createLinkAction: string;
     cancelLinkAction: string;
-    /** Заголовок окна «поделиться ссылкой» — это форма, а не подтверждение (P3-5b). */
     shareDialogTitle: string;
     cancelConfirmTitle: string;
     cancelConfirmText: string;
-    /** Безопасная кнопка обоих окон отмены ссылки — списка и карточки (P3-5a). */
+    /** Безопасная кнопка в окнах отмены ссылки. */
     keepLink: string;
     linkCancelledSuccess: string;
     linkCancelFailed: string;
@@ -237,14 +236,13 @@ export interface TranslationDictionary {
     descriptionHint: string;
     customerSection: string;
     linkSettings: string;
-    /** Текст, который уходит клиенту в письме и в WhatsApp перед самой ссылкой. */
+    /** Текст клиенту в письме и WhatsApp, перед самой ссылкой. */
     messageText: string;
     emailSubject: string;
-    /** Варианты срока жизни ссылки; значение уходит на сервер как `expiresAt`. */
     expiry: { h1: string; h24: string; h72: string; d7: string; d30: string };
-    /** Подпись в списке вместо срока — только у завершённой ссылки (P2-15, Р-47). */
+    /** Вместо срока, только у завершённой ссылки. */
     paid: string;
-    /** `Record<LinkStatus, string>`: новый статус — и `tsc` потребует подпись на трёх языках (P2-13). */
+    /** Новый статус без перевода не пропустит tsc. */
     statuses: Record<LinkStatus, string>;
     table: {
       linkId: string;
@@ -269,10 +267,7 @@ export interface TranslationDictionary {
     restoreConfirmText: string;
     linkRestoredSuccess: string;
     linkRestoreFailed: string;
-    /**
-     * Панель у истёкшей и отменённой ссылки: кнопка открывает форму создания на странице
-     * Pay by Link, заполненную полями этой ссылки (терминал — только если он активен).
-     */
+    /** Для истёкшей и отменённой ссылки: открывает форму создания с её данными. */
     quickActions: string;
     createSameLink: string;
     tabs: {
@@ -289,10 +284,7 @@ export interface TranslationDictionary {
       payerIp: string;
       sentVia: string;
       terminal: string;
-      /**
-       * `refundedPaymentsCount` рядом с «использовано N из M» (Р-50), только когда возвраты были:
-       * возврат использование не отменяет (Р-49) — отдельная цифра, а не минус из счётчика.
-       */
+      /** Возвраты — отдельной цифрой, не вычитать: возвращённый платёж остаётся использованием ссылки. */
       refundedOfUsed: string;
     };
     timeline: {
@@ -312,10 +304,10 @@ export interface TranslationDictionary {
       terminal: string;
       clearFilters: string;
     };
-    /** `Record<TransactionStatus, string>`: новый статус — и `tsc` потребует подпись на трёх языках. */
+    /** Новый статус без перевода не пропустит tsc. */
     statuses: Record<TransactionStatus, string>;
     columns: {
-      /** Номер заказа у провайдера и RID платежа идут первыми, внутренний `id` — последним (Р-58). */
+      /** Номера провайдера и платежа идут первыми, внутренний id последним. */
       providerOrderId: string;
       ridByMerchant: string;
       id: string;
@@ -326,7 +318,6 @@ export interface TranslationDictionary {
       rrn: string;
       method: string;
       terminal: string;
-      /** Подпись поля терминала на карточке операции; сама подпись — `utils/terminals.ts`. */
       terminalLogin: string;
       actions: string;
     };
@@ -337,15 +328,15 @@ export interface TranslationDictionary {
       refundTitle: string;
       refundAmount: string;
       confirmRefund: string;
-      /** Списание холда (P3-5a); общие с окном «Finalize» карточки ссылки — там тот же `/complete`. */
+      /** Списание холда. */
       completeAction: string;
       completeTitle: string;
       captureExplains: string;
       captureAmount: string;
       confirmCapture: string;
-      /** Возврат (P3-5a): окно говорит «возврат», как бэкенд (`/refund`, `REFUND` в журнале). */
+      /** Окно говорит «возврат», как и журнал аудита. */
       refundQuestion: string;
-      /** Необязательная причина возврата — в журнал аудита (Р-126). */
+      /** Необязательная причина возврата, для журнала аудита. */
       refundReason: string;
       refundReasonHint: string;
       keepTransaction: string;
@@ -353,20 +344,17 @@ export interface TranslationDictionary {
       paymentInfo: string;
       technicalInfo: string;
       approvalCode: string;
-      /**
-       * Неподтверждённый исход (502) — отдельно от отказа: после отказа повтор безопасен, здесь
-       * операция могла уже пройти (`utils/moneyOperationError.ts`).
-       */
+      /** Исход неизвестен: операция могла уже пройти. После отказа повторять безопасно, здесь нет. */
       unresolvedTitle: string;
       unresolvedHint: string;
-      /** Спросить эквайера о судьбе операции — единственный верный следующий шаг. */
+      /** После неизвестного исхода верный шаг один: спросить эквайера. */
       checkStatusAction: string;
       statusChecked: string;
-      /** Сбой самой проверки — не исход денежной операции, запрет не трогает. */
+      /** Не удалась сама проверка: запрет на повтор денежной операции остаётся. */
       checkStatusFailed: string;
       /** Вернуть можно только остаток. */
       refundableLeft: string;
-      /** Сумма возврата и списания (Р-133): в окне сразу потолок, её можно уменьшить. */
+      /** В окне сразу наибольшая сумма, её можно уменьшить. */
       amountLabel: string;
       amountUpTo: string;
       amountWholeRefund: string;
@@ -376,9 +364,9 @@ export interface TranslationDictionary {
       refundRemains: string;
       captureReleased: string;
       capturePartialHint: string;
-      /** Заголовок блока возврата и списания — общий у карточки операции и панели заказа выписки. */
+      /** Общий заголовок для операции портала и заказа выписки. */
       actionsTitle: string;
-      /** Причина выключенной кнопки (Р-123) — ровно `MoneyActionReason` бэкенда; `other` — код незнакомый. */
+      /** Причины выключенной кнопки, как MoneyActionReason на бэкенде; other — незнакомый код. */
       moneyReasons: {
         NO_RIGHTS: string;
         TERMINAL_NOT_IN_PORTAL: string;
@@ -391,7 +379,7 @@ export interface TranslationDictionary {
         IN_PROGRESS: string;
         other: string;
       };
-      /** Неподтверждённая операция, которую помнит сервер (Р-123); итог отмечает только администратор. */
+      /** Неподтверждённую операцию помнит сервер, итог отмечает только администратор. */
       unresolvedInProgressTitle: string;
       unresolvedInProgressHint: string;
       unresolvedKindRefund: string;
@@ -405,23 +393,20 @@ export interface TranslationDictionary {
       resolveNotExecutedTitle: string;
       resolveNotExecutedQuestion: string;
       resolveFailed: string;
-      /** Денежные события называют действие, а не состояние: рядом с суммой «возврат» понятнее. */
+      /** Денежное событие называем действием: рядом с суммой «возврат» понятнее. */
       eventCreated: string;
       eventCaptured: string;
       eventRefunded: string;
-      /** Пустая шкала без слов читается как поломка. */
+      /** Пустая история без слов выглядит как поломка. */
       historyEmpty: string;
-      /** Блок `providerOrderId` и `ridByMerchant` — первый на карточке операции (Р-58). */
+      /** Этот блок на карточке операции идёт первым. */
       identifiers: string;
       providerOrderId: string;
       ridByMerchant: string;
       clientIp: string;
     };
   };
-  /**
-   * Выписка сервиса `ecom` (`project_docs/modules/ecom.md` §2). Свой словарь, а не `transactions`:
-   * статусов восемь (Р-75, Р-78), период обязателен, страница курсорная, операции — внутри заказа.
-   */
+  /** Свой словарь: статусов у выписки больше, чем у операций портала. */
   ecommerce: {
     title: string;
     subtitle: string;
@@ -440,15 +425,15 @@ export interface TranslationDictionary {
     loadFailed: string;
     empty: string;
     exportLoaded: string;
-    /** Фильтры статуса и типа оплаты (Р-87). Статус сервер отбирает после сборки заказа, с потолком просмотра. */
+    /** Статус сервер отбирает после сборки заказа и просматривает ограниченное число заказов. */
     statusFilter: string;
     allStatuses: string;
     paymentTypeFilter: string;
     allPaymentTypes: string;
     paymentTypes: Record<EcomPaymentType, string>;
-    /** Потолок просмотра дошёл, а совпадений в просмотренной части нет: дальше — «показать ещё». */
+    /** В просмотренных заказах совпадений нет, но дальше они могут быть. */
     noMatchesYet: string;
-    /** Фильтры уходят в запрос только по кнопке (Р-88): каждый запрос выписки идёт в боевую базу провайдера. */
+    /** Фильтры отправляем только по кнопке: каждый запрос идёт в боевую базу провайдера. */
     applyFilters: string;
     resetFilters: string;
     filtersChanged: string;
@@ -457,7 +442,7 @@ export interface TranslationDictionary {
       captured: string;
       refunded: string;
     };
-    /** Все восемь статусов `types/ecom.ts`: новый статус — и `tsc` потребует подпись на трёх языках. */
+    /** Новый статус без перевода не пропустит tsc. */
     statuses: Record<EcomStatus, string>;
     operationKinds: Record<EcomOperationKind, string>;
     columns: {
@@ -505,16 +490,12 @@ export interface TranslationDictionary {
     title: string;
     subtitle: string;
     addTerminal: string;
-    /** Кнопка, заводящая терминал, в окне создания (P3-5b). */
     registerAction: string;
     editTerminal: string;
     createDialogTitle: string;
     editDialogTitle: string;
     name: string;
-    /**
-     * Выбор терминала провайдера при заведении (Р-67, Р-79): название и логин — из справочника, пароля
-     * у терминала нет (Р-93). Видит и заводит только SYSTEM_ADMIN (`project_docs/modules/ecom.md` §3).
-     */
+    /** Выбор терминала из справочника провайдера, доступен только SYSTEM_ADMIN. */
     providerTerminal: string;
     providerTerminalHint: string;
     providerTerminalEmpty: string;
@@ -523,12 +504,9 @@ export interface TranslationDictionary {
     syncApplied: string;
     syncSkipped: string;
     login: string;
-    /** Колонка и подпись терминала — номер терминала у провайдера (Р-96), у старых — логин. */
+    /** Номер терминала у провайдера, у старых — логин. */
     terminal: string;
-    /**
-     * Кнопка «Тест» и её исходы. Проверка — пробный заказ у провайдера с кредами компании терминала
-     * (Р-93); различать нужно все четыре исхода: следующий шаг у каждого свой (`utils/terminalCheck.ts`).
-     */
+    /** Тест — пробный заказ у провайдера. Все четыре исхода различаем: после каждого свой следующий шаг. */
     testAction: string;
     checkOk: string;
     checkInvalid: string;
@@ -536,7 +514,7 @@ export interface TranslationDictionary {
     checkUnreachable: string;
     company: string;
     status: string;
-    /** Полный словарь статусов терминала: новое значение потребует перевода на все три языка. */
+    /** Новый статус нужно перевести на все три языка. */
     statuses: Record<TerminalStatus, string>;
     blockAction: string;
     unblockAction: string;
@@ -549,7 +527,7 @@ export interface TranslationDictionary {
     editConfirmQuestion: string;
     editNothingChanged: string;
     searchPlaceholder: string;
-    /** Пояснение к выбору компании в формах; виден только тем, кто выбирает (SYSTEM_ADMIN). */
+    /** Видит только SYSTEM_ADMIN: компанию выбирает он. */
     companyHint: string;
     nameFromProvider: string;
     dmsColumn: string;
@@ -580,32 +558,26 @@ export interface TranslationDictionary {
     deleteTitle: string;
     deleteQuestion: string;
     deleteIrreversible: string;
-    /**
-     * Креды компании к провайдеру (Р-93): все запросы к шлюзу идут от её имени. Задаёт и меняет только
-     * SYSTEM_ADMIN; пароль хранится зашифрованным и не показывается никому — только заменяется.
-     */
+    /** Доступ к провайдеру меняет только SYSTEM_ADMIN. Пароль не показывается никому, его можно только заменить. */
     providerLogin: string;
     providerLoginHint: string;
-    /** Свободных логинов мультимерчантов в справочнике нет (Р-95). */
+    /** В справочнике нет свободных логинов. */
     providerLoginEmpty: string;
-    /** Итог обновления справочника логинов мультимерчантов (Р-94) — по кнопке в форме компании. */
+    /** Итог обновления справочника логинов. */
     loginsSyncApplied: string;
     loginsSyncSkipped: string;
     providerPassword: string;
     providerPasswordHint: string;
     newProviderPassword: string;
     newProviderPasswordHint: string;
-    /**
-     * Окно правки компании: название, логин и пароль к провайдеру, статус. Подтверждение перечисляет
-     * изменения; предупреждения — только к тому, что меняется.
-     */
+    /** Подтверждение перечисляет изменения и предупреждает только о том, что меняется. */
     editCompany: string;
     editConfirmTitle: string;
     editConfirmQuestion: string;
     credentialsWarning: string;
     statusWarning: string;
     providerPasswordReplaced: string;
-    /** VÖEN компании (Р-129): 10 цифр, печатается на чеке плательщика; стереть нельзя, только заменить. */
+    /** VÖEN, 10 цифр, печатается на чеке. Стереть нельзя, только заменить. */
     taxId: string;
     taxIdHint: string;
     taxIdInvalid: string;
@@ -641,23 +613,22 @@ export interface TranslationDictionary {
     formIncomplete: string;
     createFailed: string;
     deleteFailed: string;
-    /** Правка пользователя (Р-90): имя, роль, компания, статус, новый пароль — через подтверждение. */
     editUser: string;
     editDialogTitle: string;
     editConfirmTitle: string;
     editConfirmQuestion: string;
     editNothingChanged: string;
-    /** Роль и компания вступают в силу при следующем обновлении сессии пользователя. */
+    /** Новые роль и компания начнут действовать при следующем обновлении сессии пользователя. */
     editSessionsHint: string;
     noCompany: string;
-    /** Роль компании без компании бэкенд отклоняет (Р-103). */
+    /** Роль компании без компании сервер не примет. */
     companyRequired: string;
     newPassword: string;
     newPasswordHint: string;
-    /** Пароль, заданный администратором, пользователь сменит при первом входе (Р-100). */
+    /** Пароль от администратора пользователь сменит при первом входе. */
     issuedPasswordHint: string;
     passwordChangePending: string;
-    /** Р-131: сотрудник видит только назначенные терминалы; руководитель и менеджер — все терминалы компании. */
+    /** Сотрудник видит только назначенные терминалы, руководитель и менеджер — все в компании. */
     terminals: string;
     terminalsHint: string;
     terminalsRequired: string;
@@ -666,9 +637,9 @@ export interface TranslationDictionary {
     noTerminals: string;
     noTerminalsHint: string;
     passwordWillChange: string;
-    /** Свой пароль: сервер гасит все сессии, и эту тоже — после сохранения вход заново. */
+    /** После смены своего пароля сервер закрывает все сессии, нужен новый вход. */
     ownPasswordSignsOut: string;
-    /** Свою роль и статус в этом окне не поменять: так себя легко лишить доступа. */
+    /** Свои роль и статус менять нельзя: так легко лишить себя доступа. */
     selfHint: string;
     dmsLinks: string;
     dmsLinksAllowed: string;
@@ -676,9 +647,8 @@ export interface TranslationDictionary {
     dmsLinksSwitch: string;
     dmsLinksHint: string;
     noDmsLinks: string;
-    /** Второй фактор (Р-141): не подключён — отметка в списке; сброс — потерянный телефон, через подтверждение. */
+    /** Второй фактор: отметка «не подключён» и сброс, если потерян телефон. */
     mfaNotSetUp: string;
-    /** Строка второго фактора в окне правки: статус и короткая кнопка сброса. */
     mfaTitle: string;
     mfaStatusSetUp: string;
     mfaStatusNotSetUp: string;
@@ -708,26 +678,26 @@ export interface TranslationDictionary {
     outcomeSuccess: string;
     outcomeDenied: string;
     outcomeUnresolved: string;
-    /** Возврат или списание отклонил эквайер (Р-134); не отказ портала в доступе. */
+    /** Отказ эквайера в возврате или списании, а не отказ портала в доступе. */
     outcomeDeclined: string;
     filterOutcome: string;
     dateFrom: string;
     dateTo: string;
-    /** Действие и объект записи словами (`types/audit.ts`); незнакомый код показывается как есть. */
+    /** Незнакомый код показываем как есть. */
     actions: Record<AuditActionCode, string>;
     entities: Record<AuditEntityCode, string>;
     filterAction: string;
     filterUser: string;
-    /** Только у SYSTEM_ADMIN и AUDITOR: остальные видят свою компанию. */
+    /** Только для SYSTEM_ADMIN и AUDITOR: остальные видят свою компанию. */
     filterCompany: string;
     empty: string;
-    /** Фильтр «Требует внимания» и выгрузка CSV (Р-137). */
+    /** Фильтр «Требует внимания» и выгрузка в CSV. */
     attention: string;
     attentionHint: string;
     exportAction: string;
     exportHint: string;
     exportFailed: string;
-    /** Проверка цепочки журнала (Р-138): SYSTEM_ADMIN и AUDITOR. */
+    /** Проверка цепочки журнала, для SYSTEM_ADMIN и AUDITOR. */
     integrityAction: string;
     integrityTitle: string;
     integrityIntact: string;
@@ -740,7 +710,7 @@ export interface TranslationDictionary {
     integrityMore: string;
     integrityFailed: string;
     integrityProblems: Record<IntegrityProblemKind, string>;
-    /** Карточка записи журнала: открывается кликом по строке. */
+    /** Карточка записи, открывается кликом по строке. */
     detailsTitle: string;
     entityId: string;
     company: string;
@@ -758,16 +728,16 @@ export interface TranslationDictionary {
     signIn: string;
     fillBoth: string;
     invalidEmail: string;
-    /** Запрос до сервера не дошёл: это не «неверный пароль», перепечатывать его незачем. */
+    /** Запрос не дошёл до сервера, пароль тут ни при чём. */
     networkError: string;
     authFailed: string;
-    /** 200 без токенов (например, прокси отдал HTML): вход отклонён на клиенте. */
+    /** Ответ 200 без токенов, например прокси отдал HTML. */
     malformedResponse: string;
-    /** Выход после 15 минут без действий (PCI DSS 8.2.8, Р-99). */
+    /** Выход после 15 минут без действий (PCI DSS 8.2.8). */
     idleSignedOut: string;
-    /** Выход по предельному сроку сессии от входа (Р-140); срок задаёт сервер, поэтому без числа. */
+    /** Выход по предельному сроку сессии. Числа нет: срок задаёт сервер. */
     sessionLimitSignedOut: string;
-    /** Второй фактор при входе (PCI DSS 8.4.2, Р-141): подключение по QR-коду и ввод кода. */
+    /** Второй фактор при входе (PCI DSS 8.4.2). */
     mfaSetupIntro: string;
     mfaManualKey: string;
     mfaQrLabel: string;
@@ -775,10 +745,10 @@ export interface TranslationDictionary {
     mfaCodeLabel: string;
     mfaCodeFormat: string;
     mfaConfirmAndSignIn: string;
-    /** Шаг входа между паролем и кодом живёт 5 минут; истёк — вход заново. */
+    /** На ввод кода после пароля есть 5 минут, потом вход заново. */
     mfaStepExpired: string;
     mfaLoadFailed: string;
-    /** Резервные коды второго фактора (Р-142): ввод вместо кода из приложения, выдача при подключении, остаток. */
+    /** Резервные коды второго фактора. */
     backupCodeLabel: string;
     backupCodeFormat: string;
     backupCodeIntro: string;
@@ -793,7 +763,7 @@ export interface TranslationDictionary {
     backupNoneLeft: string;
     downloadCodes: string;
     backupCodesFileTitle: string;
-    /** Смена пароля, заданного не владельцем, при входе (PCI DSS 8.3.5, Р-100). */
+    /** Смена пароля, который задал не владелец (PCI DSS 8.3.5). */
     passwordChangeRequired: string;
     newPasswordLabel: string;
     confirmPasswordLabel: string;
@@ -801,7 +771,7 @@ export interface TranslationDictionary {
     passwordsDoNotMatch: string;
     samePassword: string;
     changePasswordAndSignIn: string;
-    /** Восстановление пароля по почте и коду второго фактора (Р-144). Сроки — отдельной рамкой из ответа сервера. */
+    /** Восстановление пароля по почте. Сроки приходят от сервера и показываются отдельно. */
     forgotPassword: string;
     resetRequestIntro: string;
     resetSendLink: string;
@@ -816,13 +786,13 @@ export interface TranslationDictionary {
     resetDone: string;
     resetLinkMissing: string;
     backToSignIn: string;
-    /** Свои тексты экранов восстановления: ключи входа говорят «войти», а здесь пароль меняют (Р-144). */
+    /** Свои тексты: на экране входа написано «войти», а здесь меняют пароль. */
     resetUseBackupCode: string;
     resetFailed: string;
     resetRequestFailed: string;
-    /** Отказы сервиса по коду ответа (Р-145): новый код в `utils/authError.ts` — и `tsc` потребует перевод. */
+    /** Новый код отказа без перевода не пропустит tsc. */
     serverErrors: Record<AuthErrorCode, string>;
-    /** Подпись к остатку блокировки учётки; число и единица — отдельно, фраз с подстановкой нет. */
+    /** Число и единица показываются отдельно от этой фразы. */
     lockedRetryIn: string;
   };
   errors: {
@@ -836,14 +806,14 @@ export interface TranslationDictionary {
   };
 }
 
-/** Статус вне словаря — исходным значением из ответа, ничего знакомого не подставлять. */
+/** Незнакомый статус показываем как есть, знакомый вместо него не подставлять. */
 export const statusLabel = (
   dict: TranslationDictionary,
   status: TransactionStatus | null | undefined,
   raw?: string
 ): string => (status ? dict.transactions.statuses[status] : raw || '—');
 
-/** Роль словами; правило то же, что у `statusLabel`: роль вне словаря — как есть, не знакомой (Р-48). */
+/** Незнакомую роль показываем как есть, знакомую вместо неё не подставлять. */
 export const roleLabel = (
   dict: TranslationDictionary,
   role: Role | null | undefined,
@@ -859,7 +829,7 @@ export const roleLabel = (
   }
 };
 
-/** Правило то же, что у `statusLabel`. */
+/** Незнакомый статус показываем как есть. */
 export const linkStatusLabel = (
   dict: TranslationDictionary,
   status: LinkStatus | null | undefined,

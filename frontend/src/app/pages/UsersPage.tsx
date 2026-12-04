@@ -47,13 +47,10 @@ import type { Role } from '../types/role';
 import { parseRole } from '../types/role';
 import { roleLabel } from '../i18n/translations';
 
-/**
- * Роли, которые может выдать руководитель компании, — зеркало `UserService.HEAD_MANAGED_ROLES` (Р-85).
- * Правит он только людей с этими ролями в своей компании и себя самого; остальное бэкенд отклонит (Р-62).
- */
+/** Роли, которые может выдать руководитель. Менять вместе с UserService.HEAD_MANAGED_ROLES. */
 const HEAD_MANAGED_ROLES: readonly Role[] = ['COMPANY_MANAGER', 'COMPANY_EMPLOYEE'];
 const ALL_ROLES: readonly Role[] = ['SYSTEM_ADMIN', 'AUDITOR', 'COMPANY_HEAD', 'COMPANY_MANAGER', 'COMPANY_EMPLOYEE'];
-/** Статусы, которые ставит правка: `DELETED` — только удалением (`DELETE /users/{id}`). */
+/** DELETED правкой не ставится, только удалением. */
 const EDITABLE_STATUSES = ['ACTIVE', 'BLOCKED'] as const;
 
 type EditForm = {
@@ -61,7 +58,7 @@ type EditForm = {
   dmsLinksAllowed: boolean;
 };
 
-/** Р-131: терминалы назначаются только сотруднику; руководитель и менеджер видят всю компанию. */
+/** Терминалы назначают только сотруднику, руководитель и менеджер видят все в компании. */
 const EMPLOYEE = 'COMPANY_EMPLOYEE';
 
 const sameIds = (a: readonly number[], b: readonly number[]): boolean => {
@@ -74,21 +71,20 @@ const sameIds = (a: readonly number[], b: readonly number[]): boolean => {
 export const UsersPage: React.FC = () => {
   const { user: currentUser, logout } = useAuth();
   const { tObj } = useLanguage();
-  // Компанию нового пользователя выбирает только SYSTEM_ADMIN; руководитель заводит людей в свою
-  // компанию из токена — список `GET /companies` ему отвечает 403.
+  // Компанию выбирает только SYSTEM_ADMIN, руководитель заводит людей в свою.
   const isAdmin = currentUser?.role === 'SYSTEM_ADMIN';
   const ownCompanyId = currentUser?.companyId ?? '';
   const grantableRoles: readonly Role[] = isAdmin ? ALL_ROLES : HEAD_MANAGED_ROLES;
-  // Себя узнаём по логину: id пользователя в токене фронтенд не хранит, логин — это `sub` (email).
+  // Себя узнаём по логину: id пользователя фронтенд не хранит.
   const isSelf = (u: UserDto) => (u.username || '').toLowerCase() === (currentUser?.email || '').toLowerCase();
-  // Кого можно править и удалять — те же правила, что `UserService.validateWriteAccess` (Р-85):
-  // администратор — всех, руководитель — себя и людей ниже своей роли; список ему и так отдают по его компании.
+  // Администратор правит всех, руководитель — себя и тех, кто ниже его роли. Менять вместе с
+  // UserService.validateWriteAccess.
   const canWrite = (u: UserDto) => isAdmin || isSelf(u) || HEAD_MANAGED_ROLES.includes(u.role as Role);
   const [usersList, setUsersList] = useState<UserDto[]>([]);
-  // Удаление мягкое, но необратимое из портала и сразу гасит все сессии — только через подтверждение.
+  // Удаление из портала не отменить, и оно закрывает все сессии, поэтому только через подтверждение.
   const [pendingDelete, setPendingDelete] = useState<UserDto | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
-  // Сброс второго фактора (Р-141) гасит все сессии пользователя — тоже только через подтверждение.
+  // Сброс второго фактора закрывает все сессии пользователя, поэтому только через подтверждение.
   const [pendingMfaReset, setPendingMfaReset] = useState<UserDto | null>(null);
   const [mfaResetBusy, setMfaResetBusy] = useState(false);
   const [snackbar, setSnackbar] = useState('');
@@ -96,9 +92,9 @@ export const UsersPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   const [userDialogOpen, setUserDialogOpen] = useState(false);
-  // Роль по умолчанию — из выдаваемых: руководитель «Руководителя компании» не выдаёт (Р-85).
+  // Роль по умолчанию должна быть из тех, что пользователь может выдать.
   const defaultRole = isAdmin ? 'COMPANY_HEAD' : 'COMPANY_MANAGER';
-  // Роли, которым компания обязательна (Р-90, Р-103); администратору и аудитору её не подставляем.
+  // Этим ролям компания обязательна, администратору и аудитору её не подставляем.
   const isCompanyRole = (role: string) => role === 'COMPANY_HEAD' || role === 'COMPANY_MANAGER' || role === 'COMPANY_EMPLOYEE';
   const [userForm, setUserForm] = useState({
     username: '',
@@ -110,9 +106,9 @@ export const UsersPage: React.FC = () => {
     dmsLinksAllowed: true,
   });
   const [notice, setNotice] = useState('');
-  // Все терминалы, видимые актору: администратору — всех компаний, руководителю — своей (Р-131).
+  // Администратору — терминалы всех компаний, руководителю — своей.
   const [terminalOptions, setTerminalOptions] = useState<TerminalOptionDto[]>([]);
-  // Правка пользователя (Р-90): окно формы, затем подтверждение со списком изменений.
+  // Сначала форма, потом подтверждение со списком изменений.
   const [editing, setEditing] = useState<UserDto | null>(null);
   const [editForm, setEditForm] = useState<EditForm>(
     { fullName: '', role: '', companyId: '', status: '', password: '', terminalIds: [], dmsLinksAllowed: true });
@@ -123,7 +119,7 @@ export const UsersPage: React.FC = () => {
   const [creating, setCreating] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
-  // Поиск и фильтр по роли — серверные: клиентский фильтр видел бы только текущую страницу (P3-1).
+  // Ищет и фильтрует сервер: на клиенте есть только одна страница.
   const debouncedSearch = useDebounced(searchQuery, 300);
 
   const [page, setPage] = useState(0);
@@ -151,8 +147,7 @@ export const UsersPage: React.FC = () => {
       });
   }, [page, rowsPerPage, debouncedSearch, roleFilter]);
 
-  // Отмена предыдущего запроса при каждом изменении параметров: без неё ответ на «ив» может
-  // прийти позже ответа на «ива» и перезаписать более точный результат.
+  // Прошлый запрос отменяем, иначе его поздний ответ затрёт более свежий.
   useEffect(() => {
     const controller = new AbortController();
     fetchUsers(controller.signal);
@@ -161,7 +156,7 @@ export const UsersPage: React.FC = () => {
 
   useEffect(() => {
     if (isAdmin) {
-      // Компании нужны для списка и подписей — одной страницей по потолку размера на сервере (200).
+      // 200 — наибольший размер страницы на сервере.
       apiClient.get('/api/v1/companies', { params: { page: 0, size: 200 } })
         .then(res => {
           const content = Array.isArray(res.data) ? res.data : (res.data?.content || []);
@@ -175,8 +170,7 @@ export const UsersPage: React.FC = () => {
         .catch(() => {});
       return;
     }
-    // Своя компания — одиночным GET, он открыт всем ролям компании (AGENTS.md §6): нужна для
-    // подписи в таблице. В форму она подставляется при отправке.
+    // Своя компания нужна для подписи в таблице, прочитать её может любая роль компании.
     if (ownCompanyId) {
       apiClient.get(`/api/v1/companies/${ownCompanyId}`)
         .then(res => { if (res.data) setCompaniesList([res.data]); })
@@ -203,7 +197,7 @@ export const UsersPage: React.FC = () => {
     }).join(', ');
   };
 
-  // Выбор терминалов сотрудника — только терминалы его компании: чужие бэкенд отклонит (Р-131).
+  // Только терминалы компании сотрудника: чужие сервер отклонит.
   const terminalPicker = (companyId: string, value: number[], onChange: (ids: number[]) => void) => {
     const options = terminalsOfCompany(companyId);
     return (
@@ -251,11 +245,11 @@ export const UsersPage: React.FC = () => {
         role: userForm.role,
         companyId: (isAdmin ? userForm.companyId : ownCompanyId) || undefined,
         terminalIds: userForm.role === EMPLOYEE ? userForm.terminalIds : undefined,
-        // Р-132: право на DMS-ссылки — только у ролей компании, у остальных бэкенд запрета не примет.
+        // Запретить DMS-ссылки можно только ролям компании.
         dmsLinksAllowed: isCompanyRole(userForm.role) ? userForm.dmsLinksAllowed : undefined,
       };
       await apiClient.post('/api/v1/users', payload);
-      // Перечитываем, а не дописываем: новая учётная запись может оказаться на другой странице.
+      // Перечитываем список: новый пользователь может быть на другой странице.
       fetchUsers();
       setUserDialogOpen(false);
       setUserForm({
@@ -277,13 +271,12 @@ export const UsersPage: React.FC = () => {
   const handleDeleteUser = async () => {
     if (!pendingDelete || deleteBusy) return;
     setDeleteBusy(true);
-    // Удаляют из окна правки: удалённого больше нечего править, а отказ показывается там же, где его ждут.
+    // Удаляют из окна правки, поэтому и отказ показываем в нём.
     const fromEdit = editing?.id === pendingDelete.id;
     try {
       await apiClient.delete(`/api/v1/users/${pendingDelete.id}`);
       if (fromEdit) setEditing(null);
-      // Перечитываем страницу: после удаления на неё поднимается строка со следующей. Если
-      // удалили единственную строку не первой страницы, страницы больше нет — шаг назад.
+      // Перечитываем страницу. Если удалили её единственную строку, переходим на предыдущую.
       if (usersList.length === 1 && page > 0) {
         setPage(page - 1);
       } else {
@@ -299,7 +292,7 @@ export const UsersPage: React.FC = () => {
     }
   };
 
-  // Сбрасывают из окна правки: правила те же (`UserService.resetMfa`), отказ — там же, где его ждут.
+  // Сбрасывают из окна правки, поэтому и отказ показываем в нём.
   const handleMfaReset = async () => {
     if (!pendingMfaReset || mfaResetBusy) return;
     setMfaResetBusy(true);
@@ -334,7 +327,7 @@ export const UsersPage: React.FC = () => {
     });
   };
 
-  // Р-132: право на DMS-ссылки — у ролей компании; ставший ролью вне компании его получает (бэкенд ставит true).
+  // У ролей вне компании право на DMS-ссылки есть всегда: его ставит бэкенд.
   const editDmsLinks = (): { before: boolean; after: boolean } => ({
     before: editing?.dmsLinksAllowed !== false,
     after: isCompanyRole(editForm.role) ? editForm.dmsLinksAllowed : true,
@@ -353,8 +346,8 @@ export const UsersPage: React.FC = () => {
     </Box>
   );
 
-  // Что уйдёт в terminalIds правки: только сотруднику и только когда менялись терминалы, роль или компания —
-  // сотрудника без терминалов, заведённого до назначений, можно переименовать, не раздавая их (Р-131).
+  // Терминалы шлём только сотруднику и только если менялись они, роль или компания: иначе сотрудника без терминалов
+  // нельзя переименовать.
   const editTerminals = (): { before: number[]; after: number[]; send: boolean } => {
     const before = editing?.terminalIds ?? [];
     const employee = editForm.role === EMPLOYEE;
@@ -364,7 +357,7 @@ export const UsersPage: React.FC = () => {
     return { before, after, send: employee && (!sameIds(after, before) || roleChanged || companyChanged) };
   };
 
-  // Пустой список — PATCH не уходит: он всё равно оставил бы «No fields changed» в журнале аудита.
+  // Без изменений запрос не шлём: он всё равно оставит запись в журнале.
   const pendingEditChanges = (): string[] => {
     if (!editing) return [];
     const changes: string[] = [];
@@ -420,7 +413,7 @@ export const UsersPage: React.FC = () => {
     if (!editing || editBusy) return;
     setEditBusy(true);
     try {
-      // Только изменившиеся поля. Компанию шлёт только администратор; пустая строка — снять компанию.
+      // Только изменённые поля. Пустая строка снимает компанию.
       const payload: Record<string, string | number[] | boolean> = {};
       if (editForm.fullName.trim() !== (editing.fullName || '')) payload.fullName = editForm.fullName.trim();
       if (editForm.role !== (editing.role || '')) payload.role = editForm.role;
@@ -428,12 +421,11 @@ export const UsersPage: React.FC = () => {
       if (editForm.status !== (editing.status || '')) payload.status = editForm.status;
       if (editForm.password) payload.password = editForm.password;
       if (editTerminals().send) payload.terminalIds = editForm.terminalIds;
-      // Роли вне компании право не шлём: бэкенд сам ставит ему true.
+      // Ролям вне компании право не шлём: бэкенд сам ставит true.
       const dms = editDmsLinks();
       if (isCompanyRole(editForm.role) && dms.before !== dms.after) payload.dmsLinksAllowed = dms.after;
       const res = await apiClient.patch<UserDto>(`/api/v1/users/${editing.id}`, payload);
-      // Свой пароль сервер сменил и погасил все сессии, эту тоже (PATCH-SELF-PASSWORD): выход сейчас, а не
-      // молчаливый обрыв при следующем обновлении токена.
+      // Смена своего пароля закрыла и эту сессию: выходим сразу, а не при следующем обновлении токена.
       if (payload.password && isSelf(editing)) {
         await logout();
         return;
@@ -442,7 +434,7 @@ export const UsersPage: React.FC = () => {
       setEditing(null);
       setNotice(tObj.users.updated);
     } catch (err: any) {
-      // Отказ остаётся в окне правки: там форма, которую нужно поправить.
+      // Отказ оставляем в окне правки: там форма, которую нужно исправить.
       setEditError(err.response?.data?.message || tObj.users.updateFailed);
     } finally {
       setEditBusy(false);
@@ -450,8 +442,7 @@ export const UsersPage: React.FC = () => {
     }
   };
 
-  // Сотрудник — его терминалы, без них — предупреждение: портал для него пуст (Р-131). Руководитель и
-  // менеджер видят всю компанию; администратор и аудитор — все компании.
+  // Сотрудник без терминалов ничего не увидит в портале, поэтому предупреждаем.
   const terminalsCell = (u: UserDto): React.ReactNode => {
     if (u.role === EMPLOYEE) {
       const ids = u.terminalIds ?? [];
@@ -559,7 +550,7 @@ export const UsersPage: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {/* Правка — кликом по строке, только там, где бэкенд её примет (Р-62, Р-85); удаление — в окне правки. */}
+              {/* Строка открывается, только если сервер примет правку. */}
               {usersList.map((u) => (
                 <TableRow
                   key={u.id}
@@ -652,7 +643,7 @@ export const UsersPage: React.FC = () => {
               value={userForm.role}
               onChange={e => {
                 const role = e.target.value;
-                // Администратор и аудитор — без компании; вернуть её можно выбором ниже. Терминалы — только сотруднику.
+                // У администратора и аудитора компании нет, терминалы — только у сотрудника.
                 setUserForm(f => ({
                   ...f, role, companyId: isCompanyRole(role) ? f.companyId : '',
                   terminalIds: role === EMPLOYEE ? f.terminalIds : [],
@@ -660,7 +651,7 @@ export const UsersPage: React.FC = () => {
               }}
               fullWidth
             >
-              {/* Только роли, которые бэкенд даст выдать: руководитель — менеджера и сотрудника (Р-85). */}
+              {/* Только роли, которые сервер разрешит выдать. */}
               {grantableRoles.map(role => (
                 <MenuItem key={role} value={role}>{roleText(role)}</MenuItem>
               ))}
@@ -732,14 +723,14 @@ export const UsersPage: React.FC = () => {
                 disabled={isSelf(editing)}
                 fullWidth
               >
-                {/* Текущая роль остаётся в списке, даже если её нельзя выдать: иначе селект был бы пустым. */}
+                {/* Текущую роль оставляем в списке, даже если выдать её нельзя: иначе поле будет пустым. */}
                 {[...new Set([...(editing.role ? [editing.role] : []), ...grantableRoles])].map(role => (
                   <MenuItem key={role} value={role} disabled={!grantableRoles.includes(role as Role)}>
                     {roleText(role)}
                   </MenuItem>
                 ))}
               </TextField>
-              {/* Перевести в другую компанию может только SYSTEM_ADMIN (Р-90). */}
+              {/* Перевести в другую компанию может только SYSTEM_ADMIN. */}
               {isAdmin && (
                 <TextField
                   select
@@ -767,7 +758,7 @@ export const UsersPage: React.FC = () => {
                 editForm.terminalIds,
                 ids => setEditForm(f => ({ ...f, terminalIds: ids })),
               )}
-              {/* Себе руководитель право не меняет, как роль и статус (Р-132). */}
+              {/* Себе руководитель это право не меняет. */}
               {isCompanyRole(editForm.role) && dmsSwitch(
                 editForm.dmsLinksAllowed,
                 checked => setEditForm(f => ({ ...f, dmsLinksAllowed: checked })),
@@ -801,8 +792,7 @@ export const UsersPage: React.FC = () => {
                   : `${tObj.users.newPasswordHint} ${tObj.users.issuedPasswordHint}`}
                 fullWidth
               />
-              {/* Второй фактор (Р-141) — рядом с паролем, а не в ряду кнопок окна: сброс не сохраняет форму и идёт
-                  своим подтверждением. Себе не сбросить, неподключённый сбрасывать нечего. */}
+              {/* Себе второй фактор не сбросить. Сброс идёт своим подтверждением и форму не сохраняет. */}
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
                 <Box>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>{tObj.users.mfaTitle}</Typography>
@@ -821,7 +811,7 @@ export const UsersPage: React.FC = () => {
           )}
         </DialogContent>
         <DialogActions>
-          {/* Удалить себя нельзя — чтобы не лишиться доступа одним кликом. Удаление подтверждается своим окном. */}
+          {/* Удалить себя нельзя, чтобы не лишиться доступа. */}
           {editing && !isSelf(editing) && (
             <Button color="error" startIcon={<DeleteIcon />} onClick={() => setPendingDelete(editing)}
                     disabled={editBusy} sx={{ mr: 'auto' }}>

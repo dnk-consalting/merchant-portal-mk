@@ -23,14 +23,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// Р-144: два одновременных подтверждения одной ссылки — пароль меняет ровно одно. Держит это условный UPDATE
-// markUsedIfLive: второй ждёт замок строки и после коммита первого находит её израсходованной. Лимитер входа
-// второй запрос того же логина отбил бы раньше, но только в одном экземпляре — поэтому проверка на уровне базы
-// и на настоящей PostgreSQL: блокировки и изоляция у H2 свои.
+// Из двух одновременных сбросов по одной ссылке пароль меняет один. Нужна PostgreSQL: у H2 свои блокировки.
 @PostgresIntegrationTest
 class PasswordResetTokenConcurrencyTest {
 
-    // Достаточно долго, чтобы второй поток заведомо стоял в блокировке, пока первый не закоммитил.
+    // Чтобы второй поток точно успел встать в ожидание.
     private static final long HOLD_MILLIS = 300;
 
     @Autowired

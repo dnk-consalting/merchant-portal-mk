@@ -14,19 +14,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.yaml.snakeyaml.Yaml;
 
-// Боевые application.yaml всех сервисов, без Spring. Тесты сервисов идут на тестовых yaml, которые
-// заменяют боевые целиком, поэтому боевые настройки безопасности не читает никто: actuator на 0.0.0.0,
-// Swagger включённый по умолчанию или секрет с дефолтом прошли бы все прогоны (AGENTS §6, §12 п. 4).
+// Проверяет боевые application.yaml: остальные тесты читают тестовые и опасной настройки не заметят.
 class ProductionConfigurationTest {
 
-    // Тест идёт из каталога модуля common, сервисы — соседние модули.
+    // Тест запускается из каталога модуля common.
     private static Map<String, Object> productionYaml(String service) throws IOException {
         Path path = Path.of("..", service, "src", "main", "resources", "application.yaml");
         assertTrue(Files.exists(path), "missing " + path.toAbsolutePath() + " — the check must not pass silently");
         return new Yaml().load(Files.readString(path, StandardCharsets.UTF_8));
     }
 
-    // Actuator отвечает без токена, поэтому он только на петле; иначе пробы и метрики видны снаружи.
+    // Actuator отвечает без токена, поэтому слушает только 127.0.0.1.
     @ParameterizedTest
     @ValueSource(strings = {"auth", "directory", "pbl", "ecom"})
     void actuator_listensOnLoopbackOnly(String service) throws IOException {
@@ -37,7 +35,7 @@ class ProductionConfigurationTest {
                 service + ": the management port must be its own, " + value(yaml, "management.server.port"));
     }
 
-    // /v3/api-docs — полная карта API: по умолчанию выключено, включается только на время приёмки.
+    // Swagger по умолчанию выключен: он показывает всё API.
     @ParameterizedTest
     @ValueSource(strings = {"auth", "directory", "pbl", "ecom"})
     void swagger_isOffByDefault(String service) throws IOException {
@@ -47,8 +45,7 @@ class ProductionConfigurationTest {
         assertEquals("${SWAGGER_ENABLED:false}", value(yaml, "springdoc.swagger-ui.enabled"), service);
     }
 
-    // Статический токен даёт SYSTEM_ADMIN без пароля: выключен и без непустого дефолта (известный дефолт —
-    // бэкдор). Где ключа нет, работает умолчание JwtAuthFilter — false.
+    // Статический токен администратора выключен и не имеет умолчания.
     @ParameterizedTest
     @ValueSource(strings = {"auth", "directory", "pbl", "ecom"})
     void staticAdminToken_isOffAndHasNoDefault(String service) throws IOException {
@@ -61,8 +58,7 @@ class ProductionConfigurationTest {
                 service + ": the static token must have no value in the file, got " + token);
     }
 
-    // Секреты — только из окружения, ровно ${VAR}: дефолт у секрета — ключ, опубликованный с кодом (P0-5).
-    // Срок жизни токена — 15 минут: в JwtProvider умолчание 24 часа, и правду задаёт только этот файл.
+    // Секреты — только из окружения и без умолчания; токен живёт 15 минут.
     @ParameterizedTest
     @ValueSource(strings = {"auth", "directory", "pbl", "ecom"})
     void secretsComeFromTheEnvironment_andTokensLiveFifteenMinutes(String service) throws IOException {
@@ -73,7 +69,7 @@ class ProductionConfigurationTest {
         assertEquals("${JWT_EXPIRATION_MS:900000}", value(yaml, "pbl.security.jwt.expiration-ms"), service);
     }
 
-    // Пароль к базе шлюза провайдера — тоже только из окружения.
+    // Пароль к базе провайдера — только из окружения.
     @ParameterizedTest
     @ValueSource(strings = {"ecom"})
     void gatewayCredentialsComeFromTheEnvironment(String service) throws IOException {
@@ -84,8 +80,7 @@ class ProductionConfigurationTest {
         assertEquals("${ECOM_TXPG_PASSWORD}", value(yaml, "ecom.txpg.datasource.password"), service);
     }
 
-    // BCrypt в проде — стоимость не ниже 10 (в тестах 4 ради скорости). Боевой yaml её либо не задаёт, и
-    // работает умолчание в коде, либо задаёт не ниже 10; само умолчание — тоже не ниже 10.
+    // Стоимость BCrypt в проде не ниже 10.
     @ParameterizedTest
     @ValueSource(strings = {"auth", "directory", "pbl", "ecom"})
     void bcryptCostInProduction_isAtLeastTen(String service) throws Exception {
@@ -101,8 +96,7 @@ class ProductionConfigurationTest {
         assertTrue(fallback.matches() && Integer.parseInt(fallback.group(1)) >= 10, declared);
     }
 
-    // Р-144: сброс пароля по почте выключен, пока его не включат осознанно, а почта не входит в health: упавший
-    // почтовый сервер иначе делал бы сервис входа DOWN, и пробы перезапускали бы его из-за писем.
+    // Сброс пароля по почте по умолчанию выключен, а сбой почты не делает сервис входа нерабочим для проверок.
     @org.junit.jupiter.api.Test
     void passwordReset_isOffByDefault_andMailStaysOutOfHealth() throws IOException {
         Map<String, Object> yaml = productionYaml("auth");

@@ -5,7 +5,7 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/postgres}
     driver-class-name: org.postgresql.Driver
     username: ${DB_USERNAME:postgres}
-    # No default on purpose: the service must not start with a guessable database password.
+    # Без значения по умолчанию: сервис не должен стартовать с известным паролем базы.
     password: ${DB_PASSWORD}
   jpa:
     hibernate:
@@ -19,75 +19,64 @@ spring:
 
 pbl:
   dashboard:
-    # Zone the statistics cut days and hours in (P3-7). Not UTC: payments after 20:00 Baku time would
-    # land on the next day. The offset must be a whole number of hours (DashboardService.foldBuckets).
+    # Часовой пояс статистики. Сдвиг — только целое число часов.
     zone: ${PBL_DASHBOARD_ZONE:Asia/Baku}
-  # Public URL as the payer's browser sees it; sent to the acquirer as hppRedirectUrl. No default on
-  # purpose (P1-10): a default would silently send production payers to localhost.
+  # Адрес сервиса для браузера плательщика. Без значения по умолчанию: иначе плательщик попадёт на localhost.
   base-url: ${PBL_BASE_URL}
   receipt:
-    # Payment service provider printed on every payer receipt (payment services law, art. 17.1.1;
-    # Р-130). No defaults on purpose: a receipt without them is not lawful, so an unset value stops pbl.
+    # Реквизиты провайдера на чеке. Без них чек незаконен, поэтому сервис не стартует.
     provider-name: ${RECEIPT_PROVIDER_NAME}
     provider-tax-id: ${RECEIPT_PROVIDER_TAX_ID}
   security:
-    # Static token = SYSTEM_ADMIN without a password. Off and empty by default: a built-in value would
-    # be a publicly known backdoor. Enabling it without PBL_API_TOKEN fails startup.
+    # Статический токен даёт права администратора без пароля. Значения по умолчанию быть не должно.
     api-token: ${PBL_API_TOKEN:}
     api-token-enabled: ${PBL_API_TOKEN_ENABLED:false}
-    # Must be byte-for-byte the same value as in auth, directory and ecom. No default on purpose.
+    # То же значение, что в auth, directory и ecom. Без значения по умолчанию.
     jwt:
       secret: ${JWT_SECRET}
-      # Only auth stamps the lifetime into tokens; kept equal to it (P1-13) so the four configs match.
+      # Срок задаёт auth, здесь то же значение.
       expiration-ms: ${JWT_EXPIRATION_MS:900000} # 15 minutes
   link:
-    # Lifetime of a link created without expiresAt (P1-9).
+    # Срок ссылки, если он не указан.
     default-ttl: ${PBL_LINK_DEFAULT_TTL:PT24H}
-    # Ceiling counted from the link's CREATION, on create and on every PATCH: counted from "now", a
-    # chain of PATCHes would extend the expiry forever (P1-9).
+    # Считается от создания ссылки, иначе срок можно продлевать бесконечно.
     max-ttl: ${PBL_LINK_MAX_TTL:P90D}
   link-expiry:
-    # ACTIVE links past expiresAt -> EXPIRED every 5 minutes. Opening checks the expiry by itself.
+    # Переводит просроченные ссылки в EXPIRED каждые 5 минут.
     enabled: ${PBL_LINK_EXPIRY_ENABLED:true}
   reconciliation:
-    # Sweep of PENDING rows the payer never returned from: the acquirer has no callback (Р-7).
+    # Сверка незавершённых платежей: сам эквайер о результате не сообщает.
     enabled: ${PBL_RECONCILIATION_ENABLED:true}
     cron: "${PBL_RECONCILIATION_CRON:0 */2 * * * *}"
-    # Younger rows are left to the payer's return page, which refreshes them itself.
+    # Более новые проверяет страница возврата плательщика.
     min-age: ${PBL_RECONCILIATION_MIN_AGE:PT2M}
-    # Past this age a still-unpaid order is treated as abandoned by the payer.
+    # После этого срока неоплаченный заказ считается брошенным.
     max-age: ${PBL_RECONCILIATION_MAX_AGE:PT24H}
-    # Past this age a row is no longer polled (P1-8a): UNKNOWN and SETTLED_OTHER rows never time out
-    # into FAILED and would fill every batch. They need a human; their count is logged every run.
+    # Старше этого срока не опрашиваем: такие платежи разбирает человек.
     give-up-age: ${PBL_RECONCILIATION_GIVE_UP_AGE:P7D}
     batch-size: ${PBL_RECONCILIATION_BATCH_SIZE:50}
   provider:
-    # No defaults on purpose (P1-10): a test-stand fallback in production routes payments to the test
-    # acquirer. gateway — payment page and createEcomOrder; api — exec-tran and order status.
+    # Без значений по умолчанию: иначе боевые платежи могут уйти на тестовый стенд.
     gateway-base-url: ${PROVIDER_GATEWAY_BASE_URL}
     api-base-url: ${PROVIDER_API_BASE_URL}
-    # Protocol constants, so defaults are fine. Quoted: a bare `{` starts a YAML flow mapping.
+    # Кавычки нужны: `{` без них YAML читает как объект.
     create-order-path: "${PROVIDER_CREATE_ORDER_PATH:/order}"
     exec-tran-path: "${PROVIDER_EXEC_TRAN_PATH:/order/{orderId}/exec-tran}"
     get-order-path: "${PROVIDER_GET_ORDER_PATH:/order/{orderId}}"
 
 mp:
   audit:
-    # Ключ HMAC цепочки журнала аудита (Р-138): одно значение во всех четырёх сервисах, не короче 32 байт.
-    # Без значения по умолчанию намеренно: с известным ключом цепочку после правки журнала пересчитал бы любой.
+    # Ключ журнала аудита, один у всех сервисов. Без значения по умолчанию: с известным ключом журнал можно подделать.
     chain-key: ${AUDIT_CHAIN_KEY}
-  # Forwarding headers are believed only from these addresses — nginx on loopback (P2-10).
-  # Empty = never believe them.
+  # Заголовкам с адресом клиента верим только от этих прокси. Пусто — не верим никому.
   trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1,::1}
   credentials:
-    # Ключ AES-256 для паролей компаний к провайдеру (Р-93): 32 байта в base64, одно значение в directory
-    # и pbl — directory шифрует, pbl расшифровывает. Без значения по умолчанию намеренно (CredentialCipher).
+    # Ключ паролей компаний, один у directory, pbl и ecom. Значения по умолчанию быть не должно.
     encryption-key: ${CREDENTIALS_ENCRYPTION_KEY}
 
 management:
   server:
-    # Actuator on a loopback-only port: it has no token protection, and probes have none to present.
-    # Ports: auth 9081, directory 9082, pbl 9080, ecom 9083.
+    # Порт доступен только с самой машины, поэтому без токена.
     port: ${MANAGEMENT_PORT:9080}
     address: 127.0.0.1
   endpoints:
@@ -96,12 +85,11 @@ management:
         include: health,info,metrics
   endpoint:
     health:
-      # Safe only thanks to the loopback binding above: details are visible from this machine only.
+      # Безопасно: порт виден только с самой машины.
       show-details: always
 
 springdoc:
-  # Off in operation: /v3/api-docs is a full map of the API. SWAGGER_ENABLED=true only for acceptance
-  # testing (project_docs/guides/deployment_guide.md); while off, SecurityConfig opens no paths for it.
+  # Полная карта API: включать только на время приёмки.
   api-docs:
     enabled: ${SWAGGER_ENABLED:false}
     path: /v3/api-docs
@@ -117,7 +105,7 @@ resilience4j:
         failureRateThreshold: 50
         waitDurationInOpenState: 10000ms
         permittedNumberOfCallsInHalfOpenState: 3
-        # Отказ шлюза конкретному терминалу — не сбой шлюза: не размыкает приём платежей всем.
+        # Отказ одному терминалу не должен останавливать оплату для всех.
         ignoreExceptions:
           - az.millikart.txpg.AcquirerDeclinedException
   retry:

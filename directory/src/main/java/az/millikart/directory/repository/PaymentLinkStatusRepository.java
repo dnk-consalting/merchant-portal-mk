@@ -7,22 +7,21 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
 
-// Пишет в payment_links модуля pbl — осознанный долг (Р-39, AGENTS.md §10). Не entity: второй
-// JPA-маппинг чужой таблицы молча разойдётся с ней. Каждый UPDATE поднимает version (@Version в pbl): иначе
-// pbl, прочитавший ссылку раньше, сохранил бы её целиком и вернул прежний статус.
+// Таблица принадлежит pbl, сущность для неё не заводить. Каждый UPDATE поднимает version: иначе pbl сохранит старую
+// копию и вернёт прежний статус.
 @Repository
 public class PaymentLinkStatusRepository {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentLinkStatusRepository.class);
 
-    // Литералы: enum модуля pbl не на classpath этого модуля.
+    // Строки, а не enum: enum из pbl здесь недоступен.
     private static final String ACTIVE = "ACTIVE";
     private static final String SUSPENDED = "SUSPENDED";
     private static final String EXPIRED = "EXPIRED";
 
     private static final String TABLE = "payment_links";
 
-    // NULL у строк, вставленных мимо Hibernate: NULL + 1 остался бы NULL.
+    // COALESCE нужен: у строк, вставленных мимо Hibernate, version — NULL, а NULL + 1 остался бы NULL.
     private static final String BUMP_VERSION = "version = COALESCE(version, 0) + 1 ";
 
     @PersistenceContext
@@ -34,8 +33,7 @@ public class PaymentLinkStatusRepository {
         this.sharedTables = sharedTables;
     }
 
-    // Только ACTIVE: остальные статусы — факты о прошлом ссылки, иначе разблокировка не узнает,
-    // чем она была (Р-39).
+    // Только ACTIVE: иначе после разблокировки не узнать, какой статус был у ссылки.
     public int suspendActiveLinks(Integer terminalId) {
         if (linksTableMissing()) {
             return 0;
@@ -49,7 +47,7 @@ public class PaymentLinkStatusRepository {
                 .executeUpdate();
     }
 
-    // NULL в expires_at — ссылка без срока (старше P1-9): платёжный путь считает её живой (Р-40).
+    // Пустой expires_at — ссылка без срока, она считается живой.
     public int resumeSuspendedLinks(Integer terminalId, Instant now) {
         if (linksTableMissing()) {
             return 0;
@@ -65,8 +63,7 @@ public class PaymentLinkStatusRepository {
                 .executeUpdate();
     }
 
-    // Не в ACTIVE: такая ссылка отказывала бы каждому плательщику, пока её не догонит
-    // планировщик (Р-40).
+    // Истёкшие не возвращать в ACTIVE: такая ссылка отказывала бы каждому плательщику.
     public int expireSuspendedLinks(Integer terminalId, Instant now) {
         if (linksTableMissing()) {
             return 0;
@@ -82,8 +79,8 @@ public class PaymentLinkStatusRepository {
                 .executeUpdate();
     }
 
-    // Таблицы нет, пока pbl ни разу не мигрировал: ссылок нет, и блокировка обязана пройти, а не
-    // дать 500 (P1-2). Проверка на каждый вызов: кэш «нет таблицы» протух бы при выкате pbl.
+    // Если pbl ещё не запускали, таблицы нет, но блокировка должна пройти. Ответ не кэшировать: таблица появится с
+    // выкатом pbl.
     private boolean linksTableMissing() {
         if (!sharedTables.missing(TABLE)) {
             return false;

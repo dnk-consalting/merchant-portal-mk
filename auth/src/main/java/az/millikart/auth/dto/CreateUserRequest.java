@@ -26,11 +26,11 @@ public record CreateUserRequest(
 
         String companyId,
 
-        // Р-131: терминалы сотрудника — обязательны ему и запрещены остальным ролям; только своей компании.
+        // Сотруднику обязательны, другим ролям запрещены; только терминалы его компании.
         @Size(max = 500, message = "At most 500 terminals can be assigned")
         List<@NotNull(message = "Terminal ID must not be null") Integer> terminalIds,
 
-        // Р-132: право создавать DMS-ссылки, null — разрешено. Запрет — только ролям компании.
+        // null — разрешено. Запретить можно только ролям компании.
         Boolean dmsLinksAllowed
 ) {
 }

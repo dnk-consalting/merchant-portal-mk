@@ -44,9 +44,8 @@ public class OpenLinkController {
         this.trustedProxies = trustedProxies;
     }
 
-    // Адрес ссылки запрашивают и боты превью Telegram и WhatsApp, и сканеры ссылок (Р-143): GET и HEAD только
-    // показывают страницу, заказ у эквайера заводит её кнопка — POST ниже. Нет ссылки или платить по ней
-    // нельзя — один ответ: страница не выдаёт, существует ли ссылка.
+    // GET ничего не создаёт: его шлют боты мессенджеров, заказ заводит только POST. Ответ не выдаёт, существует ли
+    // ссылка.
     @GetMapping("/{id}/open")
     public String paymentPage(@PathVariable UUID id, Model model, HttpServletResponse response) {
         Optional<PaymentPageView> page = openLinkService.paymentPage(id);
@@ -58,22 +57,21 @@ public class OpenLinkController {
         return "pay";
     }
 
-    // 303, а не 302: ответ на POST, браузер идёт на платёжную страницу GET-ом.
+    // 303, чтобы после POST браузер открыл страницу оплаты через GET.
     @PostMapping("/{id}/open")
     public ResponseEntity<Void> open(@PathVariable UUID id, HttpServletRequest request) {
-        // Только ClientIp (P2-10): адрес ложится в transactions.client_ip, и выбирать его плательщику нельзя.
+        // Адрес брать только через ClientIp: иначе плательщик его подделает.
         String clientIp = ClientIp.resolve(request, trustedProxies.addresses());
         String userAgent = request.getHeader("User-Agent");
         String redirectUrl = openLinkService.openAndBuildRedirect(id, clientIp, userAgent);
-        // P0-9: в query редиректа — пароль заказа, в лог только адрес.
+        // В адресе пароль заказа: в лог — только через urlForLog.
         log.debug("Redirecting the payer to {}", ProviderPayloads.urlForLog(redirectUrl));
         return ResponseEntity.status(HttpStatus.SEE_OTHER)
                 .location(URI.create(redirectUrl))
                 .build();
     }
 
-    // Только по tx — нашему случайному ridByMerchant. Query ID, PASSWORD и STATUS от провайдера
-    // подконтрольны атакующему и намеренно не объявлены: ни в метод, ни в лог они не попадают.
+    // Параметры ID, PASSWORD и STATUS не читать и в лог не писать: их может подделать кто угодно.
     @GetMapping("/redirect/{tx}")
     public String redirectPage(@PathVariable("tx") String tx, Model model) {
         PaymentReceiptView receipt = null;
@@ -82,8 +80,7 @@ public class OpenLinkController {
             try {
                 receipt = paymentLinkService.refreshByRidByMerchant(ridByMerchant).orElse(null);
             } catch (OptimisticLockingFailureException e) {
-                // Версию ссылки поднял другой запрос; сервис этот конфликт не глотает: один повтор вместо
-                // последнего известного состояния.
+                // Ссылку одновременно изменил другой запрос: повторяем один раз.
                 log.info("Return page refresh for a payment raced with another update of its link; retrying once");
                 receipt = paymentLinkService.refreshByRidByMerchant(ridByMerchant).orElse(null);
             }
@@ -91,8 +88,7 @@ public class OpenLinkController {
             log.warn("Payment return page requested with a malformed transaction reference");
         }
 
-        // null рисует нейтральное «сведения недоступны»: неизвестная или битая ссылка не должна
-        // выдавать, существует транзакция или нет.
+        // null — «сведения недоступны»: нельзя выдать, есть ли такая операция.
         model.addAttribute("receipt", receipt);
         return "redirect";
     }

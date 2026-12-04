@@ -8,8 +8,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-// Слепок обновляет синхронизация ecom с тем же периодом, а решение о наших терминалах — здесь: смена
-// статуса в directory умеет приостанавливать ссылки и писать в журнал.
+// Данные провайдера обновляет ecom, а решает о наших терминалах directory: он умеет приостанавливать ссылки и писать в
+// журнал.
 @Component
 @ConditionalOnProperty(name = "directory.terminal-reconciliation.enabled",
         havingValue = "true", matchIfMissing = true)

@@ -4,7 +4,7 @@ import { Download as DownloadIcon } from '@mui/icons-material';
 import { useLanguage } from '../context/LanguageContext';
 import { QR_QUIET_ZONE, QrCodeSvg, buildQrMatrix } from './QrCodeSvg';
 
-// QR-код адреса платёжной ссылки строится в браузере из `url` ответа API — бэкенду он не нужен (Р-127).
+// QR-код строится в браузере, бэкенд не нужен.
 const PNG_MODULE_PX = 16;
 
 function downloadPng(matrix: boolean[][], fileName: string) {
@@ -30,7 +30,7 @@ function downloadPng(matrix: boolean[][], fileName: string) {
 
 interface LinkQrCodeProps {
   url: string;
-  // Подпись файла — короткий код ссылки: по нему файл находят среди других.
+  // Короткий код ссылки в имени файла, чтобы его легко найти.
   shortCode: string;
   size?: number;
 }

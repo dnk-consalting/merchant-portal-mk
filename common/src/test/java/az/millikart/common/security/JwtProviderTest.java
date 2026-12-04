@@ -16,17 +16,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Сторожит стартовые проверки ключа подписи JWT (P0-5). Сервис обязан отказаться работать на
-// ключе, который ничего не защищает: слабый или публичный ключ значит, что кто угодно выпустит
-// токен с ролью SYSTEM_ADMIN и любым companyId.
+// Сервис не стартует со слабым или утёкшим ключом: с ним любой выпустит себе токен администратора.
 class JwtProviderTest {
 
     private static final String VALID_SECRET = "test-only-jwt-secret-not-used-anywhere-else-0123456789";
     private static final long EXPIRATION_MS = 3_600_000L;
 
-    // Ключ, утёкший в git-историю этого репозитория. Хранится в base64 и раскодируется в рантайме,
-    // чтобы сам литерал не вернулся в исходники через тест, который его же и запрещает: страж
-    // в JwtProvider сравнивает SHA-256 по той же причине.
+    // Утёкший ключ закодирован, чтобы не вернуть его в код открытым текстом.
     private static String compromisedSecret() {
         return new String(
                 Base64.getDecoder().decode(
@@ -67,9 +63,7 @@ class JwtProviderTest {
         new JwtProvider(thirtyTwoBytes, EXPIRATION_MS);
     }
 
-    // Смысл всей задачи: ключ, лежащий в git-истории, публичен и не должен больше ничего
-    // подписывать, какой бы длины он ни был. Если этот тест позеленел после "вернул старое
-    // значение, чтобы заработало" — сервис снова нараспашку.
+    // Ключ из истории git публичен и запрещён при любой длине. Не возвращать его, «чтобы заработало».
     @Test
     @DisplayName("the key leaked into git history is rejected even though it is long enough")
     void constructor_compromisedSecret_throws() {
@@ -108,8 +102,7 @@ class JwtProviderTest {
         assertThrows(io.jsonwebtoken.security.SignatureException.class, () -> other.validateAndGetClaims(token));
     }
 
-    // Токен без подписи (alg=none) собирает кто угодно — с любой ролью и компанией. Ловит разбор через
-    // parse/parseClaimsJwt вместо parseClaimsJws: такой разбор принял бы неподписанный токен.
+    // Токен без подписи (alg=none) не принимается: его соберёт кто угодно.
     @Test
     void validate_unsignedToken_throws() {
         JwtProvider provider = new JwtProvider(VALID_SECRET, EXPIRATION_MS);
@@ -124,7 +117,7 @@ class JwtProviderTest {
         assertThrows(JwtException.class, () -> provider.validateAndGetClaims(unsigned));
     }
 
-    // Та же атака на настоящем токене: заголовок заменён на alg=none, подпись срезана, роль повышена.
+    // То же с настоящим токеном: подпись срезана, роль повышена.
     @Test
     void validate_realTokenStrippedToAlgNone_throws() {
         JwtProvider provider = new JwtProvider(VALID_SECRET, EXPIRATION_MS);
@@ -138,8 +131,7 @@ class JwtProviderTest {
         assertThrows(JwtException.class, () -> provider.validateAndGetClaims(forged));
     }
 
-    // Срок жизни — ровно настроенный. В коде умолчание 24 часа, 15 минут дают только yaml сервисов
-    // (ProductionConfigurationTest), поэтому здесь проверяется, что настройка доходит до токена.
+    // Срок жизни токена берётся из настройки, а не из умолчания в коде.
     @Test
     void generatedToken_livesExactlyTheConfiguredTime() {
         JwtProvider provider = new JwtProvider(VALID_SECRET, 900_000L);

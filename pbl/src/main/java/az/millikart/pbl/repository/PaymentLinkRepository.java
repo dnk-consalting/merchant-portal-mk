@@ -20,15 +20,13 @@ import org.springframework.data.jpa.repository.Modifying;
 @Repository
 public interface PaymentLinkRepository extends JpaRepository<PaymentLink, UUID> {
 
-    // FOR UPDATE NOWAIT: сериализует открытие и денежные операции ссылки (P1-5), только в транзакции.
-    // NOWAIT (Р-85): таймаут ожидания Hibernate на PostgreSQL не рисует, а очередь держала бы соединения
-    // пула, пока держатель ходит к эквайеру. Занятая ссылка — сразу 409.
+    // Замок на открытие и денежные операции, только внутри транзакции. NOWAIT: очередь ждущих заняла бы соединения
+    // пула.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "0"))
     Optional<PaymentLink> findWithLockById(UUID id);
 
-    // Ждущий замок — только для записи итога денежной операции, уже проведённой эквайером (Р-123): NOWAIT
-    // отказал бы после того, как деньги ушли. Ждёт держателя, а держатели ходят к эквайеру с таймаутом.
+    // Ждущий замок — только для записи итога: деньги уже ушли, отказывать поздно.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT pl FROM PaymentLink pl WHERE pl.id = :id")
     Optional<PaymentLink> findWithWaitingLockById(@Param("id") UUID id);
@@ -45,7 +43,7 @@ public interface PaymentLinkRepository extends JpaRepository<PaymentLink, UUID> 
                              @Param("status") PaymentLinkStatus status,
                              Pageable pageable);
 
-    // Кандидаты на истечение с компанией терминала — для записи журнала по каждой ссылке.
+    // Компания нужна для записи в журнал.
     interface ExpiringLink {
         java.util.UUID getId();
 
@@ -56,8 +54,8 @@ public interface PaymentLinkRepository extends JpaRepository<PaymentLink, UUID> 
             + "AND pl.status = az.millikart.pbl.domain.PaymentLinkStatus.ACTIVE AND pl.expiresAt IS NOT NULL AND pl.expiresAt < :now")
     java.util.List<ExpiringLink> findExpiring(@Param("now") java.time.Instant now);
 
-    // Версия поднимается: запись, прочитанная до истечения, получит конфликт, а не вернёт ACTIVE. Условие статуса и
-    // срока повторено: ссылку, которую между выборкой и UPDATE оплатили или отменили, истечение не трогает.
+    // version растёт, чтобы старая копия не вернула ACTIVE. Условия повторены: ссылку могли оплатить или отменить
+    // после выборки.
     @Modifying
     @Query("UPDATE PaymentLink pl SET pl.status = az.millikart.pbl.domain.PaymentLinkStatus.EXPIRED, "
             + "pl.version = COALESCE(pl.version, 0) + 1 "

@@ -2,12 +2,10 @@ package az.millikart.common.audit;
 
 import java.util.Set;
 
-// Словарь сущностей журнала, один на все сервисы (P3-2). Не enum: колонка строковая, и enum падал бы
-// на чтении значения вне словаря (старая строка после переименования).
+// Не enum: чтение старой строки с незнакомым значением упало бы.
 public final class AuditEntity {
 
-    // AUTH — аутентификация (вход, локаут, лимит, кража токена, выход), изменения учётки — USER.
-    // entityId у AUTH — всегда логин, у LIST-отказов — "ALL". Отказы по TERMINAL пишет и pbl.
+    // AUTH — вход и выход, USER — изменения учётки. entityId у AUTH всегда логин, у отказов по списку — "ALL".
     public static final String USER = "USER";
     public static final String AUTH = "AUTH";
     public static final String COMPANY = "COMPANY";
@@ -15,9 +13,9 @@ public final class AuditEntity {
     public static final String PAYMENT_LINK = "PAYMENT_LINK";
     public static final String TRANSACTION = "TRANSACTION";
     public static final String AUDIT_LOG = "AUDIT_LOG";
-    // Заказ выписки провайдера, которого нет среди операций портала (Р-125): entityId — номер заказа.
+    // Заказ из выписки, которого нет среди операций портала; entityId — номер заказа.
     public static final String PROVIDER_ORDER = "PROVIDER_ORDER";
-    // Запуск и остановка сервиса (Р-136): entityId — экземпляр «сервис@хост».
+    // entityId — экземпляр «сервис@хост».
     public static final String SERVICE = "SERVICE";
 
     private static final Set<String> KNOWN =

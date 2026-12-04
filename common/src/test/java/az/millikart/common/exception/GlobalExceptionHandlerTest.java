@@ -38,9 +38,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-// Таблица отказов AGENTS §5 через настоящую маршрутизацию @ExceptionHandler: контроллер бросает, MockMvc
-// отдаёт ответ. Вызов метода обработчика напрямую не заметил бы, что исключение ушло не в тот обработчик —
-// например, неизвестный исход денежной операции в общий 500.
+// Каждое исключение получает свой HTTP-код: ловит, например, неизвестный исход платежа, ушедший в общий 500.
 class GlobalExceptionHandlerTest {
 
     @RestController
@@ -96,19 +94,19 @@ class GlobalExceptionHandlerTest {
                 Arguments.of(new InvalidStateException("Access denied"), 403),
                 Arguments.of(new ResourceNotFoundException("no such link"), 404),
                 Arguments.of(new ConflictException("already exists"), 409),
-                // Параллельная правка и занятая строка (NOWAIT, Р-85): повтор безопасен — 409, а не 500.
+                // Повтор безопасен, поэтому 409, а не 500.
                 Arguments.of(new OptimisticLockingFailureException("stale"), 409),
                 Arguments.of(new PessimisticLockingFailureException("locked"), 409),
-                // Ограничение базы (DB-CONSTRAINT-500): слишком длинное значение — 400, дубль и чужой ключ — 409.
+                // Слишком длинное значение — 400, дубль и внешний ключ — 409.
                 Arguments.of(dataIntegrity("22001"), 400),
                 Arguments.of(dataIntegrity("23505"), 409),
                 Arguments.of(dataIntegrity("23503"), 409),
-                // Не наследник BusinessException: 400 читался бы как «отказ, повторяй», а это двойной возврат.
+                // Не 400: его прочтут как отказ, повторят и вернут деньги дважды.
                 Arguments.of(new PaymentOutcomeUnknownException("Read timed out"), 502),
                 Arguments.of(new IllegalStateException("bug"), 500));
     }
 
-    // ERROR — только то, что требует человека (Р-98): ожидаемый отказ клиенту в ERROR не пишется.
+    // Ожидаемый отказ не пишется в лог как ERROR.
     @ParameterizedTest
     @MethodSource("refusals")
     void eachExceptionGetsItsStatus_andOnlyServerSideFailuresAreErrors(RuntimeException exception, int expected) throws Exception {
@@ -123,8 +121,7 @@ class GlobalExceptionHandlerTest {
                 exception.getClass().getSimpleName() + " logged " + atLevel(Level.ERROR));
     }
 
-    // Код отказа переводит экран (Р-145): он доходит до тела, а у отказа без кода поля нет вовсе —
-    // ответы directory, pbl и ecom не меняются.
+    // Код отказа есть в ответе; если кода нет, нет и поля.
     @Test
     void aRefusalCode_reachesTheBody_andIsAbsentWithoutOne() throws Exception {
         controller.next = new BusinessException("INVALID_CODE", "Invalid code");
@@ -145,7 +142,7 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.code").doesNotExist());
     }
 
-    // Блокировка называет срок (Р-145): минуты экран берёт из Retry-After, а не из английской фразы.
+    // Срок блокировки экран берёт из Retry-After.
     @Test
     void aRefusalWithATerm_carriesRetryAfter_roundedUpToASecond() throws Exception {
         controller.next = new BusinessException("ACCOUNT_LOCKED", "locked", Duration.ofMinutes(12));
@@ -164,8 +161,7 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"));
     }
 
-    // Маркер ищет мониторинг (deployment_guide, grep по PAYMENT_OUTCOME_UNKNOWN): без него неподтверждённый
-    // возврат не увидит никто, кроме мерчанта, получившего 502.
+    // По этому маркеру мониторинг находит неподтверждённые денежные операции.
     @Test
     void anUnknownPaymentOutcome_isLoggedWithTheMonitoringMarker() throws Exception {
         controller.next = new PaymentOutcomeUnknownException("Read timed out");
@@ -181,8 +177,7 @@ class GlobalExceptionHandlerTest {
                 errors.getFirst().getFormattedMessage());
     }
 
-    // DB-CONSTRAINT-500: гонка двух POST /users или слишком длинное поле давали 500 и ERROR со стектрейсом.
-    // Текст драйвера цитирует значения («Key (username)=(…) already exists»): ни в ответ, ни в лог.
+    // Отказ базы не даёт 500, а текст драйвера с данными не попадает ни в ответ, ни в лог.
     @Test
     void aConstraintViolation_isAConflictWithoutTheDriverText() throws Exception {
         controller.next = new DataIntegrityViolationException("could not execute statement",
@@ -202,9 +197,7 @@ class GlobalExceptionHandlerTest {
         assertTrue(warnings.getFirst().getThrowableProxy() == null, "no stack trace for a client error");
     }
 
-    // NOT-ACCEPTABLE-ERROR: клиент, не принимающий JSON, получал 500 «Unexpected server error» и ERROR со
-    // стектрейсом — уже после того, как метод выполнился: возврат прошёл, а ответ звал «повторить». Теперь 406
-    // без тела (JSON он не примет) и WARN без стектрейса.
+    // Клиент не принимает JSON — 406, а не 500: метод уже выполнен, и 500 звал бы повторить возврат.
     @Test
     void aClientThatAcceptsNoJson_getsNotAcceptable_afterTheMethodRan() throws Exception {
         mockMvc.perform(post("/refund").accept(MediaType.APPLICATION_PDF))
@@ -218,7 +211,7 @@ class GlobalExceptionHandlerTest {
         assertNull(warnings.getFirst().getThrowableProxy(), "no stack trace for a client error");
     }
 
-    // Битое тело — ошибка клиента, а не 500 со стектрейсом.
+    // Битое тело запроса — ошибка клиента, а не 500.
     @Test
     void aMalformedBody_isABadRequest() throws Exception {
         mockMvc.perform(post("/echo").contentType(MediaType.APPLICATION_JSON).content("{\"password\": "))
@@ -228,8 +221,7 @@ class GlobalExceptionHandlerTest {
         assertTrue(atLevel(Level.ERROR).isEmpty());
     }
 
-    // Сообщение Jackson цитирует нераспознанный токен и значение не того типа: пароль без кавычек ушёл бы
-    // в лог (P0-9). В логе — вид ошибки, место и имя поля, тела нет.
+    // Тело запроса не попадает в лог: сообщение Jackson может содержать пароль.
     @ParameterizedTest
     @ValueSource(strings = {"{\"password\": S3cretToken99}", "{\"attempts\": \"S3cretToken99\"}"})
     void aMalformedBody_neverReachesTheLog(String body) throws Exception {
@@ -244,7 +236,7 @@ class GlobalExceptionHandlerTest {
         assertTrue(logged.contains(" at line 1, column "), logged);
     }
 
-    // Имя поля помогает разбору, а в лог оно идёт как есть — только простое.
+    // Имя поля пишется в лог, только если оно простое.
     @Test
     void aValueOfTheWrongType_isLoggedWithItsFieldName() throws Exception {
         mockMvc.perform(post("/echo").contentType(MediaType.APPLICATION_JSON).content("{\"attempts\": \"many\"}"))

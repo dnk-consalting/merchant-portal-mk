@@ -15,8 +15,8 @@ import az.millikart.txpg.dto.TerminalCheckResult;
 import az.millikart.pbl.repository.TerminalRepository;
 import org.springframework.stereotype.Service;
 
-// Кнопка «Тест»: настоящий пробный заказ у провайдера с кредами компании терминала (Р-70, Р-93). Только
-// SYSTEM_ADMIN — перебирать ключи другим ролям незачем. Каждая проверка — в журнал: заказ оставляет след.
+// Создаёт настоящий заказ у провайдера, поэтому каждая проверка — в журнал. Только SYSTEM_ADMIN: другим перебирать
+// ключи незачем.
 @Service
 public class TerminalCheckService {
 

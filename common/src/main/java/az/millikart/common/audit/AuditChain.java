@@ -11,10 +11,8 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-// Цепочка записей журнала (Р-138, PCI DSS 10.3.4): у каждой записи — звено в audit_chain с номером и HMAC от звена
-// перед ней. Правка, удаление или вставка мимо приложения рвут цепочку; пересчитать её без AUDIT_CHAIN_KEY нельзя.
-// Звенья пишутся по одному — под блокировкой строки audit_chain_head, в транзакции самой записи: номера без дыр.
-// Сама запись (AuditLog) не меняется — её «только дозапись» (Р-42) остаётся как была.
+// Каждое звено хранит HMAC от предыдущего: правка или удаление мимо приложения рвут цепочку. Звенья пишутся по одному,
+// под замком, в транзакции записи.
 @Component
 public class AuditChain {
 
@@ -35,7 +33,7 @@ public class AuditChain {
         this.key = new SecretKeySpec(chainKey.getBytes(StandardCharsets.UTF_8), ALGORITHM);
     }
 
-    // Только внутри транзакции записи: блокировка головы держится до её коммита, откат снимает и звено, и номер.
+    // Только внутри транзакции записи: замок держится до коммита, а откат убирает и звено, и его номер.
     public void seal(AuditLog saved) {
         Object[] head = (Object[]) entityManager.createNativeQuery(
                         "SELECT last_seq, last_hash FROM audit_chain_head WHERE id = 1 FOR UPDATE")
@@ -68,8 +66,8 @@ public class AuditChain {
         }
     }
 
-    // Поля — с длиной впереди: «ab|c» и «a|bc» не дают одну строку. Время записи — не created_at (его ставит
-    // база с округлением), а свой момент в микросекундах: он хранится в звене целым числом и читается точно.
+    // Перед полем пишется его длина, чтобы разные записи не дали одну строку. Время своё, а не created_at: его
+    // округляет база.
     public static String canonical(AuditLog log, long seq, long sealedAtMicros) {
         StringBuilder out = new StringBuilder();
         field(out, Long.toString(seq));

@@ -3,7 +3,7 @@ package az.millikart.ecom.dto;
 import az.millikart.ecom.service.ProviderLoginSyncService;
 import az.millikart.ecom.service.ProviderTerminalSyncService;
 
-// Верхние поля — слепок терминалов, logins — слепок логинов мультимерчантов (Р-94).
+// Верхние поля — про терминалы, logins — про логины.
 public record ProviderSyncResponse(boolean applied, int seen, int ambiguous, int disabled, String skippedBecause,
                                    ProviderLoginSyncService.SyncOutcome logins) {
 

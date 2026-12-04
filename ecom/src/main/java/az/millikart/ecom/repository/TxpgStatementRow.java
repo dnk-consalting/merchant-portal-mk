@@ -3,8 +3,7 @@ package az.millikart.ecom.repository;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-// Строка выборки выписки: заказ и одна его операция, как их отдаёт схема шлюза. Колонки — ровно
-// те, что есть в запросе провайдера; в заказы строки склеивает EcomOrderAssembler (Р-74).
+// Заказ и одна его операция. Колонки — только те, что есть в запросе провайдера.
 public record TxpgStatementRow(
         String orderId,
         String ridByMerchant,
@@ -17,7 +16,7 @@ public record TxpgStatementRow(
         String merchantRid,
         String merchantTitle,
         String cardMask,
-        // tran.ridbyacq: 18 цифр, только строкой — в double последние знаки выдумываются.
+        // Только строкой: 18 цифр в double теряют точность.
         String tranId,
         String rrn,
         Instant tranAt,

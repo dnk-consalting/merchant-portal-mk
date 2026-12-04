@@ -20,11 +20,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class JwtProvider {
 
-    // HS256 подписывает 256-битным дайджестом: ключ короче не добавляет стойкости.
+    // HS256 нужен ключ не короче 256 бит.
     private static final int MIN_SECRET_BYTES = 32;
 
-    // SHA-256 ключа подписи, утёкшего в git-историю (P0-5). Дайджестом, а не литералом: иначе ключ
-    // снова лежит в исходниках.
+    // Хэш ключа, утёкшего в git. Сам ключ сюда не писать.
     private static final String COMPROMISED_SECRET_SHA256 =
             "d29195138e093fd14e29672b4e8dce022359291148322fa3aa93c48a08ed5409";
 
@@ -37,11 +36,11 @@ public class JwtProvider {
             The key is read from the JWT_SECRET environment variable (property pbl.security.jwt.secret).
             Never commit it: put it in the environment only, see .env.example.""";
 
-    // Право пользователя создавать DMS-ссылки (Р-132); разбирает JwtAuthFilter.
+    // Право создавать DMS-ссылки.
     public static final String DMS_LINKS_CLAIM = "dmsLinks";
 
     private final Key signingKey;
-    // Наружу — чтобы expiresIn ответа входа шёл из того же значения, что и подпись.
+    // Отсюда берётся expiresIn в ответе входа, чтобы совпадал с токеном.
     @Getter
     private final long expirationMs;
 
@@ -53,8 +52,8 @@ public class JwtProvider {
         this.expirationMs = expirationMs;
     }
 
-    // Без ключа, на коротком или утёкшем ключе сервис не стартует (P0-5): слабый ключ — это поддельные
-    // токены SYSTEM_ADMIN. Дефолт не заводить, секрет не логировать.
+    // Со слабым ключом можно подделать токен SYSTEM_ADMIN, поэтому сервис не стартует. Значение по умолчанию не
+    // заводить, ключ не логировать.
     private static void validateSecret(String secret) {
         if (secret == null || secret.isBlank()) {
             throw new IllegalStateException(
@@ -83,7 +82,7 @@ public class JwtProvider {
         }
     }
 
-    // Токен без права создавать DMS-ссылки (Р-132): так его выдают тесты, которым право не нужно.
+    // Для тестов: токен без права создавать DMS-ссылки.
     public String generateToken(String userId, String username, String role, String companyId) {
         return generateToken(userId, username, role, companyId, false);
     }

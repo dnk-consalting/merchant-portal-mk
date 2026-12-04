@@ -46,9 +46,7 @@ public class UserController {
     // Общий потолок страницы всех списков проекта.
     private static final int MAX_PAGE_SIZE = 200;
 
-    // page/size приводятся, а не отвергаются: PageRequest.of на page < 0 или size < 1 дал бы 500.
-    // Пустой search — без поиска, незнакомая роль — без фильтра (P3-1): разошедшийся с бэкендом
-    // фильтр деградирует к полному списку, а не к 400.
+    // Неверные page и size исправляем, иначе будет 500. Незнакомая роль — список без фильтра, а не ошибка.
     @GetMapping
     public PagedResponse<UserResponse> list(
             @RequestParam(defaultValue = "0") int page,
@@ -84,7 +82,7 @@ public class UserController {
         return userService.updateUser(id, request, principal);
     }
 
-    // Сброс второго фактора (Р-141): потерянный телефон; подключают заново при следующем входе.
+    // На случай потерянного телефона: фактор подключат заново при следующем входе.
     @PostMapping("/{id}/mfa-reset")
     public UserResponse resetMfa(@PathVariable UUID id,
                                  @AuthenticationPrincipal UserPrincipal principal) {

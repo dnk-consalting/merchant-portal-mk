@@ -6,17 +6,13 @@ import org.springframework.context.annotation.Bean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-// Настоящая PostgreSQL для тестов, где H2 расходится с ней: индексы, jsonb, блокировки, миграции (Р-68).
-// Один контейнер на JVM. Образ прибит и совпадает с продом (Р-73): «latest» однажды проверит не ту СУБД.
-// @TestConfiguration, а не @Configuration: сервисы сканируют az.millikart целиком, и обычная
-// конфигурация молча перевела бы на контейнер все тесты разом.
+// Версия как в проде. Только @TestConfiguration: обычная конфигурация молча перевела бы на контейнер все тесты.
 @TestConfiguration(proxyBeanMethods = false)
 public class PostgresTestContainer {
 
     private static final DockerImageName IMAGE = DockerImageName.parse("postgres:16-alpine");
 
-    // Без withReuse: переиспользованный контейнер делил бы одну базу между модулями и прогонами, и
-    // параллельные модули писали бы в одни таблицы. Гасит его Ryuk, когда JVM завершается.
+    // Без withReuse: иначе параллельные модули писали бы в одну базу.
     private static final PostgreSQLContainer<?> CONTAINER = new PostgreSQLContainer<>(IMAGE)
             .withDatabaseName("mp")
             .withUsername("mp")
@@ -31,8 +27,7 @@ public class PostgresTestContainer {
         return CONTAINER;
     }
 
-    // Контексту — только адрес, а не сам контейнер: контейнер-бин Spring Boot останавливает при закрытии
-    // контекста, и закрытие одного контекста погасило бы базу для остальных в этой JVM.
+    // Отдаём только адрес: контейнер-бин Spring остановил бы вместе с контекстом и оставил другие тесты без базы.
     @Bean
     public JdbcConnectionDetails postgresConnectionDetails() {
         return new JdbcConnectionDetails() {

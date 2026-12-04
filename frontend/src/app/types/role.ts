@@ -1,7 +1,4 @@
-/**
- * Зеркало `common.security.Role`. Новая роль там — сюда и в `auth/routeAccess.ts`, иначе
- * пользователь с ней не войдёт.
- */
+/** Копия Role из common. Новую роль добавить сюда и в auth/routeAccess.ts, иначе пользователь с ней не войдёт. */
 export const ROLES = [
   'SYSTEM_ADMIN',
   'COMPANY_HEAD',
@@ -13,8 +10,8 @@ export const ROLES = [
 export type Role = (typeof ROLES)[number];
 
 /**
- * Как `Role.fromValue`: строго, без приведения регистра и trim — иначе `'system_admin'` стал бы
- * администратором. Не бросает; нераспознанное — `null`, и вызывающий обязан отказать во входе.
+ * Сравнение точное: с другим регистром 'system_admin' стал бы администратором. null — роль незнакома, во входе
+ * отказать.
  */
 export const parseRole = (raw: unknown): Role | null => {
   if (typeof raw !== 'string') {

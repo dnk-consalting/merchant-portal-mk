@@ -30,10 +30,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// Отказы между компаниями и по ролям в /users. Успешные сценарии покрыты в AuthIntegrationTest; здесь —
-// то, что ловит ослабление проверки в одной ветке UserService: чужой руководитель, повышение роли,
-// роли без права записи, заблокированный актор с живым токеном. Токены — подписанные напрямую: вход
-// тут не предмет теста, а строки актора в базе нужны только там, где проверяется его статус.
+// Ловит ослабленную проверку прав в /users: чужая компания, повышение роли, заблокированный актор с живым токеном.
 @SpringBootTest
 @AutoConfigureMockMvc
 class UserCrossCompanyAccessTest {
@@ -72,8 +69,7 @@ class UserCrossCompanyAccessTest {
         otherHead = user("head2@comp01.com", "COMPANY_HEAD", "comp-01", "ACTIVE");
     }
 
-    // Руководитель чужой компании не видит и не трогает пользователя: ни чтения, ни правки (в том числе
-    // пароля — это вход под чужой учёткой), ни удаления. Ловит сравнение компаний, пропускающее чужую.
+    // Руководитель не видит и не меняет пользователей чужой компании: сменив пароль, он вошёл бы под ними.
     @Test
     void headOfAnotherCompany_cannotReadEditOrDeleteAUser() throws Exception {
         String foreignHead = token(UUID.randomUUID(), "head@comp02.com", "COMPANY_HEAD", "comp-02");
@@ -95,8 +91,7 @@ class UserCrossCompanyAccessTest {
         Assertions.assertEquals("ACTIVE", after.getStatus());
     }
 
-    // Руководитель своей компании не повышает подчинённого до руководителя и не трогает равного
-    // руководителя — ни правкой, ни удалением. Ловит HEAD_MANAGED_ROLES, расширенный до COMPANY_HEAD.
+    // Руководитель не повышает подчинённого до руководителя и не трогает другого руководителя.
     @Test
     void head_cannotRaiseARole_orEditOrDeleteAnotherHead() throws Exception {
         User head = user("head@comp01.com", "COMPANY_HEAD", "comp-01", "ACTIVE");
@@ -117,9 +112,7 @@ class UserCrossCompanyAccessTest {
         Assertions.assertEquals("ACTIVE", headAfter.getStatus());
     }
 
-    // В /users пишут только администратор и руководитель. Менеджер, сотрудник, аудитор (читатель всех
-    // компаний, Р-1) и нераспознанная роль получают 403 и на свою компанию. Ловит проверку, открытую для
-    // «любой роли с companyId».
+    // Пользователями управляют только администратор и руководитель, остальным 403 и в своей компании.
     @Test
     void rolesWithoutWriteAccess_cannotCreateEditOrDeleteUsers() throws Exception {
         for (String role : List.of("COMPANY_MANAGER", "COMPANY_EMPLOYEE", "AUDITOR", "WIZARD")) {
@@ -145,9 +138,7 @@ class UserCrossCompanyAccessTest {
         Assertions.assertEquals("ACTIVE", after.getStatus());
     }
 
-    // Access-токен живёт до 15 минут после блокировки: заблокированный руководитель с живым токеном не
-    // заводит и не удаляет пользователей (правку проверяет AuthIntegrationTest). Ловит requireActiveActor,
-    // оставшийся только в updateUser.
+    // Заблокированный руководитель с живым токеном не заводит и не удаляет пользователей.
     @Test
     void blockedHeadWithALiveToken_cannotCreateOrDeleteUsers() throws Exception {
         User blocked = user("blocked-head@comp01.com", "COMPANY_HEAD", "comp-01", "BLOCKED");

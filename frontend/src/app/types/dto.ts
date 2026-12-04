@@ -2,14 +2,14 @@ export interface CompanyDto {
   id: string;
   name: string;
   status?: 'ACTIVE' | 'INACTIVE' | 'DISABLED';
-  /** Только у SYSTEM_ADMIN, остальным `null`; пароля в ответе нет вовсе (Р-93). */
+  /** Приходит только SYSTEM_ADMIN. Пароля в ответе нет. */
   providerLogin?: string | null;
-  /** VÖEN — реквизит продавца на чеке плательщика (Р-129); `null`, пока не задан. */
+  /** VÖEN продавца на чеке; null, пока не задан. */
   taxId?: string | null;
   createdAt?: string;
 }
 
-/** `TerminalStatus` бэкенда; терминалы не удаляются, а блокируются (P2-8). */
+/** Терминалы не удаляются, а блокируются. */
 export const TERMINAL_STATUSES = ['ACTIVE', 'BLOCKED'] as const;
 
 export type TerminalStatus = (typeof TERMINAL_STATUSES)[number];
@@ -18,43 +18,39 @@ export interface TerminalDto {
   id: number;
   name: string;
   login: string;
-  /** Номер у провайдера (`terminal.rid`, Р-96) — основная подпись; у заведённых до Р-96 пуст. */
+  /** Номер у провайдера, основная подпись; у старых терминалов пуст. */
   terminalRid?: string | null;
-  /** Связан со справочником провайдера: название — провайдера, правкой его не сменить (Р-67). */
+  /** Терминал из справочника: его название меняет только провайдер. */
   providerLinked?: boolean;
   companyId: string;
-  /** Бэкенд присылает всегда; необязательное намеренно — без поля терминал не прячется (`isTerminalActive`). */
+  /** Необязательное намеренно: терминал без статуса не прячем. */
   status?: TerminalStatus;
-  /** Разрешены ли DMS-ссылки (Р-132); меняет только `SYSTEM_ADMIN`. */
+  /** Разрешены ли DMS-ссылки; меняет только SYSTEM_ADMIN. */
   dmsAllowed?: boolean;
   createdAt?: string;
 }
 
-/** Лёгкий `GET /terminals/options` для селекторов и подписей; `login` в нём намеренно (`TerminalOptionResponse`). */
+/** Короткий список терминалов для выбора и подписей. */
 export interface TerminalOptionDto {
   id: number;
   name: string;
-  /** Подпись терминала, когда нет `terminalRid` (`utils/terminals.ts`). */
+  /** Подпись терминала, если нет terminalRid. */
   login: string;
-  /** Номер у провайдера (Р-96) — в подписи раньше логина. */
+  /** Номер у провайдера, в подписи важнее логина. */
   terminalRid?: string | null;
-  /** Бэкенд присылает всегда; необязательное намеренно — без поля терминал не прячется (`isTerminalActive`). */
+  /** Необязательное намеренно: терминал без статуса не прячем. */
   status?: TerminalStatus;
-  /** Компания терминала: по ней администратор выбирает терминалы сотрудника (Р-131). */
+  /** По ней администратор выбирает терминалы сотрудника. */
   companyId?: string | null;
-  /** Разрешены ли DMS-ссылки (Р-132): без них форма ссылки гасит DMS. */
+  /** Разрешены ли DMS-ссылки; если нет, форма ссылки гасит DMS. */
   dmsAllowed?: boolean;
 }
 
-// Только явно заблокированный: без поля `status` (старый бэкенд) форма ссылки осталась бы пустой
-// без единой причины на экране.
+// Терминал без статуса считаем активным, иначе форма ссылки останется пустой без объяснения.
 export const isTerminalActive = (terminal: Pick<TerminalDto, 'status'>): boolean =>
   terminal.status !== 'BLOCKED';
 
-/**
- * `GET /terminals/provider-terminals` (Р-96): мерчанты логина компании, ещё не заведённые у нас.
- * `rid` — код мерчанта (`merchantRid`), `terminalRid` — номер терминала у провайдера.
- */
+/** Мерчанты логина компании, ещё не заведённые у нас: rid — код мерчанта, terminalRid — номер терминала. */
 export interface ProviderTerminalOption {
   rid: string;
   title: string | null;
@@ -62,13 +58,13 @@ export interface ProviderTerminalOption {
   terminalRid: string;
 }
 
-/** `GET /companies/provider-logins` (Р-95): `login` — с префиксом; `merchants` — его активные мерчанты. */
+/** login — с префиксом, merchants — его активные мерчанты. */
 export interface ProviderLoginOption {
   login: string;
   merchants: string[];
 }
 
-/** Итог обновления слепка логинов мультимерчантов (Р-94). */
+/** Итог обновления справочника логинов. */
 export interface ProviderLoginSyncOutcome {
   applied: boolean;
   logins: number;
@@ -76,7 +72,7 @@ export interface ProviderLoginSyncOutcome {
   skippedBecause: string | null;
 }
 
-/** `POST /ecom/provider-terminals/sync`: верхние поля — терминалы, `logins` — логины (Р-94). */
+/** Верхние поля — про терминалы, logins — про логины. */
 export interface ProviderTerminalSyncOutcome {
   applied: boolean;
   seen: number;
@@ -94,13 +90,13 @@ export interface UserDto {
   companyId?: string;
   status?: string;
   createdAt?: string;
-  /** Пароль задал не владелец, и он ещё не сменил его при входе (Р-100). */
+  /** Пароль задал не владелец и ещё не сменил его при входе. */
   passwordChangeRequired?: boolean;
-  /** Терминалы сотрудника (Р-131): он видит только их; у остальных ролей — пусто. */
+  /** Сотрудник видит только эти терминалы; у остальных ролей пусто. */
   terminalIds?: number[];
-  /** Может ли создавать DMS-ссылки (Р-132); у ролей вне компании всегда `true`. */
+  /** Может ли создавать DMS-ссылки; у ролей вне компании всегда true. */
   dmsLinksAllowed?: boolean;
-  /** Второй фактор подключён — подтверждён первым кодом (Р-141). */
+  /** Второй фактор подключён и подтверждён первым кодом. */
   mfaEnabled?: boolean;
 }
 
@@ -114,15 +110,12 @@ export interface AuditLogDto {
   details?: string;
   clientIp?: string | null;
   outcome?: 'SUCCESS' | 'DENIED' | 'UNRESOLVED' | 'DECLINED';
-  /** traceId запроса или прогона планировщика — по нему находятся строки логов сервиса; у старых записей нет. */
+  /** По нему ищут строки логов сервиса; у старых записей его нет. */
   traceId?: string | null;
   createdAt?: string;
 }
 
-/**
- * Статистика оплат по ссылкам (`GET /dashboard/summary`, Р-91). Денег без валюты нет ни в одном
- * поле: валюта — на ссылке, общий итог поверх валют был бы несуществующим числом.
- */
+/** Деньги всегда с валютой: разные валюты складывать нельзя. */
 export interface DashboardSummary {
   window: { from: string; to: string; zone: string };
   totals: DashboardCurrencyTotals[];
@@ -136,9 +129,9 @@ export interface DashboardSummary {
     byUsageType: { usageType: string; count: number }[];
     byStatus: { status: string; count: number }[];
   };
-  /** Ссылки, созданные в периоде, и докуда они дошли (Р-128): когорта, недавний период ещё дорастает. */
+  /** Ссылки, созданные в периоде, и до какого шага они дошли. Цифры недавнего периода ещё вырастут. */
   linkFunnel: { created: number; opened: number; paymentStarted: number; paid: number };
-  /** Одноразовые ссылки периода: от создания до начала оплаченной попытки. Медианы нет — null, не ноль. */
+  /** Только одноразовые ссылки: от создания до начала удачной попытки. Медианы нет — null, не ноль. */
   timeToPay: {
     paidLinks: number;
     medianSeconds: number | null;
@@ -146,7 +139,7 @@ export interface DashboardSummary {
   };
 }
 
-/** Интервалы времени до оплаты в порядке ответа сервера (`DashboardService.TimeToPayRange`). */
+/** Порядок как в ответе сервера. */
 export type TimeToPayRange = 'UP_TO_1_HOUR' | 'UP_TO_1_DAY' | 'UP_TO_7_DAYS' | 'OVER_7_DAYS';
 
 const TIME_TO_PAY_RANGES: readonly TimeToPayRange[] = ['UP_TO_1_HOUR', 'UP_TO_1_DAY', 'UP_TO_7_DAYS', 'OVER_7_DAYS'];
@@ -171,11 +164,11 @@ export interface DashboardCurrencyTotals {
 export interface DashboardTerminalTotal {
   currency: string;
   terminalId: number;
-  /** Номер у провайдера (Р-96) — основная подпись. */
+  /** Номер у провайдера, основная подпись. */
   terminalRid?: string | null;
-  /** Подпись, когда номера нет; `null`, если терминала уже нет. */
+  /** Подпись, если номера нет; null — терминала уже нет. */
   terminalLogin: string | null;
-  /** `null`, если терминала уже нет, — не выдумывать. */
+  /** null — терминала уже нет, название не выдумывать. */
   terminalName: string | null;
   netAmount: string;
   transactionCount: number;

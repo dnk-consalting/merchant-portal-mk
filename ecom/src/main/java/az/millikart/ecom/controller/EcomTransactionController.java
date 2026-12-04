@@ -25,7 +25,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// Выписка провайдера (Р-65), контракт — project_docs/modules/ecom.md §2.
 @RestController
 @RequestMapping("/api/v1/ecom/transactions")
 public class EcomTransactionController {
@@ -76,7 +75,6 @@ public class EcomTransactionController {
         return service.order(orderId, principal);
     }
 
-    // Возврат и списание заказа выписки (Р-125): права и причины — как у кнопок карточки.
     @PostMapping("/{orderId}/refund")
     public EcomMoneyOperationResponse refund(@PathVariable String orderId,
                                              @Valid @RequestBody EcomRefundRequest request,
@@ -91,7 +89,7 @@ public class EcomTransactionController {
         return moneyOperations.capture(orderId, request.amount(), principal);
     }
 
-    // Только SYSTEM_ADMIN, после сверки с провайдером (Р-125).
+    // Только SYSTEM_ADMIN, после сверки с провайдером.
     @PostMapping("/{orderId}/resolve-outcome")
     public EcomTransactionResponse resolveOutcome(@PathVariable String orderId,
                                                   @Valid @RequestBody EcomResolveRequest request,

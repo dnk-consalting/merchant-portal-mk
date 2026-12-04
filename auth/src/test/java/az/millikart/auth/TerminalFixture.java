@@ -15,13 +15,11 @@ import liquibase.database.jvm.JdbcConnection;
 import liquibase.resource.DirectoryResourceAccessor;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// Терминалы сотрудников (Р-131): auth проверяет компанию терминала в таблице terminals, которую создаёт
-// directory. Тесты получают её настоящим changelog directory поверх уже поднятой базы auth — как в проде,
-// где directory стартует рядом, — а не рукописной копией DDL (§11). Классу, заводящему терминалы, —
-// clean() в @AfterEach: строки в чужой таблице общей базы убирает тот, кто их оставил.
+// Таблицу terminals создаёт настоящая миграция directory. Кто заводит терминалы, вызывает clean() в @AfterEach: база
+// общая.
 final class TerminalFixture {
 
-    // Тесты идут из каталога модуля auth, directory — соседний модуль.
+    // Тесты запускаются из каталога модуля auth.
     private static final Path DIRECTORY_RESOURCES = Path.of("..", "directory", "src", "main", "resources");
 
     private static final Set<DataSource> MIGRATED = ConcurrentHashMap.newKeySet();
@@ -49,9 +47,7 @@ final class TerminalFixture {
         MIGRATED.add(dataSource);
     }
 
-    // Терминал компании с постоянным номером: повторный вызов возвращает тот же, а не заводит второй. Номера
-    // компаний разнесены на сотню: у «comp-01» и «comp-02» хеши соседние, и дополнительный терминал одной
-    // (extraTerminalOf) иначе занял бы номер основного терминала другой.
+    // Повторный вызов даёт тот же терминал. Номера компаний разнесены на сотню, чтобы дополнительные не пересеклись.
     static int terminalOf(JdbcTemplate jdbc, String companyId) {
         int id = 100_000 + Math.floorMod(companyId.hashCode(), 10_000) * 100;
         Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM terminals WHERE id = ?", Integer.class, id);
@@ -62,7 +58,7 @@ final class TerminalFixture {
         return id;
     }
 
-    // offset — от 1 до 99: в пределах сотни своей компании.
+    // offset от 1 до 99, иначе номер попадёт к другой компании.
     static int extraTerminalOf(JdbcTemplate jdbc, String companyId, int offset) {
         int id = terminalOf(jdbc, companyId) + offset;
         jdbc.update("INSERT INTO terminals (id, name, login, company_id, status) VALUES (?, ?, ?, ?, 'ACTIVE')",

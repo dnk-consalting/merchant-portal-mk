@@ -8,15 +8,11 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-// P1-10: сторожит продовую конфигурацию от возвращения адресов конкретного окружения. Раньше
-// pbl.base-url был http://localhost:8080/, а адреса провайдера смотрели на тестовый стенд —
-// литералами в application.yaml. Видимо не ломается ничего: сервис стартует, ссылки создаются, а
-// в проде эквайер возвращает плательщика на localhost или деньги уходят тестовому эквайеру.
+// Адреса окружения нельзя писать в application.yaml: в проде деньги ушли бы тестовому эквайеру, а плательщик — на
+// localhost.
 class ConfigurationExternalizationTest {
 
-    // Читаем с файловой системы, а не с classpath: копия на classpath — тот же файл, но чтение
-    // оттуда могло бы молча подхватить одноимённый тестовый ресурс. Тестовый yaml не покрывается
-    // намеренно: в нём литеральные example.com, чтобы прогон не зависел от окружения машины.
+    // Читаем файл с диска: из classpath мог бы подхватиться тестовый yaml.
     private static final Path PRODUCTION_YAML = Path.of("src", "main", "resources", "application.yaml");
 
     @Test
@@ -26,7 +22,7 @@ class ConfigurationExternalizationTest {
         Assertions.assertFalse(yaml.contains("millikart.az"),
                 "pbl/src/main/resources/application.yaml must not contain a MilliKart address: the acquirer "
                         + "addresses come from PROVIDER_GATEWAY_BASE_URL / PROVIDER_API_BASE_URL "
-                        + "with no default (P1-10, Р-18)");
+                        + "with no default");
     }
 
     @Test
@@ -36,12 +32,10 @@ class ConfigurationExternalizationTest {
         Assertions.assertFalse(yaml.contains("localhost:8080"),
                 "pbl/src/main/resources/application.yaml must not contain localhost:8080: pbl.base-url is "
                         + "handed to the acquirer as hppRedirectUrl and comes from PBL_BASE_URL with no "
-                        + "default (P1-10, Р-16)");
+                        + "default");
     }
 
-    // Два сторожа выше ловят адреса, которые там были; этот ловит следующую форму той же ошибки —
-    // умолчание, протащенное через сам плейсхолдер: ${PBL_BASE_URL:http://127.0.0.1:8080/} проходит
-    // обе проверки подстрок. Каждый из трёх адресов обязан быть ровно ${VARIABLE}, без : в скобках.
+    // Значение по умолчанию внутри ${...} — тот же адрес, зашитый в код, поэтому оно запрещено.
     @Test
     void productionYaml_readsTheThreeAddressesFromTheEnvironmentWithoutDefaults() throws IOException {
         String yaml = read();
@@ -51,8 +45,7 @@ class ConfigurationExternalizationTest {
         assertExactPlaceholder(yaml, "api-base-url", "PROVIDER_API_BASE_URL");
     }
 
-    // Р-130: реквизиты провайдера на чеке — из окружения и без умолчания. Умолчание напечатало бы на чеках
-    // прода чужое название или выдуманный VÖEN, и закон был бы нарушен молча.
+    // Значений по умолчанию быть не должно: в чеки попало бы чужое название или выдуманный VÖEN.
     @Test
     void productionYaml_readsTheReceiptRequisitesFromTheEnvironmentWithoutDefaults() throws IOException {
         String yaml = read();
@@ -61,8 +54,7 @@ class ConfigurationExternalizationTest {
         assertExactPlaceholder(yaml, "provider-tax-id", "RECEIPT_PROVIDER_TAX_ID");
     }
 
-    // Пути протокола — константы шлюза, у них боевые умолчания. Тестовый yaml заменяет боевой целиком и обязан
-    // повторять их: иначе тест, однажды пустивший настоящий клиент, ходил бы не туда, куда ходит прод.
+    // Тестовый yaml заменяет боевой целиком, поэтому пути провайдера в них должны совпадать.
     @Test
     void testYaml_usesTheProductionProviderPaths() throws IOException {
         String production = read();
@@ -82,7 +74,7 @@ class ConfigurationExternalizationTest {
     private static void assertExactPlaceholder(String yaml, String key, String variable) {
         Pattern exact = Pattern.compile("(?m)^\\s*" + Pattern.quote(key) + ":\\s*\\$\\{" + variable + "}\\s*$");
         Assertions.assertTrue(exact.matcher(yaml).find(),
-                key + " must be exactly ${" + variable + "} — no default inside the placeholder (P1-10)");
+                key + " must be exactly ${" + variable + "} — no default inside the placeholder");
     }
 
     private static String read() throws IOException {

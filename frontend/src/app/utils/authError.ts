@@ -1,9 +1,6 @@
 import axios from 'axios';
 
-/**
- * Коды отказов `auth` — поле `code` ответа об ошибке (Р-145), зеркало `AuthErrorCode` сервиса. Экран
- * показывает перевод, а незнакомый код — прежним текстом сервера, ничего не подставляя.
- */
+/** Копия AuthErrorCode из auth. Незнакомый код показываем текстом сервера. */
 export const AUTH_ERROR_CODES = [
   'INVALID_CREDENTIALS',
   'ACCOUNT_LOCKED',
@@ -25,13 +22,13 @@ export const parseAuthErrorCode = (value: unknown): AuthErrorCode | null =>
 
 export interface AuthFailure {
   text: string;
-  /** Остаток блокировки учётки из `Retry-After`; у остальных отказов — `null`. */
+  /** Сколько ещё заблокирована учётка; у других отказов null. */
   retryInMinutes: number | null;
 }
 
 export const NO_ERROR: AuthFailure = { text: '', retryInMinutes: null };
 
-/** `null` — ответа нет или в нём ни кода, ни текста: экран показывает свой общий текст. */
+/** null — нет ни кода, ни текста, экран покажет общую фразу. */
 export const readAuthFailure = (
   err: unknown,
   messages: Record<AuthErrorCode, string>
@@ -49,7 +46,7 @@ export const readAuthFailure = (
   return typeof serverText === 'string' && serverText ? { text: serverText, retryInMinutes: null } : null;
 };
 
-// Только секунды: дату в Retry-After auth не шлёт, а чужую форму не угадываем.
+// Только секунды: дату в Retry-After сервер не шлёт.
 const retryInMinutes = (header: unknown): number | null => {
   if (typeof header !== 'string' || !/^\d+$/.test(header.trim())) return null;
   const seconds = Number(header.trim());

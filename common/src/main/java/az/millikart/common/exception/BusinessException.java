@@ -2,7 +2,7 @@ package az.millikart.common.exception;
 
 import java.time.Duration;
 
-// code и retryAfter необязательны: код отказа — для перевода на экране, retryAfter — в Retry-After (Р-145).
+// code — для перевода на экране, retryAfter — для заголовка Retry-After; оба необязательны.
 public class BusinessException extends RuntimeException {
 
     private final String code;

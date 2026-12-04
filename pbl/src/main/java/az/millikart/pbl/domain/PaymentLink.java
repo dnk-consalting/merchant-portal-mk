@@ -45,7 +45,7 @@ public class PaymentLink {
     @Column(name = "version")
     private Long version;
 
-    // Короткий номер ссылки RID-XXXXXXXX (rid в ответе API); генерируется у нас, эквайеру не уходит.
+    // Короткий номер ссылки; эквайеру не уходит.
     @Column(name = "provider_reference")
     private String providerReference;
 
@@ -81,11 +81,11 @@ public class PaymentLink {
     @Column(name = "usage_type", nullable = false)
     private UsageType usageType;
 
-    // Разрешённое число платежей; заполнен только при usageType = MULTIPLE.
+    // Только у многоразовой ссылки.
     @Column(name = "max_payments")
     private Integer maxPayments;
 
-    // Сколько раз ссылкой воспользовались: состоявшиеся платежи, возвращённые тоже (P2-16, Р-49).
+    // Возвращённые платежи тоже считаются.
     @Column(name = "current_payments_count", nullable = false)
     private Integer currentPaymentsCount;
 

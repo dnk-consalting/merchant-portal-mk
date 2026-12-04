@@ -6,8 +6,8 @@ import org.springframework.boot.autoconfigure.domain.EntityScan;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-// Отдельный сервис: в одном процессе с платёжными ссылками их судьба зависела бы от чужого Oracle
-// (Р-65). Сканы JPA заданы явно, иначе журнал аудита из common не найдётся (AGENTS.md §10).
+// Отдельный сервис, чтобы сбой чужой базы не задевал платёжные ссылки. Сканы JPA заданы явно, иначе журнал аудита не
+// найдётся.
 @SpringBootApplication(scanBasePackages = "az.millikart")
 @EntityScan(basePackages = {"az.millikart.ecom", "az.millikart.common.audit"})
 @EnableJpaRepositories(basePackages = {"az.millikart.ecom", "az.millikart.common.audit"})

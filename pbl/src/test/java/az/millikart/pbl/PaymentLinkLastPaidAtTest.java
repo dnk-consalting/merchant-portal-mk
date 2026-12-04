@@ -42,10 +42,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-// lastPaidAt — когда ссылку оплатили в последний раз (P2-15). refund переводит саму строку
-// транзакции в REFUNDED и второй строки не пишет, поэтому поиск только по SUCCESS показал бы
-// возвращённую ссылку никогда не оплаченной. Важнее второе: страница списка разрешается одним
-// запросом — построчный поиск пишется сам собой и на странице из одной строки выглядит здоровым.
+// Возвращённая ссылка всё равно была оплачена. Даты всей страницы должны читаться одним запросом.
 @SpringBootTest(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 @AutoConfigureMockMvc
 public class PaymentLinkLastPaidAtTest {
@@ -76,7 +73,7 @@ public class PaymentLinkLastPaidAtTest {
     @Autowired
     private EntityManagerFactory entityManagerFactory;
 
-    // Шпион, а не мок: настоящие запросы выполняются, считаем лишь кого и сколько раз спросили.
+    // Запросы настоящие, мы только считаем вызовы.
     @SpyBean
     private TransactionRepository transactionRepository;
 
@@ -100,8 +97,6 @@ public class PaymentLinkLastPaidAtTest {
         adminToken = "Bearer " + jwtProvider.generateToken("admin", "admin@test.com", "SYSTEM_ADMIN", null);
     }
 
-    // Фикстуры
-
     private PaymentLink seedLink(String orderId) {
         return paymentLinkRepository.saveAndFlush(PaymentLink.builder()
                 .merchantOrderId(orderId)
@@ -119,9 +114,7 @@ public class PaymentLinkLastPaidAtTest {
                 .build());
     }
 
-    // Пауза держит created_at строго возрастающим на грубых часах, чтобы «самый новый из трёх» был
-    // однозначен: колонку заполняет CreationTimestamp, и тесты не должны разрешать ничью порядком
-    // вставки.
+    // Пауза, чтобы время создания не совпало и было ясно, какой платёж последний.
     private Transaction seedTransaction(PaymentLink link, TransactionStatus status) {
         Transaction saved = transactionRepository.saveAndFlush(Transaction.builder()
                 .link(link)
@@ -150,13 +143,11 @@ public class PaymentLinkLastPaidAtTest {
         return objectMapper.readTree(actions.andReturn().getResponse().getContentAsString());
     }
 
-    // null в JSON и отсутствие поля равно значат «не оплачивалась» — обрабатываем одинаково.
+    // null и отсутствие поля значат одно: ссылку не оплачивали.
     private static String lastPaidAt(JsonNode node) {
         JsonNode value = node.get("lastPaidAt");
         return value == null || value.isNull() ? null : value.asText();
     }
-
-    // 1, 2. Значение: один платёж, затем самый новый из трёх
 
     @Test
     public void oneSuccessfulPayment_isTheLastPaidAt() throws Exception {
@@ -175,14 +166,10 @@ public class PaymentLinkLastPaidAtTest {
         Transaction newest = seedTransaction(link, TransactionStatus.SUCCESS);
 
         Assertions.assertEquals(newest.getCreatedAt(), Instant.parse(lastPaidAt(getLink(link.getId()))),
-                "a multi-use link reports its most recent payment (Р-46)");
+                "a multi-use link reports its most recent payment");
     }
 
-    // 3, 4. Возврат не отменяет платёж
-
-    // Ради этого PAID_STATUSES — набор, а не сравнение с SUCCESS: возврат переписывает статус
-    // самой строки платежа, и единственный след того, что деньги переходили, — эта же строка
-    // в статусе REFUNDED.
+    // Возврат меняет статус самого платежа, поэтому искать только SUCCESS нельзя.
     @Test
     public void refundedPayment_keepsItsPaymentDate() throws Exception {
         PaymentLink link = seedLink("ORDER-3");
@@ -201,8 +188,6 @@ public class PaymentLinkLastPaidAtTest {
                 "a partial refund leaves the payment date untouched");
     }
 
-    // 5, 6. Ничего не оплачивали
-
     @Test
     public void onlyFailedAndPendingAttempts_leaveLastPaidAtEmpty() throws Exception {
         PaymentLink link = seedLink("ORDER-5");
@@ -213,7 +198,7 @@ public class PaymentLinkLastPaidAtTest {
                 "an attempt that never settled is not a payment");
     }
 
-    // DMS-холд — деньги зарезервированы, а не взяты: платежом он становится только при capture.
+    // Холд — ещё не оплата: деньги только зарезервированы.
     @Test
     public void authorizedHold_isNotAPayment() throws Exception {
         PaymentLink link = seedLink("ORDER-5b");
@@ -231,11 +216,7 @@ public class PaymentLinkLastPaidAtTest {
                 "a link nobody paid has no payment date");
     }
 
-    // 7. Главный тест: один запрос на страницу, а не по запросу на строку
-
-    // Двадцать ссылок, двадцать платежей, одна страница — и ровно один групповой запрос за всей
-    // страницей. Три проверки ловят три разные ошибки: батчевый метод вызван один раз, построчный
-    // не вызван вовсе, а число подготовленных Hibernate запросов не растёт с числом строк.
+    // Ловит отдельный запрос даты на каждую строку списка.
     @Test
     public void listOfTwentyLinks_resolvesDatesWithASingleQuery() throws Exception {
         for (int i = 0; i < 20; i++) {
@@ -257,15 +238,13 @@ public class PaymentLinkLastPaidAtTest {
         verify(transactionRepository, times(1)).findLastPaidAtByLinkIds(any(), any());
         verify(transactionRepository, never()).findFirstByLinkIdAndStatusInOrderByCreatedAtDesc(any(), any());
 
-        // Каждая строка действительно получила дату: один запрос, не разрешивший ничего, прошёл бы
-        // проверки счётчиков выше и упал бы здесь.
+        // Дата должна быть у каждой строки: иначе тест прошёл бы и на пустом результате.
         for (JsonNode row : page.get("content")) {
             Assertions.assertNotNull(lastPaidAt(row),
                     "every paid link on the page must carry its date: " + row);
         }
 
-        // Страница из одной строки для сравнения: при построчной выборке дат двадцать строк стоили
-        // бы на девятнадцать запросов больше.
+        // Страница из одной строки для сравнения: число запросов не должно расти вместе со списком.
         statistics.clear();
         mockMvc.perform(get("/api/v1/payment-links")
                         .param("page", "0").param("size", "1")
@@ -278,9 +257,7 @@ public class PaymentLinkLastPaidAtTest {
                         + "(one row: " + statementsForOne + ", twenty rows: " + statementsForTwenty + ")");
     }
 
-    // 8. Пустая страница ничего не спрашивает
-
-    // IN () — невалидный SQL: пустая страница обязана пропустить запрос, а не строить его.
+    // Для пустой страницы запрос не нужен: IN () — ошибка SQL.
     @Test
     public void emptyPage_doesNotQueryForDatesAtAll() throws Exception {
         Mockito.clearInvocations(transactionRepository);
@@ -293,8 +270,6 @@ public class PaymentLinkLastPaidAtTest {
 
         verify(transactionRepository, never()).findLastPaidAtByLinkIds(any(), any());
     }
-
-    // 9. Одиночный ответ и строка списка сходятся
 
     @Test
     public void singleResponseAndListRow_carryTheSameValue() throws Exception {

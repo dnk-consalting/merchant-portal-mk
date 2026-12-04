@@ -14,8 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
-// Правила кнопок карточки (Р-123): видна по смыслу, активна по правилам сервиса, иначе — причина. Экран их не
-// повторяет, поэтому ошибка здесь — это кнопка, которая обещает действие, а сервис его отвергнет, или наоборот.
+// Кнопка активна, только если сервис примет действие: экран этих правил не повторяет.
 class MoneyActionsTest {
 
     private static final Instant NOW = Instant.parse("2026-10-04T10:00:00Z");
@@ -31,7 +30,7 @@ class MoneyActionsTest {
         assertNull(actions.unresolved());
     }
 
-    // P0-8: у DMS потолок — списанное, не авторизованное.
+    // У DMS вернуть можно только списанное, а не всю сумму холда.
     @Test
     void aPartlyCapturedHold_isRefundableUpToTheCapturedAmount() {
         OperationActions actions = decide(facts(TransactionStatus.SUCCESS, true)
@@ -41,8 +40,7 @@ class MoneyActionsTest {
         assertEquals("ALREADY_CAPTURED", actions.capture().reason());
     }
 
-    // Р-139: оплаченный DMS без списанной суммы — списан мимо портала, история заказа не прочлась. Потолок от
-    // авторизованной суммы вернул бы P0-8, поэтому кнопка выключена; у SMS списанной суммы нет по природе.
+    // Списанная сумма неизвестна, поэтому возврат закрыт: по сумме холда можно вернуть лишнее.
     @Test
     void aSettledDmsPaymentWithoutTheCapturedAmount_isNotRefundable() {
         assertEquals("CAPTURED_UNKNOWN", decide(facts(TransactionStatus.SUCCESS, true)).refund().reason());
@@ -62,7 +60,7 @@ class MoneyActionsTest {
         assertEquals("CAPTURE_FIRST", actions.refund().reason());
     }
 
-    // Копия PENDING могла отстать от холда: списание сначала спросит эквайера (P0-2). Возврата у неё нет.
+    // Холд мог уже появиться: перед списанием сервис спросит эквайера.
     @Test
     void aPendingDmsPayment_offersOnlyTheCapture() {
         OperationActions actions = decide(facts(TransactionStatus.PENDING, true));
@@ -86,7 +84,7 @@ class MoneyActionsTest {
         assertEquals("FULLY_REFUNDED", decide(facts(TransactionStatus.REFUNDED, false).refunded("100.00")).refund().reason());
     }
 
-    // Р-123, ответ 4: роли без права кнопку видят, но выключенной — и это первая причина, раньше всех прочих.
+    // Без права кнопка видна, но выключена, и эта причина важнее остальных.
     @Test
     void rolesWithoutTheRight_seeTheButtonsDisabled() {
         OperationActions employee = decide(facts(TransactionStatus.SUCCESS, false).role(Role.COMPANY_EMPLOYEE));
@@ -109,7 +107,7 @@ class MoneyActionsTest {
         assertEquals("NO_PROVIDER_CREDENTIALS", decide(facts(TransactionStatus.AUTHORIZED, true).credentials(false)).capture().reason());
     }
 
-    // Строка попытки старше пяти минут — неизвестный исход; разрешает его только SYSTEM_ADMIN.
+    // Через пять минут исход считается неизвестным, и закрыть его может только SYSTEM_ADMIN.
     @Test
     void anOpenAttempt_disablesBothButtons_andOnlyAStaleOneIsResolvable() {
         OperationActions fresh = decide(facts(TransactionStatus.SUCCESS, true).role(Role.SYSTEM_ADMIN)

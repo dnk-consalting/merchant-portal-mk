@@ -2,16 +2,15 @@ import { useEffect } from 'react';
 import { describeError, refreshSession } from '../api/client';
 import { getLastTokenAt, isIdleExpired, KEEP_ALIVE_AFTER_MS, markActivity } from './session';
 
-// Запросы к API действием не считаются: фоновая загрузка страницы не должна продлевать простой.
+// Запросы к API не считаем действием: фоновая загрузка не должна сбрасывать отсчёт простоя.
 const ACTIVITY_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
 // Чаще незачем: граница простоя — 15 минут.
 const ACTIVITY_THROTTLE_MS = 15 * 1000;
 const IDLE_CHECK_INTERVAL_MS = 30 * 1000;
 
 /**
- * Выход по простою (PCI DSS 8.2.8, Р-99). Пока пользователь работает, пара обновляется, если старше
- * `KEEP_ALIVE_AFTER_MS`: иначе сервер (20 минут без обновления) погасил бы сессию читающему страницу.
- * Простой проверяется по таймеру и при возврате на вкладку, в том числе после сна ноутбука.
+ * Выход по простою (PCI DSS 8.2.8). Пока пользователь работает, токены обновляем: без этого сервер закроет сессию
+ * через 20 минут.
  */
 export const useIdleLogout = (active: boolean, onIdle: () => void): void => {
   useEffect(() => {

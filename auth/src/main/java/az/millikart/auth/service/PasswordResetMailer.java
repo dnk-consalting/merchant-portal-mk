@@ -30,25 +30,24 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 
-// Письма восстановления пароля (Р-144). Отправка — в своём потоке после коммита: ответ не ждёт SMTP, иначе по
-// времени ответа отличался бы существующий логин. Сбой — ERROR MAIL_SEND_FAILED и запись UNRESOLVED не чаще
-// раза в failure-signal-interval (Р-98), ссылка из неотправленного письма гасится.
+// Письма шлём в своём потоке после коммита: иначе по времени ответа видно, есть ли такой логин. Ссылка из
+// неотправленного письма гасится.
 @Component
 public class PasswordResetMailer {
 
     private static final Logger log = LoggerFactory.getLogger(PasswordResetMailer.class);
 
-    // Маркер мониторинга (deployment_guide.md §17.1): почтовый сервер не принял письмо.
+    // Для мониторинга: почтовый сервер не принял письмо.
     static final String MAIL_SEND_FAILED_MARKER = "MAIL_SEND_FAILED";
 
-    // Очередь писем, ждущих отправки. Переполнение — тот же сбой отправки, а не ожидание запроса.
+    // При переполнении письмо считается неотправленным, запрос не ждёт.
     private static final int QUEUE_CAPACITY = 100;
 
-    // Ответ SMTP-сервера бывает многострочным; в строку лога и в details журнала — одной строкой и не длиннее.
+    // Ответ SMTP бывает многострочным: в лог и журнал кладём одну строку не длиннее этого.
     private static final int REASON_MAX = 300;
 
-    // Письмо — HTML и рядом тот же текст простым: его читают клиенты без HTML и спам-фильтры. Логотип вложен в
-    // письмо (cid): Gmail не показывает data:-картинки, а внешний адрес зависел бы от доступности портала.
+    // Логотип вложен в письмо: картинки data: Gmail не показывает, а внешний адрес зависит от портала. Текстовая
+    // версия нужна спам-фильтрам и клиентам без HTML.
     static final String LOGO_CID = "millikart-logo";
     private static final ClassPathResource LOGO = new ClassPathResource("mail/millikart-logo.png");
     private static final String LINK_HTML = template("mail/password-reset-link.html");
@@ -112,7 +111,7 @@ public class PasswordResetMailer {
         submit(to, "Parolun bərpası · Password reset", text, linkHtml(url, minutes), "link", tokenId);
     }
 
-    // После смены пароля по ссылке: законный владелец узнаёт о захвате сразу, а не при следующем входе.
+    // Чтобы владелец сразу узнал, если пароль сменил не он.
     public void sendPasswordChanged(String to) {
         String text = """
                 Salam!
@@ -130,7 +129,7 @@ public class PasswordResetMailer {
         submit(to, "Parolunuz dəyişdirildi · Your password was changed", text, NOTICE_HTML, "notice", null);
     }
 
-    // Адрес ссылки — в атрибут и в текст HTML, поэтому экранируется: кавычка в PORTAL_BASE_URL сломала бы разметку.
+    // Адрес экранировать: кавычка в PORTAL_BASE_URL сломает разметку.
     static String linkHtml(String url, long minutes) {
         return LINK_HTML.replace("{{link}}", HtmlUtils.htmlEscape(url)).replace("{{minutes}}", Long.toString(minutes));
     }
@@ -199,8 +198,7 @@ public class PasswordResetMailer {
         }
     }
 
-    // Причина — из самой глубокой ошибки: обёртка Spring говорит «Authentication failed», а ответ сервера
-    // («535-5.7.8 Username and Password not accepted») лежит в причине. Тела письма и пароля в ней нет.
+    // Берём самую глубокую причину: в ней ответ почтового сервера. Пароля и текста письма там нет.
     static String reasonOf(Throwable failure) {
         Throwable cause = NestedExceptionUtils.getMostSpecificCause(failure);
         String message = cause.getMessage() == null ? "" : cause.getMessage().replaceAll("\\s+", " ").trim();
@@ -208,7 +206,7 @@ public class PasswordResetMailer {
         return reason.length() > REASON_MAX ? reason.substring(0, REASON_MAX) + "…" : reason;
     }
 
-    // Шаблон читается при загрузке класса: без него сервис не стартует, а не теряет письма на первом запросе.
+    // Читается при загрузке класса: без шаблона сервис не запустится, а не потеряет письма.
     private static String template(String path) {
         try {
             return new ClassPathResource(path).getContentAsString(StandardCharsets.UTF_8);
@@ -217,7 +215,7 @@ public class PasswordResetMailer {
         }
     }
 
-    // Один сигнал на окно и на экземпляр: сбой SMTP на сотне запросов — одна тревога, а не сотня.
+    // Один сигнал за окно: сбой почты на сотне запросов — одна тревога.
     private boolean claimFailureSignal(Instant now) {
         Instant last = lastFailureSignal.get();
         if (last != null && now.isBefore(last.plus(failureSignalInterval))) {

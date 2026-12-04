@@ -1,10 +1,8 @@
 /**
- * Ровно имена енумов `pbl` (`PaymentLinkStatus`, `UsageType`, `PaymentType`): новое там — сюда,
- * иначе разбор вернёт `null`; значений «на будущее» не добавлять (P2-13, Р-33). Статуса `paid`
- * нет: оплаченная одноразовая ссылка — `COMPLETED`; `CANCELED` — с одной `l`.
+ * Копии перечислений из pbl. Новое значение добавить и сюда, «на будущее» не добавлять. Статуса paid нет,
+ * оплаченная одноразовая — COMPLETED.
  */
-// SUSPENDED — ссылка заблокированного терминала: ставит и снимает только блокировка терминала
-// в `directory`, мерчант его не трогает (P2-8).
+// SUSPENDED ставит и снимает только блокировка терминала, мерчант его не меняет.
 export const LINK_STATUSES = ['ACTIVE', 'EXPIRED', 'COMPLETED', 'CANCELED', 'SUSPENDED'] as const;
 
 export type LinkStatus = (typeof LINK_STATUSES)[number];
@@ -17,10 +15,7 @@ export const PAYMENT_TYPES = ['SMS', 'DMS'] as const;
 
 export type PaymentType = (typeof PAYMENT_TYPES)[number];
 
-/**
- * Строгое сравнение со словарём, без приведения регистра и trim; не бросает. Подстановки по
- * умолчанию не заводить: нераспознанный статус стал бы активной ссылкой — «по ней можно платить».
- */
+/** Сравнение точное. Значение по умолчанию не подставлять: незнакомый статус стал бы активной ссылкой. */
 const parseEnumValue = <T extends string>(
   values: readonly T[],
   raw: unknown,
@@ -56,7 +51,7 @@ export interface PaymentLink {
   shortCode: string;
   url: string;
   status: LinkStatus | null;
-  /** Исходная строка — показывается серым как есть, когда `status === null`. */
+  /** Исходный статус, показываем его серым, когда status === null. */
   statusRaw?: string;
   amount: number;
   currency: string;
@@ -64,35 +59,25 @@ export interface PaymentLink {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
-  /** `null` — значение вне словаря бэкенда; подставлять `SINGLE` вместо него нельзя. */
+  /** null — значение незнакомо, SINGLE вместо него не подставлять. */
   usageType: LinkUsageType | null;
-  /** `null` — значение вне словаря бэкенда; подставлять `SMS` вместо него нельзя. */
+  /** null — значение незнакомо, SMS вместо него не подставлять. */
   paymentType: PaymentType | null;
   maxUses: number;
-  /**
-   * `currentPaymentsCount` — состоявшиеся платежи (`PAID_STATUSES`, Р-49): возврат число не
-   * уменьшает и слот не освобождает. В списочном ответе поля нет — там 0.
-   */
+  /** Состоявшиеся платежи; возврат это число не уменьшает. В списке поля нет, там 0. */
   usedCount: number;
-  /**
-   * `refundedPaymentsCount` — сколько из них возвращено (Р-50), всегда ≤ `usedCount`. В списочном
-   * ответе поля нет намеренно (N+1) — там 0.
-   */
+  /** Сколько платежей из usedCount вернули. В списке поля нет, там 0. */
   refundedCount: number;
   createdAt: Date;
   expiresAt: Date;
 
-  /**
-   * `lastPaidAt` (Р-46); `undefined` — не оплачивалась, ничего не подставлять. Возвращённый
-   * платёж датой оплаты остаётся (Р-49).
-   */
+  /** Последняя оплата, даже если её вернули; пусто — не оплачивали, ничего не подставлять. */
   paidAt?: Date;
 
-  /** `PaymentLinkResponse.terminal`; подпись — `utils/terminals.ts`. */
   terminalId?: number;
 }
 
-// Параметры кодируются: иначе описание «Invoice #12 & extras» обрежет тело письма на `#`.
+// Параметры кодируем, иначе письмо обрежется на символе #.
 export const mailtoHref = (link: Pick<PaymentLink, 'customerEmail' | 'url'>, subject: string, text: string): string =>
   `mailto:${encodeURIComponent(link.customerEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${text}\n${link.url}`)}`;
 
@@ -116,7 +101,7 @@ export const expiryPercent = (link: PaymentLink): number =>
      (link.expiresAt.getTime() - link.createdAt.getTime())) * 100
   ));
 
-// Пары light-dark(): светлая тема, тёмная тема — как в utils/statusColors.ts.
+// Пары цветов: для светлой и тёмной темы.
 interface LinkStatusColors {
   color: 'success' | 'info' | 'default' | 'error' | 'warning';
   bgColor: string;
@@ -128,18 +113,18 @@ const LINK_STATUS_COLORS: Record<LinkStatus, LinkStatusColors> = {
   COMPLETED: { color: 'info',    bgColor: 'light-dark(rgba(21,101,192,0.1), rgba(66,165,245,0.16))', textColor: 'light-dark(#1565c0, #90caf9)' },
   EXPIRED:   { color: 'default', bgColor: 'light-dark(rgba(0,0,0,0.06), rgba(255,255,255,0.08))',     textColor: 'light-dark(#546e7a, #b0bec5)' },
   CANCELED:  { color: 'error',   bgColor: 'light-dark(rgba(198,40,40,0.1), rgba(239,83,80,0.16))',  textColor: 'light-dark(#c62828, #ef9a9a)' },
-  // Янтарный — не спутать ни с активной, ни с отменённой: платить нельзя, но ссылка вернётся
-  // после разблокировки терминала.
+  // Янтарный, чтобы не спутать с активной и отменённой: платить нельзя, но после разблокировки терминала ссылка
+  // вернётся.
   SUSPENDED: { color: 'warning', bgColor: 'light-dark(rgba(237,108,2,0.12), rgba(255,167,38,0.16))', textColor: 'light-dark(#ed6c02, #ffcc80)' },
 };
 
-// Статус вне словаря — серый, чтобы не спутать с активной ссылкой.
+// Незнакомый статус — серый, чтобы не спутать с активной ссылкой.
 const UNKNOWN_STATUS_COLORS: LinkStatusColors = {
   color: 'default',
   bgColor: 'rgba(158,158,158,0.16)',
   textColor: 'light-dark(#616161, #e0e0e0)',
 };
 
-/** Зеркало `getStatusColorScheme` из `utils/statusColors.ts` (P2-12). */
+/** Правило то же, что у getStatusColorScheme. */
 export const getLinkStatusColors = (status: LinkStatus | null | undefined): LinkStatusColors =>
   (status ? LINK_STATUS_COLORS[status] : UNKNOWN_STATUS_COLORS);

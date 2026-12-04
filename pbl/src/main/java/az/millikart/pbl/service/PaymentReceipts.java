@@ -18,8 +18,7 @@ import java.time.format.DateTimeParseException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-// Чек плательщика (Р-130): реквизиты провайдера из настроек, продавца — из компании терминала, операции —
-// из ответа провайдера, сохранённого опросом. Зовётся внутри транзакции страницы возврата.
+// Вызывается внутри транзакции страницы возврата.
 @Component
 public class PaymentReceipts {
 
@@ -62,7 +61,7 @@ public class PaymentReceipts {
                 operationTime(facts.operationTime(), tx),
                 facts.cardBrand(),
                 facts.cardLastFour(),
-                // Списанное, а не авторизованное: после частичного списания чек — на списанную сумму (P0-8).
+                // Списанная сумма, а не сумма холда.
                 tx.getCapturedAmount() != null ? tx.getCapturedAmount() : tx.getAmount(),
                 link != null ? link.getCurrency() : null,
                 link != null ? link.getProviderReference() : null,
@@ -82,8 +81,7 @@ public class PaymentReceipts {
         };
     }
 
-    // Время операции у провайдера; незнакомую форму — как пришла, а не догадкой. Без записи операции —
-    // начало попытки в поясе отчёта: отстаёт от оплаты на минуты сессии, но это настоящий момент.
+    // Незнакомый формат времени показываем как есть. Нет времени операции — берём начало попытки.
     private String operationTime(String providerTime, Transaction tx) {
         if (providerTime != null) {
             try {

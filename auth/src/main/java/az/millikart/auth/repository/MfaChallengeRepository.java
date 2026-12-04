@@ -15,18 +15,18 @@ public interface MfaChallengeRepository extends JpaRepository<MfaChallenge, UUID
 
     Optional<MfaChallenge> findByTokenHash(String tokenHash);
 
-    // Условный UPDATE: 0 строк — шаг уже израсходован или истёк, второй код по нему сессии не даёт. Без
-    // clearAutomatically: правки пользователя в той же транзакции остаются в сессии и сохраняются.
+    // 0 строк — шаг использован или истёк: сессию не выдавать. clearAutomatically не ставить: правки пользователя в
+    // этой транзакции не сохранятся.
     @Modifying(flushAutomatically = true)
     @Query("UPDATE MfaChallenge c SET c.usedAt = :now WHERE c.id = :id AND c.usedAt IS NULL AND c.expiresAt > :now")
     int markUsedIfLive(@Param("id") UUID id, @Param("now") Instant now);
 
-    // Сброс фактора и смена пароля: начатый до них вход не доводится до сессии.
+    // После сброса фактора или смены пароля начатый вход завершить нельзя.
     @Modifying(flushAutomatically = true)
     @Query("DELETE FROM MfaChallenge c WHERE c.userId = :userId")
     int deleteAllByUserId(@Param("userId") UUID userId);
 
-    // Гигиена: истёкший шаг и так отвергается.
+    // Только чистка таблицы: истёкший шаг и так не принимается.
     @Modifying(flushAutomatically = true)
     @Query("DELETE FROM MfaChallenge c WHERE c.expiresAt < :now")
     int deleteAllExpiredBefore(@Param("now") Instant now);

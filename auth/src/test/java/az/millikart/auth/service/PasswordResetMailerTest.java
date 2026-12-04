@@ -9,8 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailSendException;
 
-// Р-144: MAIL_SEND_FAILED обязан нести ответ почтового сервера, а не текст обёртки Spring. Без него неверный пароль
-// приложения Gmail («535-5.7.8») выглядел в логе как «Authentication failed», и причину искали подключением вручную.
+// В логе должен быть ответ почтового сервера: по тексту обёртки Spring причину не найти.
 class PasswordResetMailerTest {
 
     @Test
@@ -33,8 +32,7 @@ class PasswordResetMailerTest {
         assertTrue(reason.length() <= 301, "one bounded line in the log and in the audit details");
     }
 
-    // Адрес ссылки ложится в атрибут href: без экранирования кавычка или «<» из PORTAL_BASE_URL ломали бы разметку
-    // письма, а «&» в параметрах адреса читался бы как начало сущности HTML.
+    // Адрес ссылки экранируется, иначе кавычка или «<» сломает письмо.
     @Test
     void theLinkInTheHtml_isEscaped_andEveryPlaceholderIsFilled() {
         String html = PasswordResetMailer.linkHtml("https://portal.test/?a=1&b=\"<x>\"#token=abc", 30);

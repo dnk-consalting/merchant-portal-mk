@@ -45,9 +45,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
-// Статистика оплат по ссылкам (P3-7, Р-91): считает база, и считает то, что написано на экране.
-// На настоящей PostgreSQL: сводка режет сутки в поясе отчёта, а функции дат и раскладка по окнам у
-// H2 другие — на эмуляции тест подтверждал бы чужую арифметику.
+// Нужна настоящая PostgreSQL: в H2 функции дат работают иначе.
 @PostgresIntegrationTest
 @Import(StubAcquirerConfig.class)
 public class DashboardSummaryTest {
@@ -85,8 +83,7 @@ public class DashboardSummaryTest {
         terminalRepository.save(terminal(TERMINAL_A, "Main e-commerce", COMPANY_A));
         terminalRepository.save(terminal(TERMINAL_B, "Other company terminal", COMPANY_B));
 
-        // Пояс отчёта берётся из той же настройки, что и у сервиса: тест не должен утверждать,
-        // что он бакинский, — он должен утверждать, что сутки режутся в поясе отчёта.
+        // Должен совпадать с поясом отчёта в тестовом application.yaml.
         reportZone = ZoneId.of("Asia/Baku");
 
         adminToken = token("admin", "SYSTEM_ADMIN", null);
@@ -95,7 +92,7 @@ public class DashboardSummaryTest {
         unknownRoleToken = token("weird", "MERCHANT_ADMIN", COMPANY_A);
     }
 
-    // ─── доступ ──────────────────────────────────────────────────────────────
+    // --- Доступ ---
 
     @Test
     public void companyHead_seesOnlyOwnCompanyMoney() throws Exception {
@@ -118,8 +115,7 @@ public class DashboardSummaryTest {
                 "SYSTEM_ADMIN is a global reader, as in listTransactions");
     }
 
-    // Пустая сводка, а не 403: у пользователя без компании нет своих денег, но и запрещать ему
-    // смотреть не на что. Так же ведёт себя список транзакций.
+    // Пользователю без компании — пустая сводка, а не 403, как и в списке операций.
     @Test
     public void companyHeadWithoutCompany_getsZeros_notForbidden() throws Exception {
         paid(link(TERMINAL_A, "AZN"), "100.00");
@@ -137,9 +133,8 @@ public class DashboardSummaryTest {
                 .andExpect(status().isForbidden());
     }
 
-    // ─── деньги ──────────────────────────────────────────────────────────────
+    // --- Деньги ---
 
-    // amount остаётся авторизованной суммой, captured_amount — тем, что реально списали.
     @Test
     public void partialCapture_countsWhatWasCaptured_notWhatWasAuthorised() throws Exception {
         seed(link(TERMINAL_A, "AZN"), TransactionStatus.SUCCESS, "100.00", "60.00", "0.00", Instant.now());
@@ -150,8 +145,7 @@ public class DashboardSummaryTest {
         Assertions.assertEquals(new BigDecimal("60.00"), amount(azn, "netAmount"));
     }
 
-    // Возврат не отменяет факт оплаты (P2-16): платёж остаётся оплаченным и уменьшается на возврат,
-    // а не выпадает из выручки целиком, как считала прежняя главная.
+    // Возвращённый платёж остаётся оплаченным: выручка уменьшается только на сумму возврата.
     @Test
     public void refundedPayment_staysPaid_andOnlyReducesNet() throws Exception {
         Transaction payment = seed(link(TERMINAL_A, "AZN"), TransactionStatus.PARTIALLY_REFUNDED,
@@ -166,9 +160,7 @@ public class DashboardSummaryTest {
         Assertions.assertEquals(new BigDecimal("70.00"), amount(azn, "netAmount"));
     }
 
-    // Р-89: возврат вычитается в день возврата. Платёж был десять дней назад, за окном по умолчанию, а
-    // вернули сегодня: в окне оплат нет, возвращено 30, выручка сегодня — минус 30. До Р-89 возврат
-    // считался по дате платежа, и этих 30 в «возвращено за период» не было вовсе.
+    // Возврат вычитается в тот день, когда его сделали, а не в день платежа.
     @Test
     public void refundOfAnOlderPayment_countsOnTheDayItWasMade() throws Exception {
         Transaction older = seed(link(TERMINAL_A, "AZN"), TransactionStatus.PARTIALLY_REFUNDED,
@@ -195,8 +187,7 @@ public class DashboardSummaryTest {
         Assertions.assertEquals(new BigDecimal("-30.00"), amount(top.get(0), "netAmount"));
     }
 
-    // Обратная сторона: окно, закрытое до возврата, показывает платёж целиком. Прошлые дни не
-    // переписываются задним числом возвратом, сделанным позже.
+    // Поздний возврат не меняет цифры прошлых дней.
     @Test
     public void refundAfterTheWindow_doesNotRewriteThePastWindow() throws Exception {
         Instant paidAt = Instant.now().minus(3, ChronoUnit.DAYS);
@@ -213,8 +204,7 @@ public class DashboardSummaryTest {
         Assertions.assertEquals(new BigDecimal("100.00"), amount(azn, "netAmount"));
     }
 
-    // Колонки currency у transactions нет вовсе — она на payment_links, и туда попадает любой
-    // трёхбуквенный код. Сводный итог поверх двух валют был бы числом, которого не существует.
+    // Суммы в разных валютах складывать нельзя.
     @Test
     public void twoCurrencies_areNeverMerged() throws Exception {
         paid(link(TERMINAL_A, "AZN"), "100.00");
@@ -226,7 +216,7 @@ public class DashboardSummaryTest {
         Assertions.assertEquals(new BigDecimal("50.00"), amount(totals(body, "USD"), "netAmount"));
     }
 
-    // ─── окно и пояс ─────────────────────────────────────────────────────────
+    // --- Период и часовой пояс ---
 
     @Test
     public void fromAfterTo_isRefused() throws Exception {
@@ -237,8 +227,7 @@ public class DashboardSummaryTest {
                 .andExpect(status().isBadRequest());
     }
 
-    // Отказ, а не зажим: молча отдать окно, которого не просили, — снова показать цифру не за тот
-    // период и назвать её настоящей.
+    // Слишком длинный период — отказ: молча урезанный дал бы цифры не за то время.
     @Test
     public void windowBeyondTheCap_isRefused() throws Exception {
         mockMvc.perform(get("/api/v1/dashboard/summary")
@@ -248,8 +237,7 @@ public class DashboardSummaryTest {
                 .andExpect(status().isBadRequest());
     }
 
-    // Дыра в графике читается как «в этот день не работали», пропуск дня — как «данных нет».
-    // Это разные утверждения, и второе — неправда.
+    // День без оплат должен быть в ответе с нулём, иначе кажется, что данных нет.
     @Test
     public void dayWithoutPayments_isPresentWithZeros() throws Exception {
         paid(link(TERMINAL_A, "AZN"), "100.00");
@@ -267,14 +255,10 @@ public class DashboardSummaryTest {
         Assertions.assertEquals(6, empty, "only today has a payment");
     }
 
-    // Сторож пояса. Два платежа по разные стороны полуночи пояса отчёта обязаны попасть
-    // в разные сутки. Одного платежа для этого мало: сутки корзины сервис берёт из её самого
-    // раннего момента, и одиночная строка легла бы в правильную дату при любом дефекте
-    // группировки — разъезжаются именно **соседние** корзины.
+    // Нужны два платежа по разные стороны полуночи: на одном ошибку в часовом поясе не видно.
     @Test
     public void paymentsStraddlingMidnight_landOnTheirOwnDays() throws Exception {
-        // Позавчера и вчера, а не вчера и сегодня: обе даты целиком в прошлом, поэтому тест
-        // не зависит от того, в какой час суток его запустили.
+        // Обе даты в прошлом, чтобы тест не зависел от времени запуска.
         LocalDate before = LocalDate.now(reportZone).minusDays(2);
         LocalDate after = LocalDate.now(reportZone).minusDays(1);
         PaymentLink link = link(TERMINAL_A, "AZN");
@@ -284,7 +268,7 @@ public class DashboardSummaryTest {
                 after.atTime(LocalTime.of(0, 30)).atZone(reportZone).toInstant());
 
         JsonNode daily = summary(headAToken, "").get("dailyTotals");
-        // Пустой ответ прошёл бы цикл ниже вхолостую — дни обязаны быть.
+        // На пустом ответе цикл ниже ничего бы не проверил.
         Assertions.assertEquals(7, daily.size(), "seven days by default: " + daily);
         for (JsonNode day : daily) {
             LocalDate date = LocalDate.parse(day.get("date").asText());
@@ -294,10 +278,7 @@ public class DashboardSummaryTest {
         }
     }
 
-    // Пояс отчёта, заведомо не совпадающий с поясом машины разработчика: на бакинской JVM подмена
-    // пояса отчёта системным (ZoneId.systemDefault() в foldBuckets) неотличима, и сторож выше её не
-    // ловит. Токио (+09:00, без летнего времени) отличается от любого европейского пояса. Сервис
-    // собран из бинов этого же контекста — те же PostgreSQL и данные, другой только пояс.
+    // Берём Токио: на машине с бакинским временем не видно, что вместо пояса отчёта взят системный.
     @Test
     public void bucketsFollowTheConfiguredZone_notTheMachineZone() {
         ZoneId tokyo = ZoneId.of("Asia/Tokyo");
@@ -334,8 +315,6 @@ public class DashboardSummaryTest {
         }
     }
 
-    // Топ терминалов показывает логин и имя из таблицы, а не «TRM-<id>» и не «Default Terminal».
-    // Логин здесь потому, что по нему мерчант терминал и опознаёт.
     @Test
     public void topTerminals_carryTheirRealLoginAndName() throws Exception {
         paid(link(TERMINAL_A, "AZN"), "100.00");
@@ -347,7 +326,7 @@ public class DashboardSummaryTest {
         Assertions.assertEquals("login-" + TERMINAL_A, top.get(0).get("terminalLogin").asText());
     }
 
-    // ─── чтение транзакции по id ─────────────────────────────────────────────
+    // --- Операция по номеру ---
 
     @Test
     public void transaction_isReadableById_byItsOwner() throws Exception {
@@ -361,7 +340,7 @@ public class DashboardSummaryTest {
 
         Assertions.assertEquals(tx.getId().toString(), body.get("id").asText());
         Assertions.assertEquals("AZN", body.get("currency").asText());
-        // Открытие карточки не стоит внешнего вызова: за свежим исходом ходит /{id}/status.
+        // Открытие карточки не должно обращаться к эквайеру.
         Mockito.verifyNoInteractions(acquiringClient);
     }
 
@@ -374,8 +353,7 @@ public class DashboardSummaryTest {
                 .andExpect(status().isForbidden());
     }
 
-    // «Последние операции» на главной берут первую страницу списка. До P3-7 порядок у списка
-    // не был задан вовсе — база отдавала строки как ей удобно, и «последние» были просто какими-то.
+    // Главная берёт первую страницу как «последние операции», поэтому порядок важен.
     @Test
     public void transactionList_isOrderedNewestFirst() throws Exception {
         PaymentLink link = link(TERMINAL_A, "AZN");
@@ -395,8 +373,7 @@ public class DashboardSummaryTest {
                 "the newest payment comes first, or 'recent transactions' means nothing");
     }
 
-    // Р-131: сотрудник видит статистику только по назначенным терминалам — деньги, попытки и воронку.
-    // Соседний терминал той же компании в его цифры не входит; руководитель видит оба.
+    // Сотрудник не должен видеть деньги соседнего терминала своей компании.
     @Test
     public void employee_countsOnlyAssignedTerminals() throws Exception {
         int sibling = TERMINAL_A + 1;
@@ -418,12 +395,10 @@ public class DashboardSummaryTest {
         Assertions.assertEquals(2, head.get("linkFunnel").get("created").asLong());
     }
 
-    // ─── воронка ссылок и время до оплаты (Р-128) ────────────────────────────
+    // --- Воронка ссылок и время до оплаты ---
 
-    // Каждый шаг считает ссылку один раз, сколько бы попыток у неё ни было. Брошенная попытка (карта не
-    // отправлена) — только «открыта»; отказ банка — «начата»; оплата без отметки карты — тоже «начата»:
-    // строки до pbl/016 отметку могли не получить. Холд — «оплачена». Ссылка старше окна не входит, даже
-    // если оплачена в окне: воронка — когорта ссылок, а не события окна. Чужая компания не видна.
+    // Ссылка считается на каждом шаге один раз, сколько бы ни было попыток. Период — по дате создания ссылки, а не
+    // оплаты.
     @Test
     public void linkFunnel_countsEachLinkOncePerStep() throws Exception {
         link(TERMINAL_A, "AZN");
@@ -445,8 +420,7 @@ public class DashboardSummaryTest {
         Assertions.assertEquals(2, funnel.get("paid").asLong());
     }
 
-    // Только одноразовые ссылки: у многоразовой время до оплаты смешалось бы со сроком её жизни.
-    // Медиана — средняя из трёх; интервалы приходят все четыре, нулевой тоже.
+    // Многоразовые ссылки не считаем: у них время до оплаты — это срок жизни ссылки.
     @Test
     public void timeToPay_singleUseLinksOnly_medianAndRanges() throws Exception {
         paid(backdatedLink(TERMINAL_A, UsageType.SINGLE, 30 * 60L), "100.00");
@@ -458,7 +432,7 @@ public class DashboardSummaryTest {
         JsonNode timeToPay = summary(headAToken, "").get("timeToPay");
         Assertions.assertEquals(3, timeToPay.get("paidLinks").asLong());
         long median = timeToPay.get("medianSeconds").asLong();
-        // Попытка создаётся через миллисекунды после сдвига ссылки: секунды запаса, а не точное равенство.
+        // Минута запаса: попытка создаётся чуть позже сдвига времени ссылки.
         Assertions.assertTrue(median >= 3 * 3600L && median < 3 * 3600L + 60, "median was " + median);
 
         JsonNode buckets = timeToPay.get("buckets");
@@ -473,8 +447,7 @@ public class DashboardSummaryTest {
         Assertions.assertEquals(0, buckets.get(3).get("count").asLong());
     }
 
-    // Окно без ссылок: суммы воронки у базы — null, на экран уходят нули, а медиана — null, а не ноль:
-    // ноль читался бы как «платят мгновенно».
+    // Без оплат медиана — null, а не ноль: ноль читался бы как «платят мгновенно».
     @Test
     public void linkFunnelAndTimeToPay_withoutLinks_areZeros() throws Exception {
         JsonNode body = summary(headAToken, "");
@@ -489,8 +462,6 @@ public class DashboardSummaryTest {
         Assertions.assertTrue(timeToPay.get("medianSeconds").isNull());
         Assertions.assertEquals(4, timeToPay.get("buckets").size());
     }
-
-    // ─── фикстуры ────────────────────────────────────────────────────────────
 
     private String token(String userId, String role, String companyId) {
         return "Bearer " + jwtProvider.generateToken(userId, userId + "@test.com", role, companyId);
@@ -522,7 +493,6 @@ public class DashboardSummaryTest {
         return seed(link, TransactionStatus.SUCCESS, amount, null, "0.00", Instant.now());
     }
 
-    // Попытка с отметкой «карта отправлена» (Р-128) — так её ставит опрос статуса.
     private Transaction attempt(PaymentLink link, TransactionStatus status, boolean cardSubmitted) {
         Transaction saved = seed(link, status, "100.00", null, "0.00", Instant.now());
         if (cardSubmitted) {
@@ -531,8 +501,7 @@ public class DashboardSummaryTest {
         return saved;
     }
 
-    // Ссылка, созданная ageSeconds назад: created_at заполняет @CreationTimestamp, поэтому, как и у
-    // операций, сдвиг сохранённого значения.
+    // created_at заполняет Hibernate, поэтому сдвигаем его отдельным запросом.
     private PaymentLink backdatedLink(int terminalId, UsageType usageType, long ageSeconds) {
         PaymentLink saved = paymentLinkRepository.saveAndFlush(PaymentLink.builder()
                 .merchantOrderId("ORDER-" + UUID.randomUUID())
@@ -555,9 +524,7 @@ public class DashboardSummaryTest {
         return saved;
     }
 
-    // created_at заполняет @CreationTimestamp, задать его вставкой нельзя — сдвигаем колонку
-    // относительным UPDATE, как это делает тест фоновой сверки. Относительный сдвиг не зависит
-    // от того, в каком поясе Hibernate положил значение.
+    // created_at заполняет Hibernate, поэтому сдвигаем его отдельным запросом.
     private Transaction seed(PaymentLink link, TransactionStatus status,
                              String amount, String captured, String refunded, Instant at) {
         Transaction saved = transactionRepository.saveAndFlush(Transaction.builder()
@@ -573,10 +540,7 @@ public class DashboardSummaryTest {
 
         long delta = at.getEpochSecond() - saved.getCreatedAt().getEpochSecond();
         if (delta != 0) {
-            // Сложение на диалекте PostgreSQL: `TIMESTAMPADD` — функция H2, на настоящей СУБД
-            // такой запрос не разбирается вовсе. Сдвиг сохранённого значения, а не абсолютная
-            // метка: так результат не зависит от того, в какой зоне драйвер закодирует время.
-            // `delta` бывает любого знака, поэтому именно плюс.
+            // TIMESTAMPADD в PostgreSQL нет. Сдвигаем сохранённое время, чтобы не зависеть от часового пояса драйвера.
             jdbcTemplate.update(
                     "UPDATE transactions SET created_at = created_at + CAST(? AS double precision) "
                             + "* INTERVAL '1 second' WHERE id = ?",
@@ -585,7 +549,6 @@ public class DashboardSummaryTest {
         return saved;
     }
 
-    // refunded_at — TIMESTAMP WITH TIME ZONE: момент хранится как есть, сдвигать его, как created_at, не нужно.
     private void refund(Transaction transaction, String amount, Instant at) {
         transactionRefundRepository.saveAndFlush(TransactionRefund.builder()
                 .transaction(transaction)
@@ -602,10 +565,7 @@ public class DashboardSummaryTest {
                 .andReturn().getResponse().getContentAsString());
     }
 
-    // Разбор с сохранением масштаба. Обе настройки обязательны: без первой Jackson читает
-    // дробные в double («100.00» → 100.0), без второй JsonNodeFactory обрезает хвостовые нули
-    // («100.00» → 1E+2). Двузначность копеек в ответе — часть контракта, и проверять её надо
-    // на том, что реально отдал сервис.
+    // Нужны обе настройки: иначе Jackson превратит «100.00» в 100.0 или 1E+2.
     private static final ObjectMapper EXACT = JsonMapper.builder()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .nodeFactory(JsonNodeFactory.withExactBigDecimals(true))

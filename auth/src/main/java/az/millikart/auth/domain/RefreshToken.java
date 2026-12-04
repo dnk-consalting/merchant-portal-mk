@@ -13,8 +13,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-// Refresh-токен (P1-12). В строке только SHA-256 токена: дамп таблицы не даёт ни одной живой
-// сессии. Токены одного входа — семейство (familyId), отзыв ставится на всё семейство.
+// В базе только хэш токена. Токены одного входа — семейство (familyId), отзывать его целиком.
 @Entity
 @Table(name = "refresh_tokens")
 @Getter
@@ -44,11 +43,11 @@ public class RefreshToken {
     @Column(name = "expires_at", nullable = false, updatable = false)
     private Instant expiresAt;
 
-    // Момент входа: ротация переносит его в наследника, от него считается предельный срок сессии (Р-140).
+    // Момент входа, при обновлении токена не меняется: от него считается предел сессии.
     @Column(name = "session_started_at", nullable = false, updatable = false)
     private Instant sessionStartedAt;
 
-    // Выпуск наследника; от него отсчитывается грейс ротации.
+    // Отсюда считается короткое окно, в котором старый токен ещё принимается.
     @Column(name = "rotated_at")
     private Instant rotatedAt;
 

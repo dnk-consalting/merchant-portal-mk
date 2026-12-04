@@ -7,7 +7,7 @@ import az.millikart.pbl.domain.UsageType;
 import az.millikart.txpg.dto.EcomCreateOrderRequest;
 import az.millikart.txpg.dto.NewOrder;
 
-// Ссылка — в заказ провайдера: txpg-client о ссылках не знает (TXPG-CLIENT).
+// Переводит ссылку в заказ: txpg-client о ссылках не знает.
 public final class ProviderOrders {
 
     private static final String DEFAULT_DESCRIPTION = "Payment via Pay-By-Link";
@@ -24,8 +24,7 @@ public final class ProviderOrders {
                 payerOf(link));
     }
 
-    // Клиент для 3DS (Р-96): только у одноразовой ссылки и только заполненные поля. Телефон, который
-    // не разбирается как азербайджанский (ссылки до Р-96), не уходит.
+    // Клиент — только у одноразовой ссылки и только заполненные поля. Неазербайджанский телефон не отправляем.
     private static EcomCreateOrderRequest.TdsPresetAreq payerOf(PaymentLink link) {
         if (link.getUsageType() != UsageType.SINGLE) {
             return null;

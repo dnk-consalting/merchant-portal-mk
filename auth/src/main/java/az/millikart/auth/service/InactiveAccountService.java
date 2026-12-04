@@ -15,8 +15,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// PCI DSS 8.2.6 (Р-101): учётка без активности дольше max-idle блокируется. Администратор не
-// исключение: единственного заблокированного возвращают в базе (project_docs/guides/deployment_guide.md §20.3).
+// Учётка без активности блокируется (PCI DSS 8.2.6), администратор тоже. Единственного администратора возвращают в
+// базе.
 @Service
 public class InactiveAccountService {
 

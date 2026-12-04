@@ -51,9 +51,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
-// Скоуп и предохранители выписки. SQL здесь не проверяется — для него TxpgTransactionRepositoryTest.
-// Проверяется то, что решается на нашей стороне и ценой ошибки имеет чужие обороты на экране:
-// мерчанты скоупа уходят в каждый запрос, фильтр по терминалу его не расширяет, период обязателен и ограничен.
+// Ошибка здесь покажет чужие обороты: мерчанты пользователя уходят в каждый запрос, фильтр их не расширяет, период
+// ограничен.
 class EcomTransactionScopeTest {
 
     private TxpgTransactionRepository repository;
@@ -87,8 +86,7 @@ class EcomTransactionScopeTest {
                 attempts);
     }
 
-    // Компании без мерчантов — пустая выписка, и в базу шлюза за ней даже не ходим. Обратная
-    // ветка — «нет мерчантов, значит фильтра нет» — это ровно то, как выглядит показ чужих оборотов.
+    // Нет мерчантов — пустая выписка без запроса к шлюзу, а не «показать всё».
     @Test
     void withoutLinkedTerminals_theStatementIsEmptyAndTheGatewayIsNotQueried() {
         when(scope.scopeFor(principal)).thenReturn(NOTHING);
@@ -119,7 +117,7 @@ class EcomTransactionScopeTest {
         verifyNoInteractions(repository);
     }
 
-    // Мерчанты скоупа уходят и в выбор страницы, и в чтение её операций (Р-97); без фильтра — весь скоуп.
+    // Мерчанты пользователя уходят и в выбор страницы, и в чтение операций.
     @Test
     void theMerchantsOfTheScopeAreHandedToEveryQuery() {
         when(scope.scopeFor(principal)).thenReturn(new EcomScope(List.of("E1120020", "1234567")));
@@ -133,7 +131,7 @@ class EcomTransactionScopeTest {
         verify(repository).findRows(List.of(175533L), List.of("E1120020", "1234567"), from);
     }
 
-    // Фильтр по терминалу сужает скоуп и никогда его не расширяет: чужой мерчант из запроса выпадает.
+    // Фильтр по терминалу только сужает доступное: чужой мерчант из запроса выпадает.
     @Test
     void aForeignMerchantInTheFilterIsDropped() {
         when(scope.scopeFor(principal)).thenReturn(new EcomScope(List.of("E1120020", "1234567")));
@@ -178,8 +176,7 @@ class EcomTransactionScopeTest {
                 () -> service.list(to, from, null, null, null, null, null, null, null, null, principal));
     }
 
-    // Выписка за три года по операционной базе шлюза — полный скан на инстансе, который в этот
-    // момент проводит авторизации.
+    // Слишком длинный период отклоняется: он нагрузил бы базу, которая проводит платежи.
     @Test
     void aPeriodLongerThanTheCeilingIsRefused() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -196,11 +193,11 @@ class EcomTransactionScopeTest {
 
         service.list(from, to, null, null, null, null, null, null, null, 100_000, principal);
 
-        // Запрошенная страница плюс один номер на вопрос «есть ли что-то дальше».
+        // Один лишний номер показывает, есть ли следующая страница.
         verify(repository).findOrderIds(any(), isNull(), eq(201));
     }
 
-    // Лишний номер не загружается и не отдаётся, а становится курсором следующей страницы.
+    // Лишний номер не загружается и не отдаётся, а включает курсор.
     @Test
     void theExtraOrderIsNotLoaded_andBecomesTheNextCursor() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -228,7 +225,6 @@ class EcomTransactionScopeTest {
         Assertions.assertNull(page.nextCursor());
     }
 
-    // Курсор прошлой страницы читается обратно в номер её последнего заказа.
     @Test
     void theCursorRoundTripsBackIntoAPosition() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -243,7 +239,7 @@ class EcomTransactionScopeTest {
         Assertions.assertEquals(175661L, before.getAllValues().get(1));
     }
 
-    // Битый курсор — это 400 клиенту, а не 500 у нас.
+    // Битый курсор — 400, а не 500.
     @Test
     void anUnreadableCursorIsARequestError() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -266,7 +262,7 @@ class EcomTransactionScopeTest {
         verify(repository).findRows(List.of(175533L), List.of("E1120020"), null);
     }
 
-    // Номер заказа у провайдера — число: всё прочее в адресе не существует, и в шлюз за ним не ходим.
+    // Номер заказа — число: за всем остальным в шлюз не ходим.
     @Test
     void aNonNumericOrderIdIsNotFound_andTheGatewayIsNotQueried() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -277,7 +273,7 @@ class EcomTransactionScopeTest {
         verifyNoInteractions(repository);
     }
 
-    // Чужой, несуществующий и незавершённый заказ для запроса неотличимы — всё это пустой ответ шлюза.
+    // Чужой, несуществующий и незавершённый заказ дают один и тот же ответ.
     @Test
     void anOrderTheGatewayDoesNotReturnIsNotFound() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -301,8 +297,7 @@ class EcomTransactionScopeTest {
         Assertions.assertEquals(4L, stats.statusCounts().get("CANCELED"));
     }
 
-    // Фильтр строится из нашей базы, без шлюза. Мерчант без терминала в слепке остаётся в списке с
-    // названием из слепка логинов: иначе по нему нельзя было бы отфильтровать собственные платежи.
+    // Список строится без шлюза. Мерчант без терминала в слепке остаётся, иначе его платежи не отфильтровать.
     @Test
     void terminalsForTheFilterComeFromTheScope() {
         when(scope.scopeFor(principal)).thenReturn(new EcomScope(List.of("M-1", "M-2", "M-3")));
@@ -320,7 +315,7 @@ class EcomTransactionScopeTest {
         verifyNoInteractions(repository);
     }
 
-    // Р-87: тип оплаты уходит в фильтр и страницы, и итогов — условие строит SQL.
+    // Тип оплаты уходит в фильтр и страницы, и итогов.
     @Test
     void thePaymentTypeGoesIntoTheFilterOfThePageAndOfTheTotals() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -336,7 +331,7 @@ class EcomTransactionScopeTest {
         Assertions.assertEquals(EcomPaymentType.SMS, totals.getValue().paymentType());
     }
 
-    // Незнакомое значение — 400 и никакого похода в шлюз. Сравнение строгое: «success» — не SUCCESS.
+    // Незнакомое значение — 400 без запроса к шлюзу. Регистр важен: «success» — не SUCCESS.
     @Test
     void anUnknownStatusOrPaymentTypeIsARequestError() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -354,8 +349,7 @@ class EcomTransactionScopeTest {
         verifyNoInteractions(repository);
     }
 
-    // Р-87: статус считается в Java, поэтому заказы читаются пачками и отбираются после сборки. Пачка —
-    // max-page-size; страница набирается из нескольких пачек, курсор — последний просмотренный заказ.
+    // При фильтре по статусу страница набирается из нескольких пачек, курсор — последний просмотренный заказ.
     @Test
     void aStatusFilterSkipsOtherStatuses_andFillsThePageFromTheNextBatch() {
         EcomTransactionService narrow = serviceWith(2, 1000);
@@ -380,8 +374,7 @@ class EcomTransactionScopeTest {
         Assertions.assertNull(second.nextCursor());
     }
 
-    // Потолок просмотра: редкий статус не сканирует весь период за одно нажатие. Страница приходит
-    // короче — здесь пустой — но с курсором, и следующий запрос продолжает с последнего просмотренного.
+    // Редкий статус не читает весь период: страница пустая, но с курсором для продолжения.
     @Test
     void aStatusFilterStopsAtTheScanLimit_andHandsBackACursorToContinue() {
         EcomTransactionService narrow = serviceWith(2, 2);
@@ -405,9 +398,9 @@ class EcomTransactionScopeTest {
         Assertions.assertNull(next.nextCursor());
     }
 
-    // ─── Р-91: сводка главной ────────────────────────────────────────────────
+    // Сводка главной
 
-    // Пользователю без терминалов — пустая сводка, и в базу шлюза за ней не ходим, как и за выпиской.
+    // Без терминалов — пустая сводка без запроса к шлюзу.
     @Test
     void dashboardWithoutLinkedTerminals_isEmptyAndTheGatewayIsNotQueried() {
         when(scope.scopeFor(principal)).thenReturn(NOTHING);
@@ -419,8 +412,7 @@ class EcomTransactionScopeTest {
         verifyNoInteractions(repository);
     }
 
-    // Сводка — по всему скоупу, без сужения по терминалу и типу; суммы и статусы — тем же проходом по строкам
-    // периода, что итоги выписки, поэтому за тот же период они совпадают. Подпись терминала — из слепка.
+    // Сводка и итоги выписки за один период должны совпадать.
     @Test
     void dashboardReadsTheWholeScope_andMatchesTheStatementTotals() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -474,7 +466,7 @@ class EcomTransactionScopeTest {
                 attempts);
     }
 
-    // Шлюз из заказов: номера — от новых к старым ниже курсора и не больше запрошенного, строки — по номерам.
+    // Мок шлюза: номера от новых к старым, ниже курсора и не больше запрошенного.
     private void gatewayWith(Map<Long, List<TxpgStatementRow>> orders) {
         List<Long> ids = orders.keySet().stream().sorted((a, b) -> Long.compare(b, a)).toList();
         when(repository.findOrderIds(any(), any(), anyInt())).thenAnswer(invocation -> {
@@ -490,10 +482,9 @@ class EcomTransactionScopeTest {
         });
     }
 
-    // --- кнопки возврата и списания (Р-124) -----------------------------------------------------------
+    // Кнопки возврата и списания
 
-    // Мерчант заказа заведён терминалом портала, у компании терминала есть креды — возврат активен на остаток,
-    // списано минус возвращено; у покупки SMS списания нет вовсе.
+    // Возврат доступен на остаток: списано минус возвращено. У SMS списания нет.
     @Test
     void theOrderCard_offersARefundOfWhatIsLeft_whenItsMerchantIsAPortalTerminal() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -510,7 +501,7 @@ class EcomTransactionScopeTest {
         Assertions.assertNull(order.portalTransactionId());
     }
 
-    // Требование заказчика: мерчанта нет среди терминалов портала — кнопка видна, но выключена и говорит почему.
+    // Мерчанта нет среди терминалов портала — кнопка видна, но выключена с причиной.
     @Test
     void anOrderOfAMerchantThatIsNoPortalTerminal_saysSo() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);
@@ -523,7 +514,7 @@ class EcomTransactionScopeTest {
         Assertions.assertEquals("TERMINAL_NOT_IN_PORTAL", order.actions().refund().reason());
     }
 
-    // Заказ завёл портал — проводит его pbl: вместо кнопок номер операции портала, и деньги учитываются в одном месте.
+    // Заказ портала проводит pbl: вместо кнопок — номер его операции.
     @Test
     void anOrderThePortalCreated_pointsToItsPortalTransactionInsteadOfButtons() {
         UUID portalTransaction = UUID.randomUUID();
@@ -539,7 +530,7 @@ class EcomTransactionScopeTest {
         verify(portal, never()).terminalOfMerchant(any());
     }
 
-    // Строки выписки кнопок не несут: на каждую строку — запросы к терминалам, кредам и операциям портала.
+    // В строках выписки кнопок нет: на каждую пришлось бы делать лишние запросы.
     @Test
     void statementRowsCarryNoButtons() {
         when(scope.scopeFor(principal)).thenReturn(SCOPE);

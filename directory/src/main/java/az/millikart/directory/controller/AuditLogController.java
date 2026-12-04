@@ -42,20 +42,19 @@ public class AuditLogController {
         this.auditIntegrityService = auditIntegrityService;
     }
 
-    // Проверка цепочки журнала (Р-138): POST, потому что сама пишет запись VERIFY в журнал.
+    // POST, потому что проверка сама пишет запись в журнал.
     @PostMapping("/integrity-checks")
     public AuditIntegrityReport verifyIntegrity(@AuthenticationPrincipal UserPrincipal principal) {
         return auditIntegrityService.verify(principal);
     }
 
-    // Потолок страницы: таблица только растёт, размер без предела вытянет её в heap одним запросом.
+    // Потолок страницы: таблица только растёт, без предела она целиком уйдёт в память.
     private static final int MAX_PAGE_SIZE = 200;
 
     private static final DateTimeFormatter EXPORT_FILE_TIME =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
 
-    // Параметры приводятся, а не отвергаются: PageRequest.of бросает на page < 0 и size < 1, и клиент
-    // получил бы 500.
+    // Неверные page и size исправляем, а не отвергаем: иначе PageRequest.of упадёт и клиент получит 500.
     @GetMapping
     public PagedResponse<AuditLogResponse> list(
             @RequestParam(value = "entityType", required = false) String entityType,
@@ -79,8 +78,7 @@ public class AuditLogController {
                 pageable, principal);
     }
 
-    // CSV с теми же фильтрами (Р-137). Отказ — до первого байта: права, потолок строк; дальше файл идёт потоком.
-    // BOM — чтобы Excel прочёл UTF-8, а не кодовую страницу системы.
+    // Отказ возможен только до первого байта, дальше файл идёт потоком. BOM нужен, чтобы Excel прочёл UTF-8.
     @GetMapping("/export")
     public void export(
             @RequestParam(value = "entityType", required = false) String entityType,
@@ -115,7 +113,7 @@ public class AuditLogController {
                 companyId, "true".equalsIgnoreCase(attention != null ? attention.trim() : null));
     }
 
-    // Незнакомое значение — «нет фильтра», а не 400.
+    // Незнакомое значение — без фильтра, а не 400.
     private static AuditOutcome parseOutcome(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
@@ -127,7 +125,7 @@ public class AuditLogController {
         }
     }
 
-    // Голая дата — целые UTC-сутки; нераспознанное — «нет фильтра», а не 400.
+    // Дата без времени — целые сутки по UTC. Нераспознанная — без фильтра, а не 400.
     private static Instant parseInstant(String raw, boolean endOfDay) {
         if (raw == null || raw.isBlank()) {
             return null;

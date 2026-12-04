@@ -25,7 +25,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(JwtAuthFilter.class);
     private static final String BEARER_PREFIX = "Bearer ";
-    // Логин вошедшего — в каждой строке лога запроса (logback-spring.xml): сообщения его не повторяют.
+    // Логин есть в каждой строке лога запроса, в сообщениях его не повторять.
     public static final String MDC_USER_KEY = "user";
 
     private final JwtProvider jwtProvider;
@@ -39,8 +39,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                           @Value("${pbl.security.api-token:}") String fallbackApiToken,
                           @Value("${pbl.security.api-token-enabled:false}") boolean fallbackApiTokenEnabled,
                           @Value("${springdoc.api-docs.enabled:false}") boolean swaggerEnabled) {
-        // Статический токен даёт SYSTEM_ADMIN без пароля: дефолта нет (известный дефолт — бэкдор), а
-        // включённый флаг без значения роняет старт.
+        // Этот токен даёт права SYSTEM_ADMIN без пароля: значения по умолчанию быть не должно, а пустой роняет старт.
         if (fallbackApiTokenEnabled && (fallbackApiToken == null || fallbackApiToken.isBlank())) {
             throw new IllegalStateException(
                     "pbl.security.api-token-enabled is true but pbl.security.api-token is empty. "
@@ -81,8 +80,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String companyId;
         boolean dmsLinksAllowed;
 
-        // Сравнение за постоянное время: equals обрывается на первом несовпавшем символе, и токен, дающий
-        // SYSTEM_ADMIN, подбирался бы по времени ответа посимвольно (API-TOKEN-COMPARE).
+        // Не equals: токен с правами SYSTEM_ADMIN подобрали бы посимвольно по времени ответа.
         if (fallbackApiTokenEnabled && fallbackApiToken != null && !fallbackApiToken.isBlank()
                 && MessageDigest.isEqual(fallbackApiToken.getBytes(StandardCharsets.UTF_8),
                         token.getBytes(StandardCharsets.UTF_8))) {
@@ -102,10 +100,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 }
                 role = (String) claims.get("role");
                 companyId = (String) claims.get("companyId");
-                // Только явное true: токен без claim или со строкой "true" права не даёт (Р-132).
+                // Только настоящее true: без claim или со строкой "true" права нет.
                 dmsLinksAllowed = Boolean.TRUE.equals(claims.get(JwtProvider.DMS_LINKS_CLAIM));
             } catch (ExpiredJwtException e) {
-                // Штатно раз в 15 минут у каждого вошедшего: фронтенд обновит токен сам.
+                // Обычное дело раз в 15 минут: фронтенд обновит токен сам.
                 log.debug("Rejected an expired token for {}", path);
                 writeUnauthorized(request, response, "Invalid or expired JWT token");
                 return;
@@ -125,16 +123,15 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             writeUnauthorized(request, response, "Unauthorized: userId not found in token");
             return;
         }
-        // Без роли или логина — отказ, а не умолчание (JWT-DEFAULTS): роль COMPANY_EMPLOYEE дала бы права, которых
-        // в токене нет, а логин system подписал бы журнал именем автоматических действий. Наши токены несут оба.
+        // Нет роли или логина — отказ. Значения по умолчанию не подставлять: они дали бы лишние права или подписали
+        // журнал именем system.
         if (role == null || role.isBlank() || username == null || username.isBlank()) {
             log.warn("Rejected a token without the role or subject claim for {}", path);
             writeUnauthorized(request, response, "Invalid or expired JWT token");
             return;
         }
 
-        // Роль — сырой строкой намеренно: разбирает её UserPrincipal, нераспознанная доходит до
-        // сервисов как «нет роли».
+        // Роль остаётся строкой: её разбирает UserPrincipal, незнакомая станет «нет роли».
         String finalRole = role;
         String finalUsername = username;
 
@@ -157,8 +154,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         }
     }
 
-    // Публичные пути — только PublicEndpoints, общий с SecurityConfig (P1-1); springdoc — по тому же
-    // флагу, что и там.
+    // Публичные пути брать только из PublicEndpoints, springdoc — по тому же флагу, что в SecurityConfig.
     private boolean requiresAuthentication(String path) {
         if (PublicEndpoints.isPublic(path)) {
             return false;

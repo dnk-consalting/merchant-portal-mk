@@ -10,12 +10,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Role.fromValue стоит между неограниченным входом — claim role в JWT и varchar users.role —
-// и каждым решением об авторизации в портале. Два его свойства несущие, и у каждого свой тест
-// ниже: он никогда не бросает и сравнивает точно.
+// Разбор роли никогда не бросает исключение и сравнивает точно.
 class RoleTest {
 
-    // Ровно пять ролей, и каждая разбирается из своего имени — значения в JWT и users.role.
+    // Ролей ровно пять, каждая разбирается из своего имени.
     @Test
     void fromValue_allFiveRolesExist() {
         assertEquals(5, Role.values().length);
@@ -26,24 +24,21 @@ class RoleTest {
         assertEquals(Optional.of(Role.AUDITOR), Role.fromValue("AUDITOR"));
     }
 
-    // MERCHANT_ADMIN и MERCHANT_USER — две роли, которые сторожили
-    // GET /payment-links/{id}/transactions, никогда не существуя (P0-4).
+    // Таких ролей не существует.
     @ParameterizedTest
     @ValueSource(strings = {"MERCHANT_ADMIN", "MERCHANT_USER", "HACKER", "admin", "ROLE_SYSTEM_ADMIN", "SYSTEM"})
     void fromValue_unknownValue_returnsEmpty(String raw) {
         assertTrue(Role.fromValue(raw).isEmpty(), () -> "expected no role for " + raw);
     }
 
-    // Защита от эскалации привилегий: сворачивай разбор регистр, пользователь с сохранённой ролью
-    // system_admin молча стал бы администратором. Не ослаблять до equalsIgnoreCase — точное
-    // сравнение здесь и есть весь смысл.
+    // Не сравнивать без учёта регистра: system_admin стал бы администратором.
     @ParameterizedTest
     @ValueSource(strings = {"system_admin", "System_Admin", "System_admin", "sYSTEM_ADMIN", "auditor", "Auditor"})
     void fromValue_isCaseSensitive(String raw) {
         assertTrue(Role.fromValue(raw).isEmpty(), () -> "case-folded value must not parse: " + raw);
     }
 
-    // Пробелы тоже не обрезаются: значение с padding — другое значение.
+    // Пробелы не обрезаются: роль с пробелами неизвестна.
     @ParameterizedTest
     @ValueSource(strings = {" SYSTEM_ADMIN", "SYSTEM_ADMIN ", " SYSTEM_ADMIN ", "SYSTEM_ADMIN\n", "\tAUDITOR"})
     void fromValue_doesNotTrim(String raw) {
@@ -58,8 +53,7 @@ class RoleTest {
         assertTrue(Role.fromValue("   \t\n ").isEmpty());
     }
 
-    // Контракт, благодаря которому мусорный claim — это 403, а не 500: разбор произвольной строки
-    // не должен бросать. Role.valueOf бросил бы на каждом из этих входов.
+    // Неизвестная роль даёт 403, а не 500: разбор не бросает исключение.
     @Test
     void fromValue_neverThrows() {
         Stream.of(

@@ -12,10 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
-// P1-10: стартовая проверка трёх адресов, зависящих от окружения. Чистый JUnit, без Spring: класс
-// делает всю работу в конструкторе, поэтому создание объекта и есть весь тест. Лог снимается
-// logback-овским ListAppender, потому что проверяемый контракт — ровно «предупреждать, но не
-// отказывать» (Р-17): HTTP-адрес эквайера обязан дать WARN и не бросить исключение.
+// Адрес эквайера без HTTPS — только предупреждение, а не отказ запускаться.
 class UrlConfigurationCheckTest {
 
     private static final String HTTPS_BASE = "https://pay.example.com/";
@@ -39,16 +36,12 @@ class UrlConfigurationCheckTest {
         appender.stop();
     }
 
-    // 1. Всё по HTTPS: тишина
-
     @Test
     void allHttps_noWarning() {
         new UrlConfigurationCheck(HTTPS_BASE, HTTPS_GATEWAY, HTTPS_API);
 
         Assertions.assertTrue(warnings().isEmpty(), () -> "expected no WARN, got: " + warnings());
     }
-
-    // 2, 3. Голый HTTP до эквайера: одно предупреждение, без отказа
 
     @Test
     void apiBaseUrlOverHttp_exactlyOneWarningNamingAddressAndVariable() {
@@ -80,7 +73,7 @@ class UrlConfigurationCheckTest {
                 "the WARN must name the environment variable: " + message);
     }
 
-    // 4, 5. Голый HTTP у публичного адреса: локальный запуск в порядке, остальное предупреждает
+    // --- Публичный адрес без HTTPS: предупреждение, кроме локального запуска ---
 
     @Test
     void baseUrlOverHttpOnLocalhost_noWarning() {
@@ -116,7 +109,7 @@ class UrlConfigurationCheckTest {
         Assertions.assertTrue(message.contains("PBL_BASE_URL"), "the WARN must name the variable: " + message);
     }
 
-    // 6, 7, 8. Значения без рабочего прочтения: отказ стартовать
+    // --- Неверный адрес: сервис не запускается ---
 
     @Test
     void emptyBaseUrl_refusesToStartNamingTheVariable() {
@@ -153,9 +146,7 @@ class UrlConfigurationCheckTest {
         Assertions.assertTrue(thrown.getMessage().contains("PROVIDER_API_BASE_URL"), thrown.getMessage());
     }
 
-    // Потребители берут значение без trim, поэтому хвостовой пробел прошёл бы проверку по
-    // обрезанной строке и превратил бы каждый URL эквайера в https://host/%20/order — то самое
-    // «стартует, но платежи не идут», ради чего проверка и есть. Значит, пробел — видимый отказ.
+    // Пробел в адресе — отказ запускаться: сервис работал бы, но платежи бы не шли.
     @Test
     void surroundingWhitespace_refusesToStartAndShowsIt() {
         IllegalStateException trailingSpace = Assertions.assertThrows(IllegalStateException.class,
@@ -169,9 +160,7 @@ class UrlConfigurationCheckTest {
         Assertions.assertTrue(crlf.getMessage().contains("\\r\\n"), "the line break must be visible: " + crlf.getMessage());
     }
 
-    // java.net.URI проглатывает https://ВАШ_ДОМЕН/ (плейсхолдер из инструкции) и https://my_host/
-    // без синтаксической ошибки, но и без хоста — сообщение обязано указать на хост, а не заявлять,
-    // что у URL нет схемы.
+    // Адрес без хоста Java разбирает без ошибки, поэтому в отказе должен быть назван именно хост.
     @Test
     void unreplacedPlaceholderHost_refusesToStartNamingTheHostPart() {
         IllegalStateException thrown = Assertions.assertThrows(IllegalStateException.class,

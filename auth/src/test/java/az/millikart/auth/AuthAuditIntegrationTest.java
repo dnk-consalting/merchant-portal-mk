@@ -37,10 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// P2-14: auth пишет в журнал аудита — аккаунты и логины. Раньше создание администратора, смена
-// роли и блокировка не оставляли следа нигде: журнал жил в directory и был недоступен отсюда.
-// События логина нужны для PCI-DSS 10.2 и имеют собственные правила: пароль не должен попадать
-// в details, а лимит по адресу не должен превращать журнал во флуд, от которого он и защищает.
+// Входы и изменения учёток попадают в журнал, пароль — никогда, а лимит по адресу не засыпает его записями.
 @SpringBootTest
 @AutoConfigureMockMvc
 public class AuthAuditIntegrationTest {
@@ -49,7 +46,7 @@ public class AuthAuditIntegrationTest {
     private static final String ADMIN_PASSWORD = "AdminPassword123!";
     private static final String USER_PASSWORD = "UserPassword123!";
 
-    // auth.login.rate-limit.max-failures в тестовом профиле, как в production.
+    // То же значение, что auth.login.rate-limit.max-failures.
     private static final int MAX_FAILURES_PER_ADDRESS = 10;
 
     @Autowired
@@ -78,7 +75,7 @@ public class AuthAuditIntegrationTest {
 
     private String adminToken;
 
-    // Р-131: сотрудник заводится только с терминалом своей компании — терминалы из changelog directory.
+    // Сотрудник заводится только с терминалом своей компании.
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
@@ -111,8 +108,6 @@ public class AuthAuditIntegrationTest {
         auditLogs.deleteAll();
     }
 
-    // 3-5. Аккаунты
-
     @Test
     public void creatingUser_isRecordedWithRoleAndClientIp() throws Exception {
         createUser("clerk@comp1.com", "COMPANY_EMPLOYEE");
@@ -126,8 +121,7 @@ public class AuthAuditIntegrationTest {
         assertThat(record.getClientIp()).isEqualTo("127.0.0.1");
     }
 
-    // Смена роли — это смена привилегий, а "user updated" об этом не говорит ничего:
-    // запись обязана нести оба конца перехода.
+    // В записи о смене роли должны быть и старая, и новая роль.
     @Test
     public void changingRole_recordsTheOldAndTheNewValue() throws Exception {
         UUID userId = createUser("clerk@comp1.com", "COMPANY_EMPLOYEE");
@@ -192,8 +186,7 @@ public class AuthAuditIntegrationTest {
         assertThat(record.getDetails()).contains("clerk@comp1.com", "COMPANY_EMPLOYEE");
     }
 
-    // Отказы USER из словаря (technical_handover §4.4): руководитель выдаёт роль выше своей, правит и удаляет
-    // руководителя той же компании. companyId отказа — компания актора, а не названная в запросе.
+    // Отказ руководителю пишется под его компанией, а не под той, что названа в запросе.
     @Test
     public void headOverstepping_isRecordedAsDenied() throws Exception {
         UUID otherHead = createUser("second.head@comp1.com", "COMPANY_HEAD");
@@ -227,7 +220,7 @@ public class AuthAuditIntegrationTest {
         });
     }
 
-    // Роль без права на пользователей: отказ в заведении и в списке — записи, как у компаний и терминалов.
+    // Отказ роли без права на пользователей тоже пишется в журнал.
     @Test
     public void aRoleWithoutUserRights_isRecordedAsDenied() throws Exception {
         String employeeToken = "Bearer " + jwtProvider.generateToken(
@@ -255,8 +248,7 @@ public class AuthAuditIntegrationTest {
         });
     }
 
-    // Руководитель чужой компании: заведение в неё, чтение, правка и удаление её пользователя. Компания цели в
-    // записи не называется — руководитель читает журнал своей компании и узнал бы, чей это UUID.
+    // Компании чужого пользователя в записи нет: иначе руководитель узнал бы из журнала, чей это UUID.
     @Test
     public void aHeadReachingIntoAnotherCompany_isRecordedAsDenied() throws Exception {
         UUID clerk = createUser("clerk@comp1.com", "COMPANY_EMPLOYEE");
@@ -296,7 +288,7 @@ public class AuthAuditIntegrationTest {
         });
     }
 
-    // Access-токен живёт после блокировки до 15 минут; отказ заблокированному актору — тоже запись.
+    // Токен живёт до 15 минут после блокировки; отказ по нему тоже пишется в журнал.
     @Test
     public void aBlockedActorWithALiveToken_isRecordedAsDenied() throws Exception {
         UUID target = createUser("clerk@comp1.com", "COMPANY_EMPLOYEE");
@@ -324,9 +316,6 @@ public class AuthAuditIntegrationTest {
         assertThat(record.getDetails()).isEqualTo("Denied: actor account is BLOCKED");
     }
 
-    // 6-9. Логины
-    // 6-9. Логины
-
     @Test
     public void successfulLogin_isRecordedAgainstTheUserWhoSignedIn() throws Exception {
         login(ADMIN, ADMIN_PASSWORD, "203.0.113.5").andExpect(status().isOk());
@@ -335,13 +324,11 @@ public class AuthAuditIntegrationTest {
         assertThat(record.getOutcome()).isEqualTo(AuditOutcome.SUCCESS);
         assertThat(record.getPerformedBy()).isEqualTo(ADMIN);
         assertThat(record.getEntityType()).isEqualTo("AUTH");
-        // Логин, а не UUID пользователя (P3-2): успех и отказы одного аккаунта должны попадать
-        // под один фильтр по entityId, а у отказа UUID нет.
+        // Логин, а не UUID: успехи и отказы одной учётки должны находиться одним фильтром.
         assertThat(record.getEntityId()).isEqualTo(ADMIN);
     }
 
-    // Введённого пароля не должно быть в журнале нигде: журнал читают не владельцы аккаунта,
-    // а опечатка в пароле — часто настоящий пароль того же человека.
+    // Введённого пароля в журнале быть не должно: опечатка часто оказывается другим настоящим паролем человека.
     @Test
     public void failedLogin_isRecordedAsDenied_withoutThePassword() throws Exception {
         login(ADMIN, "WrongPassword123!", "203.0.113.5").andExpect(status().isBadRequest());
@@ -368,8 +355,7 @@ public class AuthAuditIntegrationTest {
 
     @Test
     public void accountLockout_isItsOwnRecord() throws Exception {
-        // Шесть неверных паролей блокируют аккаунт (PCI-DSS 8.3.4). Каждая попытка идёт со своего
-        // адреса, чтобы раньше не сработал лимит по адресу.
+        // Каждая попытка со своего адреса, чтобы лимит по адресу не сработал раньше блокировки.
         for (int attempt = 1; attempt <= 6; attempt++) {
             login(ADMIN, "WrongPassword123!", "198.51.100." + attempt).andExpect(status().isBadRequest());
         }
@@ -380,7 +366,7 @@ public class AuthAuditIntegrationTest {
         assertThat(lockout.getDetails()).contains("Account locked until");
     }
 
-    // Logout (P3-2): конец сессии журналируется так же, как её начало.
+    // Выход пишется в журнал, как и вход.
 
     @Test
     public void logoutWithLiveToken_isRecordedAgainstTheLogin() throws Exception {
@@ -400,10 +386,7 @@ public class AuthAuditIntegrationTest {
         assertThat(record.getDetails()).contains("revoked");
     }
 
-    // Эндпоинт отвечает 204 на любой токен, знакомый или нет, чтобы им нельзя было прощупать,
-    // какие токены существуют. Именно поэтому logout, ничего не погасивший, не журналируется:
-    // случайную строку сюда шлёт кто угодно, и строка журнала на каждую сделала бы маскировку
-    // каналом спама. Повторный logout того же токена — тот же случай: семья мертва, сессии нет.
+    // Выход без живой сессии не пишется: иначе кто угодно засыпал бы журнал случайными токенами.
     @Test
     public void logoutWithUnknownOrSpentToken_writesNothing() throws Exception {
         mockMvc.perform(post("/api/v1/auth/logout")
@@ -428,13 +411,12 @@ public class AuthAuditIntegrationTest {
                 .isEmpty();
     }
 
-    // Повтор ротированного refresh-токена вне окна снисхождения — признак кражи (P1-12): семья гасится,
-    // запись несёт логин владельца и ни токена, ни его части.
+    // Повтор использованного refresh-токена — признак кражи: сессия гаснет, в записи есть логин, но нет токена.
     @Test
     public void reusingARotatedRefreshToken_isRecordedWithoutTheToken() throws Exception {
         String stolen = refreshTokenOf(login(ADMIN, ADMIN_PASSWORD, "203.0.113.5"));
         refresh(stolen).andExpect(status().isOk());
-        // Ротация «час назад»: окно (10 с) прошло без sleep.
+        // Сдвигаем ротацию на час назад, чтобы не ждать окно в 10 секунд.
         RefreshToken rotated = refreshTokenRepository.findAll().stream()
                 .filter(RefreshToken::isRotated)
                 .findFirst().orElseThrow();
@@ -452,11 +434,7 @@ public class AuthAuditIntegrationTest {
         assertThat(record.getDetails()).contains("reused", "revoked").doesNotContain(stolen);
     }
 
-    // 10. Лимит по адресу пишет одну запись на окно, а не на каждую попытку.
-
-    // Лимитер намеренно не ходит в базу — этим он и дёшев под флудом. Запись в журнал на каждую
-    // отбитую попытку вернула бы флуду путь на запись и превратила защиту в усилитель. Отсюда:
-    // одна запись в момент исчерпания адреса и ничего для попыток, отбитых после.
+    // Лимит пишет одну запись за окно: запись на каждую попытку позволила бы перегрузить базу.
     @Test
     public void addressRateLimit_writesExactlyOneRecordPerWindow() throws Exception {
         String attacker = "198.51.100.77";
@@ -471,21 +449,16 @@ public class AuthAuditIntegrationTest {
                 .as("20 attempts past a limit of %d must leave one record, not one per attempt",
                         MAX_FAILURES_PER_ADDRESS)
                 .hasSize(1);
-        // entityId несёт логин, как у всех AUTH-записей (P3-2); исчерпавший попытки адрес
-        // не теряется — он в колонке client_ip, где и был всегда.
+        // В entityId лежит логин, адрес — в client_ip.
         assertThat(rateLimitRecords.getFirst().getEntityId()).isEqualTo("nobody@nowhere.com");
         assertThat(rateLimitRecords.getFirst().getClientIp()).isEqualTo(attacker);
 
-        // Сами отказы тоже не журналируются: пишутся лишь попытки, дошедшие до проверки пароля,
-        // а они кончаются на лимите.
+        // Попытки сверх лимита в журнал не пишутся.
         assertThat(auditLogs.findAll().stream().filter(r -> "LOGIN".equals(r.getAction())).count())
                 .isEqualTo(MAX_FAILURES_PER_ADDRESS);
     }
 
-    // 12. Сбой журнала не должен стоить кому-то входа.
-
-    // Таблицы аудита нет на время попытки — это самое грубое "журнал сломан". Вход обязан
-    // пройти: запись в аудит, способная отказать во входе, — это рубильник отказа в обслуживании.
+    // Сломанный журнал не должен мешать входу.
     @Test
     public void auditFailure_doesNotBreakLogin() throws Exception {
         auditLogs.deleteAll();
@@ -498,8 +471,6 @@ public class AuthAuditIntegrationTest {
             restoreAuditTable();
         }
     }
-
-    // Фикстуры
 
     private UUID createUser(String username, String role) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/users")
@@ -551,7 +522,6 @@ public class AuthAuditIntegrationTest {
         return objectMapper.readTree(body).get("refreshToken").asText();
     }
 
-    // Ровно одна запись с этим action; она и возвращается.
     private AuditLog single(String action) {
         List<AuditLog> records = auditLogs.findAll().stream()
                 .filter(record -> action.equals(record.getAction()))
@@ -564,8 +534,7 @@ public class AuthAuditIntegrationTest {
         return auditLogs.findAll().stream().map(AuditLog::getDetails).filter(d -> d != null).toList();
     }
 
-    // Журнал ломается переименованием, а не DROP: база общая на все классы модуля, и таблица должна
-    // вернуться ровно той, что была, — с индексами и умолчаниями, а не рукописной копией.
+    // Переименование, а не DROP: база общая, и таблица должна вернуться точно прежней.
     private void parkAuditTable() {
         jdbcTemplate.execute("ALTER TABLE audit_logs RENAME TO audit_logs_parked");
     }

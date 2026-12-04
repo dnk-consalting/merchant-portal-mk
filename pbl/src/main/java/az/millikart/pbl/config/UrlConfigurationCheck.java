@@ -9,8 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-// Три адреса без дефолта (P1-10): неверный адрес не роняет сервис, а уводит плательщика и деньги не
-// туда. Поэтому пустой или нечитаемый адрес — отказ старта, plain HTTP — предупреждение (Р-17).
+// Неверный адрес увёл бы плательщика и деньги не туда, поэтому сервис с ним не стартует. HTTP — только предупреждение.
 @Component
 public class UrlConfigurationCheck {
 
@@ -22,7 +21,7 @@ public class UrlConfigurationCheck {
 
     private static final Set<String> ALLOWED_SCHEMES = Set.of("http", "https");
 
-    // Plain HTTP на них — локальный запуск. URI.getHost() отдаёт IPv6 со скобками — отсюда "[::1]".
+    // getHost() отдаёт IPv6 со скобками, поэтому "[::1]".
     private static final Set<String> LOCAL_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
 
     private static final String FRAME =
@@ -44,7 +43,7 @@ public class UrlConfigurationCheck {
             @Value("${pbl.base-url}") String baseUrl,
             @Value("${pbl.provider.gateway-base-url}") String gatewayBaseUrl,
             @Value("${pbl.provider.api-base-url}") String apiBaseUrl) {
-        // Сначала валидация всех трёх: отказ старта должен прозвучать раньше предупреждений.
+        // Сначала проверить все три: отказ старта важнее предупреждений.
         URI base = requireHttpUrl(baseUrl, BASE_URL_VARIABLE, "pbl.base-url", "https://pay.example.com/");
         URI gateway = requireHttpUrl(gatewayBaseUrl, GATEWAY_BASE_URL_VARIABLE, "pbl.provider.gateway-base-url",
                 "https://gateway.acquirer.example:8083/");
@@ -56,8 +55,7 @@ public class UrlConfigurationCheck {
         warnIfBaseUrlNotHttps(base);
     }
 
-    // Не тримить: потребители (@Value, OpenLinkService, TxpgAcquiringClient) берут значение как есть, и
-    // пробел или CR из env-файла превратил бы каждый URL в https://host/%20/order.
+    // Пробелы не обрезать: остальной код берёт значение как есть и собрал бы битый адрес.
     private static URI requireHttpUrl(String value, String variable, String property, String example) {
         if (value == null || value.isBlank()) {
             throw new IllegalStateException(
@@ -89,8 +87,7 @@ public class UrlConfigurationCheck {
                             + "Example of a correct value: " + example + "\n" + HOW_TO_FIX);
         }
         if (uri.getHost() == null) {
-            // URI разбирает "https://ВАШ_ДОМЕН/" и "https://my_host/", но хост не читает: это плейсхолдер
-            // или подчёркивание, и «нужен хост» противоречило бы тому, что видит оператор.
+            // URI не видит хост с кириллицей или подчёркиванием, поэтому здесь свой текст ошибки.
             throw new IllegalStateException(
                     "The environment variable " + variable + " (property " + property + ") has a host part that is "
                             + "not a valid host name: got \"" + value + "\" (host part \"" + uri.getRawAuthority()
@@ -116,8 +113,8 @@ public class UrlConfigurationCheck {
         return "https".equalsIgnoreCase(uri.getScheme());
     }
 
-    // Предупреждение, а не отказ (Р-17): HTTPS даёт стенд эквайера. Флага «разрешить небезопасно» нет
-    // намеренно — его выставили бы один раз и забыли.
+    // HTTPS зависит от эквайера, поэтому только предупреждение. Флаг «разрешить HTTP» не заводить: его включат и
+    // забудут.
     private static void warnIfProviderNotHttps(URI uri, String variable, String role) {
         if (isHttps(uri)) {
             return;

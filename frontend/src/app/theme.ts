@@ -1,7 +1,7 @@
 import { createTheme, useColorScheme } from '@mui/material/styles';
 import type { PaletteOptions } from '@mui/material/styles';
 
-// Выбор пользователя («Авто», светлая, тёмная) хранит сам MUI под этим ключом; «Авто» — по теме системы.
+// Под этим ключом MUI сам хранит выбранную тему.
 export const COLOR_MODE_STORAGE_KEY = 'mp_color_mode';
 
 export type ColorModeChoice = 'system' | 'light' | 'dark';
@@ -22,8 +22,7 @@ const darkPalette: PaletteOptions = {
   background: { default: '#121212', paper: '#1e1e1e' },
 };
 
-// Цвета экранов — только из темы: литерал вроде rgba(0,0,0,0.02) на тёмном фоне пропадает. Где нужен цвет
-// вне sx (SVG графиков), — через useChartColors.
+// Цвета брать только из темы: заданный вручную пропадёт на тёмном фоне. Для графиков есть useChartColors.
 export const theme = createTheme({
   cssVariables: { colorSchemeSelector: 'class' },
   colorSchemes: {
@@ -42,17 +41,17 @@ export const theme = createTheme({
   },
 });
 
-// Действующая схема: «Авто» раскрывается в тему системы. До монтирования mode пуст — считаем светлой.
+// До монтирования тема неизвестна, считаем её светлой.
 export function useIsDarkMode(): boolean {
   const { mode, systemMode } = useColorScheme();
   return (mode === 'system' ? systemMode : mode) === 'dark';
 }
 
-// Готовые палитры обеих схем — для мест вне sx; считаются один раз.
+// Готовые палитры для мест вне sx.
 const lightResolved = createTheme({ palette: { mode: 'light', ...lightPalette } }).palette;
 const darkResolved = createTheme({ palette: { mode: 'dark', ...darkPalette } }).palette;
 
-// Атрибуты SVG recharts не понимают CSS-переменных темы — им нужны готовые значения действующей схемы.
+// Графики recharts не понимают CSS-переменных, им нужны готовые цвета.
 export function useChartColors() {
   const palette = useIsDarkMode() ? darkResolved : lightResolved;
   return {

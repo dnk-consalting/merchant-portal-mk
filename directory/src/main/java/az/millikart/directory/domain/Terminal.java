@@ -29,8 +29,7 @@ public class Terminal {
     @Column(name = "id", nullable = false)
     private Integer id;
 
-    // Сверка и ручной PATCH пишут строку целиком: без версии поздний затирал ранний (TERMINAL-LOST-UPDATE).
-    // null у нового терминала — save его вставляет, а не сливает по заданному номеру (Р-81).
+    // Без версии сверка и ручная правка затирали бы друг друга. null у нового терминала нужен, чтобы save его вставил.
     @Version
     @Column(name = "version")
     private Long version;
@@ -38,8 +37,7 @@ public class Terminal {
     @Column(name = "name", nullable = false)
     private String name;
 
-    // «TerminalSys/…». К провайдеру с ним не ходят (Р-93), выписка не читает (Р-97): только подпись
-    // терминала без номера.
+    // Только для подписи терминала без номера: к провайдеру с этим логином не ходят.
     @Column(name = "login", nullable = false)
     private String login;
 
@@ -56,17 +54,15 @@ public class Terminal {
     @Builder.Default
     private TerminalStatusSource statusSource = TerminalStatusSource.MANUAL;
 
-    // Мерчант у провайдера (merchant.rid), не путать с ridByMerchant платежа в pbl (Р-69). По нему
-    // сверка находит терминал в слепке; пусто — сверка терминал не трогает.
+    // Номер мерчанта у провайдера, не путать с ridByMerchant платежа. Если пусто, сверка терминал не трогает.
     @Column(name = "merchant_rid")
     private String merchantRid;
 
-    // Номер терминала у провайдера (terminal.rid): с ним pbl создаёт заказ (Р-96). Пусто — платежей
-    // терминал не принимает.
+    // Номер терминала у провайдера, с ним создаётся заказ. Если пусто, терминал платежей не принимает.
     @Column(name = "terminal_rid")
     private String terminalRid;
 
-    // Разрешены ли DMS-ссылки (Р-132); меняет только SYSTEM_ADMIN, проверяет pbl при создании ссылки.
+    // Разрешены ли DMS-ссылки. Меняет только SYSTEM_ADMIN, проверяет pbl при создании ссылки.
     @Column(name = "dms_allowed", nullable = false)
     @Builder.Default
     private boolean dmsAllowed = true;

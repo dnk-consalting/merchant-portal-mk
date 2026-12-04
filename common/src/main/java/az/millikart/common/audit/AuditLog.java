@@ -16,9 +16,8 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.Immutable;
 
-// Строка журнала, общая для всех сервисов (Р-41). Только дозапись (Р-42): сеттеров нет, у
-// AuditLogRepository только save, @Immutable не даёт Hibernate выпустить UPDATE, а билдер не задаёт id —
-// иначе save с id существующей записи сделал бы merge и переписал её. Собирать — только через AuditLogService.
+// Журнал только дописывать: сеттеров и id в билдере быть не должно, иначе save перезапишет старую запись. Создавать
+// через AuditLogService.
 @Entity
 @Immutable
 @Table(name = "audit_logs")
@@ -49,11 +48,11 @@ public class AuditLog {
     @Column(name = "details", length = 4000)
     private String details;
 
-    // Разрешается ClientIp в ClientIpFilter; вне запроса null.
+    // Вне запроса null.
     @Column(name = "client_ip", length = 45)
     private String clientIp;
 
-    // traceId запроса или прогона планировщика (MDC): по нему запись находит строки логов. Вне того и другого null.
+    // По нему ищут строки логов; вне запроса и планировщика null.
     @Column(name = "trace_id", length = 64)
     private String traceId;
 

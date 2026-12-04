@@ -10,8 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-// Итоги периода складываются из потока теми же правилами, что и страница: расхождение «карточки
-// статистики против суммы строк» — первое, что мерчант заметит и перестанет верить обоим.
+// Итоги периода должны сходиться с суммой строк на странице.
 class EcomStatsAccumulatorTest {
 
     @Test
@@ -32,7 +31,7 @@ class EcomStatsAccumulatorTest {
         Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(azn.refundedAmount()));
     }
 
-    // Сумма AZN и USD — число без смысла с правильной подписью.
+    // AZN и USD не складываются.
     @Test
     void currenciesAreNeverAddedTogether() {
         EcomStatsAccumulator accumulator = new EcomStatsAccumulator();
@@ -46,7 +45,7 @@ class EcomStatsAccumulatorTest {
         Assertions.assertEquals(0, BigDecimal.TEN.compareTo(stats.totals().get(1).capturedAmount()));
     }
 
-    // Фронтенд рисует карточку на каждый статус: нулевой статус должен прийти нулём, а не пропасть.
+    // Статус без заказов приходит нулём, а не пропадает.
     @Test
     void anEmptyPeriod_givesZeroForEveryStatus() {
         EcomStatsResponse stats = new EcomStatsAccumulator().result();

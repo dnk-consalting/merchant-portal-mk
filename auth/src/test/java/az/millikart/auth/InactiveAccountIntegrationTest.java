@@ -37,14 +37,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// PCI DSS 8.2.6 (Р-101): учётка без активности дольше 90 дней блокируется. Цена ошибки в обе стороны:
-// забытая учётка уволенного сотрудника остаётся входом в систему, а заблокированный работающий человек —
-// звонок в поддержку. Сервис зовётся со своими часами: планировщик в тестовом профиле выключен.
+// Учётка без активности дольше 90 дней блокируется (PCI DSS 8.2.6), а работающая — нет.
 @SpringBootTest
 @AutoConfigureMockMvc
 class InactiveAccountIntegrationTest {
 
-    // Своя сеть (TEST-NET-1): 198.51.100.x и 203.0.113.x заняты тестами, которые нарочно исчерпывают лимит.
+    // Свой адрес: 198.51.100.x и 203.0.113.x исчерпывают лимит в других тестах.
     private static final String CLIENT_ADDRESS = "192.0.2.101";
     private static final Duration MAX_IDLE = Duration.ofDays(90);
     private static final String ADMIN = "admin@millikart.az";
@@ -93,11 +91,11 @@ class InactiveAccountIntegrationTest {
         age(CLERK, lastActivity);
         age(ADMIN, lastActivity);
 
-        // Ровно на границе — ещё не простой: блокируются только те, кто старше порога.
+        // Ровно на границе ещё не блокируем.
         assertEquals(0, inactiveAccounts.blockInactive(lastActivity.plus(MAX_IDLE)));
         assertEquals("ACTIVE", user(CLERK).getStatus());
 
-        // Администратор не исключение — и он простаивал столько же.
+        // Администратор тоже блокируется.
         assertEquals(2, inactiveAccounts.blockInactive(lastActivity.plus(MAX_IDLE).plusSeconds(60)));
         assertEquals("BLOCKED", user(CLERK).getStatus());
         assertEquals("BLOCKED", user(ADMIN).getStatus());
@@ -109,8 +107,7 @@ class InactiveAccountIntegrationTest {
         login(CLERK).andExpect(status().isBadRequest());
     }
 
-    // Блокирует планировщик, а не человек: актор — system (P3-2), причина и последняя активность — в записи,
-    // иначе администратор не отличит автоблокировку от ручной.
+    // В записи актор system, причина и последняя активность: так автоблокировку отличают от ручной.
     @Test
     void idleBlocking_isRecordedAgainstTheSystem() {
         Instant lastActivity = Instant.now().minus(MAX_IDLE).minus(Duration.ofDays(1)).truncatedTo(ChronoUnit.SECONDS);
@@ -132,7 +129,7 @@ class InactiveAccountIntegrationTest {
                 record.getDetails());
     }
 
-    // Вход — новый отсчёт; учётки, уже не ACTIVE, проход не трогает.
+    // Вход начинает отсчёт заново; учётки не в ACTIVE не трогаем.
     @Test
     void aSignIn_restartsTheClock_andBlockedOrDeletedAccountsAreLeftAlone() throws Exception {
         Instant old = Instant.now().minus(MAX_IDLE).minus(Duration.ofDays(10));
@@ -151,7 +148,7 @@ class InactiveAccountIntegrationTest {
         assertEquals("DELETED", user("gone@comp01.com").getStatus());
     }
 
-    // Разблокировка — тоже новый отсчёт: иначе ближайший проход снова заблокировал бы учётку.
+    // Разблокировка начинает отсчёт заново, иначе ближайший проход снова заблокирует учётку.
     @Test
     void unblocking_restartsTheClock() throws Exception {
         age(CLERK, Instant.now().minus(MAX_IDLE).minus(Duration.ofDays(1)));
@@ -171,7 +168,7 @@ class InactiveAccountIntegrationTest {
         assertEquals("ACTIVE", user(CLERK).getStatus());
     }
 
-    // Работа без нового входа — тоже активность, но писать её чаще раза в сутки незачем.
+    // Работа без нового входа — тоже активность, но пишем её не чаще раза в сутки.
     @Test
     void aSessionRefresh_countsAsActivity_atMostOnceADay() throws Exception {
         String refreshToken = objectMapper.readTree(login(CLERK).andExpect(status().isOk())

@@ -5,12 +5,11 @@ import { useLanguage } from '../context/LanguageContext';
 
 interface BackupCodesListProps {
   codes: string[];
-  /** Логин — в заголовок файла: у человека бывают коды от нескольких учёток. */
+  /** Логин пишем в файл: у человека бывают коды от нескольких учёток. */
   account: string;
 }
 
-// Резервные коды второго фактора (Р-142) показываются один раз — при подключении и при новом наборе. Файл и буфер
-// обмена — по кнопке пользователя; в хранилище браузера коды не кладутся.
+// Коды показываются один раз. В хранилище браузера их не класть.
 export const BackupCodesList: React.FC<BackupCodesListProps> = ({ codes, account }) => {
   const { tObj } = useLanguage();
   const [copied, setCopied] = useState(false);
@@ -22,7 +21,7 @@ export const BackupCodesList: React.FC<BackupCodesListProps> = ({ codes, account
       await navigator.clipboard.writeText(text);
       setCopied(true);
     } catch {
-      // Буфер обмена запрещён — коды видны на экране и скачиваются файлом.
+      // Буфер обмена запрещён, но коды видны на экране и скачиваются файлом.
       setCopied(false);
     }
   };

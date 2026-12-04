@@ -21,15 +21,14 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Set;
 
-// Правила кнопок возврата и списания (Р-123): видна по смыслу, активна — когда сервис примет действие, иначе —
-// причина. refund и completeDms проверяют то же самое ещё раз; меняешь проверку там — меняй и здесь.
+// Правила кнопок возврата и списания. Те же проверки — в refund и completeDms: менять вместе.
 final class MoneyActions {
 
-    // Возврат имеет смысл у оплаченного и у холда (тогда — «сначала спишите»); у неоплаченного и отклонённого нет.
+    // У холда возврат виден, чтобы подсказать «сначала спишите».
     private static final Set<TransactionStatus> REFUND_VISIBLE = EnumSet.of(TransactionStatus.SUCCESS,
             TransactionStatus.PARTIALLY_REFUNDED, TransactionStatus.REFUNDED, TransactionStatus.AUTHORIZED);
 
-    // Списание — только у DMS. PENDING — тоже: копия может отставать от холда, списание сначала спросит эквайера (P0-2).
+    // PENDING тоже: холд мог уже появиться, перед списанием спросим эквайера.
     private static final Set<TransactionStatus> CAPTURE_VISIBLE = EnumSet.of(TransactionStatus.PENDING,
             TransactionStatus.AUTHORIZED, TransactionStatus.SUCCESS, TransactionStatus.PARTIALLY_REFUNDED,
             TransactionStatus.REFUNDED);
@@ -39,7 +38,7 @@ final class MoneyActions {
     private MoneyActions() {
     }
 
-    // terminalKnown — терминал операции заведён в портале; credentialsPresent — у его компании есть креды (Р-93).
+    // terminalKnown — терминал есть в портале; credentialsPresent — у его компании есть логин и пароль провайдера.
     record Facts(TransactionStatus status, boolean dms, BigDecimal amount, BigDecimal capturedAmount,
                  BigDecimal refundedAmount, Role role, boolean terminalKnown, boolean credentialsPresent,
                  MoneyOperationAttempt attempt, Instant now) {
@@ -67,7 +66,7 @@ final class MoneyActions {
         if (left.signum() <= 0) {
             return Action.disabled(FULLY_REFUNDED);
         }
-        // Оплаченный DMS без списанной суммы (Р-139): потолок от авторизованной — против P0-8.
+        // Списанная сумма неизвестна — возврат закрыт: по сумме холда могли бы вернуть лишнее.
         if (facts.dms() && facts.capturedAmount() == null) {
             return Action.disabled(CAPTURED_UNKNOWN);
         }

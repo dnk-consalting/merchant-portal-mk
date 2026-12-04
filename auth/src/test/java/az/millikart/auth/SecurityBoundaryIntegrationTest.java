@@ -34,9 +34,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-// P1-1 в auth: запрет по умолчанию, actuator вне публичного порта, swagger за флагом — и логин
-// по-прежнему доступен без токена, потому что до входа предъявлять нечего.
-// Тот же набор для pbl — в az.millikart.pbl.SecurityBoundaryIntegrationTest.
+// Без токена доступен вход, но не actuator, swagger и остальное API.
 @SpringBootTest
 @AutoConfigureMockMvc
 class SecurityBoundaryIntegrationTest {
@@ -88,9 +86,7 @@ class SecurityBoundaryIntegrationTest {
                 "boundary-admin", ADMIN_USERNAME, "SYSTEM_ADMIN", null);
     }
 
-    // Сам переворот
-
-    // Главный тест P1-1: раньше неотображённый путь проходил Spring Security нетронутым.
+    // Неизвестный путь без токена закрыт.
     @Test
     void unknownPath_withoutToken_returns401() throws Exception {
         mockMvc.perform(get("/some/unmapped/path"))
@@ -105,8 +101,6 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
-    // Actuator вне публичного порта
-
     @Test
     void actuatorHealth_onMainPort_isNotExposed() throws Exception {
         mockMvc.perform(get("/actuator/health"))
@@ -118,8 +112,6 @@ class SecurityBoundaryIntegrationTest {
         mockMvc.perform(get("/actuator/metrics"))
                 .andExpect(status().isNotFound());
     }
-
-    // Swagger выключен, пока не поднят флаг
 
     @Test
     void swaggerUi_withFlagOff_returns404() throws Exception {
@@ -139,8 +131,6 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
-    // Публичный путь по-прежнему работает
-
     @Test
     void login_withoutToken_stillWorks() throws Exception {
         mockMvc.perform(post("/api/v1/auth/login")
@@ -151,9 +141,7 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(jsonPath("$.token", notNullValue()));
     }
 
-    // Браузер, наведённый на адрес API, или сканер: путь есть, глагола нет. До 20.08.2026 это
-    // возвращалось как 500 "Unexpected server error" со строкой ERROR и стектрейсом, и вставленный
-    // в адресную строку URL выглядел поломкой сервиса.
+    // Неверный метод не должен давать ошибку 500.
     @Test
     void login_withGet_returns405WithAllowHeader() throws Exception {
         mockMvc.perform(get("/api/v1/auth/login"))
@@ -164,16 +152,14 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(jsonPath("$.path", is("/api/v1/auth/login")));
     }
 
-    // На защищённом пути важен порядок: аутентификация отвечает первой, поэтому анонимный
-    // вызывающий получает 401, а не 405 со списком глаголов эндпоинта. 405 — только для путей,
-    // и без того публичных, вроде логина выше.
+    // На закрытом пути без токена ответ 401, а не 405 со списком методов.
     @Test
     void protectedPath_withWrongMethod_andNoToken_stays401() throws Exception {
         mockMvc.perform(delete("/api/v1/users"))
                 .andExpect(status().isUnauthorized());
     }
 
-    // Та же ошибка слоем ниже: тело, которое эндпоинт не умеет читать, — это 415, а не 500.
+    // Неподдерживаемый тип тела — это 415, а не 500.
     @Test
     void login_withFormContentType_returns415() throws Exception {
         mockMvc.perform(post("/api/v1/auth/login")
@@ -184,14 +170,12 @@ class SecurityBoundaryIntegrationTest {
                 .andExpect(jsonPath("$.message", containsString("application/json")));
     }
 
-    // Всему остальному под /api/v1 нужен токен: /api/v1/auth/ не префикс для прочего.
+    // Без токена открыт только /api/v1/auth/, остальному под /api/v1 токен нужен.
     @Test
     void users_withoutToken_returns401() throws Exception {
         mockMvc.perform(get("/api/v1/users"))
                 .andExpect(status().isUnauthorized());
     }
-
-    // Один формат отказа, кто бы его ни породил
 
     @Test
     void errorResponseShape_isConsistent() throws Exception {

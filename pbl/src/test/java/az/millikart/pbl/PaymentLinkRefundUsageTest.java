@@ -47,14 +47,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-// P2-16, Р-49: возврат не отменяет использование ссылки. refund() переписывает статус самой
-// строки платежа (REFUNDED или PARTIALLY_REFUNDED, второй строки нет), поэтому подсчёт только по
-// SUCCESS стирал возвращённые платежи из арифметики использований: слот освобождался, и ссылка
-// на 3 платежа собирала за жизнь 4.
-//
-// На настоящей PostgreSQL, а не на H2: тест про суммы — сколько возвращено, сколько осталось,
-// когда возврат считается полным. Это вопрос к настоящему numeric и его точности, а не к тому,
-// как её изображает эмуляция.
+// Возврат не освобождает место в лимите платежей. Нужна настоящая PostgreSQL: в H2 точность сумм другая.
 @PostgresIntegrationTest
 class PaymentLinkRefundUsageTest {
 
@@ -85,14 +78,12 @@ class PaymentLinkRefundUsageTest {
     @Autowired
     private CredentialCipher credentialCipher;
 
-    // Провайдер мокается, а не берётся из stub-конфига: возвраты требуют своего ответа эквайера
-    // в каждом тесте.
+    // Мок, а не общая заглушка: каждому возврату нужен свой ответ эквайера.
     @MockBean
     private AcquiringClient acquiringClient;
 
     private final AtomicLong providerOrderIds = new AtomicLong(9_000_000);
 
-    // COMPANY_HEAD компании терминала: может читать, PATCH и возвращать.
     private String headToken;
 
     @BeforeEach
@@ -120,8 +111,6 @@ class PaymentLinkRefundUsageTest {
                 });
     }
 
-    // 1. Счётчик: возвращённый платёж остаётся учтённым
-
     @Test
     void twoPaymentsOneRefunded_currentPaymentsCountStaysTwo() throws Exception {
         PaymentLink link = seedLink(UsageType.MULTIPLE, 3);
@@ -130,43 +119,36 @@ class PaymentLinkRefundUsageTest {
 
         JsonNode body = getLink(link.getId());
         Assertions.assertEquals(2, body.get("currentPaymentsCount").asInt(),
-                "two payments happened; returning one of them does not unmake it (Р-49)");
+                "two payments happened; returning one of them does not unmake it");
         Assertions.assertEquals(1, body.get("refundedPaymentsCount").asInt());
     }
 
-    // 2. Главный тест: возврат не освобождает слот
-
-    // Разрешено 3, платежей было два, один возвращён: ссылка обязана принять ровно один платёж,
-    // а не два — за жизнь она соберёт 3, это и значит «разрешено 3». До P2-16 возвращённый слот
-    // открывался заново и ссылка собирала 4.
+    // Из трёх платежей два уже были, один из них вернули: ссылка принимает ещё один платёж, а не два.
     @Test
     void refundDoesNotFreeASlot_linkAcceptsOneMorePayment_notTwo() throws Exception {
         PaymentLink link = seedLink(UsageType.MULTIPLE, 3);
         seedTransaction(link, TransactionStatus.SUCCESS);
         seedTransaction(link, TransactionStatus.REFUNDED);
 
-        // Третий слот действительно свободен.
+        // Третий платёж проходит.
         settleOnePaymentThroughProvider(link.getId());
 
         PaymentLink reloaded = paymentLinkRepository.findById(link.getId()).orElseThrow();
         Assertions.assertEquals(PaymentLinkStatus.COMPLETED, reloaded.getStatus(),
                 "the third payment is the last one: 3 uses out of 3");
 
-        // Четвёртый платёж отклонён: ссылка закрылась третьим. До P2-16 она здесь не закрывалась
-        // вовсе — возвращённый платёж исчезал из счёта.
+        // Четвёртый — уже нет.
         openLink(link.getId())
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message", containsString("COMPLETED")));
 
-        // Колонка несёт то же число, что отдаёт API.
+        // В базе то же число, что в ответе.
         JsonNode body = getLink(link.getId());
         Assertions.assertEquals(3, body.get("currentPaymentsCount").asInt());
         Assertions.assertEquals(3, reloaded.getCurrentPaymentsCount());
     }
 
-    // Арифметика слотов на ссылке, которая ещё ACTIVE, хотя все слоты заняты: OpenLinkService
-    // обязан считать возвращённый платёж занятым слотом и отказать до обращения к эквайеру.
-    // До P2-16 такое открытие проходило. Отказ коммитит открытие (Р-113): ссылка становится COMPLETED.
+    // Возвращённый платёж занимает место в лимите: отказ должен быть до обращения к эквайеру.
     @Test
     void openOnActiveLink_withARefundedPaymentAtTheLimit_isRefused() throws Exception {
         PaymentLink link = seedLink(UsageType.MULTIPLE, 2);
@@ -182,11 +164,7 @@ class PaymentLinkRefundUsageTest {
                 paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus());
     }
 
-    // 3. Частичный возврат — тоже использование
-
-    // Безусловно неверный случай старой арифметики: вернули 1.00 из 100.00 — и весь платёж
-    // переставал считаться, хотя 99.00 остались у мерчанта. Прогон через настоящий refund,
-    // чтобы строка получила PARTIALLY_REFUNDED так же, как в проде.
+    // После возврата 1.00 из 100.00 платёж всё равно считается.
     @Test
     void partialRefund_leavesTheUseCounted() throws Exception {
         PaymentLink link = seedLink(UsageType.MULTIPLE, 2);
@@ -200,10 +178,8 @@ class PaymentLinkRefundUsageTest {
         Assertions.assertEquals(1, body.get("currentPaymentsCount").asInt(),
                 "1 of 100 went back, 99 stayed with the merchant — the payment happened");
         Assertions.assertEquals(1, body.get("refundedPaymentsCount").asInt(),
-                "a partial refund shows up in the refunded counter too (Р-50)");
+                "a partial refund shows up in the refunded counter too");
     }
-
-    // 4, 5. refundedPaymentsCount
 
     @Test
     void refundedPaymentsCount_countsFullAndPartialRefundsAlike() throws Exception {
@@ -227,10 +203,7 @@ class PaymentLinkRefundUsageTest {
                 "no refunds happened, and the field says so rather than being absent");
     }
 
-    // 6. Регрессия: возврат не воскрешает завершённую ссылку
-
-    // Одноразовая ссылка оплачена и стала COMPLETED, затем платёж возвращён целиком. Ссылка
-    // остаётся COMPLETED и закрытой намеренно (Р-49): возврат отдаёт деньги, а не новую попытку.
+    // Возврат отдаёт деньги, но не открывает ссылку для новой оплаты.
     @Test
     void refundedSingleUseLink_staysCompletedAndDoesNotReopen() throws Exception {
         PaymentLink link = seedLink(UsageType.SINGLE, null);
@@ -246,7 +219,7 @@ class PaymentLinkRefundUsageTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message", containsString("COMPLETED")));
 
-        // Колонка и ответ сходятся после всего пути: оплачено раз, возвращено раз.
+        // В базе то же число, что в ответе.
         JsonNode body = getLink(link.getId());
         Assertions.assertEquals(1, body.get("currentPaymentsCount").asInt());
         Assertions.assertEquals(1, body.get("refundedPaymentsCount").asInt());
@@ -254,10 +227,7 @@ class PaymentLinkRefundUsageTest {
                 "current_payments_count in the database must match the API");
     }
 
-    // 7. Регрессия: живой холд занимает слот (P1-6)
-
-    // SLOT_OCCUPYING_STATUSES выводится из PAID_STATUSES; тест сторожит слагаемое AUTHORIZED:
-    // живой холд держит слот, иначе по ссылке пройдёт второе списание.
+    // Холд занимает место в лимите: иначе по ссылке спишут деньги второй раз.
     @Test
     void authorizedHold_stillOccupiesASlot() throws Exception {
         PaymentLink link = seedLink(UsageType.MULTIPLE, 1);
@@ -269,8 +239,6 @@ class PaymentLinkRefundUsageTest {
 
         verify(acquiringClient, never()).createEcomOrder(any(), any(), any(), any(), anyString());
     }
-
-    // 8. Понижение maxPayments учитывает возвращённые платежи
 
     @Test
     void lowerMaxPayments_belowTheUses_isRefusedCountingRefundedPayments() throws Exception {
@@ -286,7 +254,7 @@ class PaymentLinkRefundUsageTest {
                 .andExpect(jsonPath("$.message", containsString("2")));
         Assertions.assertEquals(5, paymentLinkRepository.findById(link.getId()).orElseThrow().getMaxPayments());
 
-        // Равное числу использований разрешено: так ссылку закрывают на уже собранном.
+        // Лимит, равный числу платежей, разрешён: так ссылку закрывают.
         update.put("maxPayments", 2);
         patchLink(link.getId(), update)
                 .andExpect(status().isOk())
@@ -295,8 +263,7 @@ class PaymentLinkRefundUsageTest {
                 .andExpect(jsonPath("$.refundedPaymentsCount", is(1)));
     }
 
-    // MAXPAY-HOLDS: нижней границей были только платежи, а слот занимает и живой холд (P1-6). Лимит
-    // опускали до 1 при платеже и холде, после списания холда ссылка показывала «2 из 1».
+    // Лимит нельзя опустить ниже числа платежей вместе с холдами: ссылка показала бы «2 из 1».
     @Test
     void lowerMaxPayments_belowPaymentsAndHolds_isRefused() throws Exception {
         PaymentLink link = seedLink(UsageType.MULTIPLE, 5);
@@ -318,11 +285,7 @@ class PaymentLinkRefundUsageTest {
                 .andExpect(jsonPath("$.currentPaymentsCount", is(1)));
     }
 
-    // 9. Колонка и ответ говорят одно число
-
-    // Колонка переписывается на каждом расчёте счётом по PAID_STATUSES, а возврат не трогает ни
-    // один статус из этого набора: база и API совпадают на всём пути оплата → возврат → оплата,
-    // причём refund() ссылку не пишет вовсе.
+    // Число платежей в базе и в ответе должно совпадать и после возвратов.
     @Test
     void columnAndResponse_agreeThroughPaymentsAndRefunds() throws Exception {
         PaymentLink link = seedLink(UsageType.MULTIPLE, 3);
@@ -345,8 +308,6 @@ class PaymentLinkRefundUsageTest {
                 paymentLinkRepository.findById(linkId).orElseThrow().getCurrentPaymentsCount(),
                 "current_payments_count column");
     }
-
-    // Фикстуры
 
     private PaymentLink seedLink(UsageType usageType, Integer maxPayments) {
         return paymentLinkRepository.save(PaymentLink.builder()
@@ -395,7 +356,6 @@ class PaymentLinkRefundUsageTest {
                 .content(objectMapper.writeValueAsString(body)));
     }
 
-    // Открывает ссылку и закрывает свежую попытку опросом статуса с ответом FullyPaid.
     private void settleOnePaymentThroughProvider(UUID linkId) throws Exception {
         openLink(linkId).andExpect(status().isSeeOther());
 
@@ -408,7 +368,6 @@ class PaymentLinkRefundUsageTest {
                 .andExpect(jsonPath("$.status", is("SUCCESS")));
     }
 
-    // Возврат через настоящий endpoint, эквайер подтверждает (форма контракта §5.7).
     private void refundThroughApi(Transaction tx, BigDecimal amount) throws Exception {
         String tag = tx.getId().toString().substring(0, 8);
         when(acquiringClient.refund(anyString(), any(), any()))

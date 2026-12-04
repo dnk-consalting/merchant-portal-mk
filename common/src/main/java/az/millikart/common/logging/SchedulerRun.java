@@ -4,8 +4,7 @@ import az.millikart.common.security.TraceIdFilter;
 import java.util.UUID;
 import org.slf4j.MDC;
 
-// Свой traceId у каждого прогона планировщика — по нему собираются строки одного прохода. Открывать
-// первой строкой @Scheduled-метода в try-with-resources.
+// Открывать первой строкой @Scheduled-метода в try-with-resources: у всех строк лога прогона будет один traceId.
 public final class SchedulerRun {
 
     private SchedulerRun() {

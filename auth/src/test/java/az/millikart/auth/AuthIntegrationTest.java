@@ -58,19 +58,18 @@ public class AuthIntegrationTest {
     @Autowired
     private ApplicationContext applicationContext;
 
-    // Миграция больше не заводит админа (P0-6), поэтому фикстура создаёт своего. Пароль отвечает
-    // той же политике, которую API требует от любого аккаунта.
+    // Миграция администратора не создаёт, его заводит тест.
     private static final String ADMIN_PASSWORD = "AdminPassword123!";
 
-    // Единственный ответ на любой отказ во входе — см. AuthService.INVALID_CREDENTIALS.
+    // Один и тот же ответ на неверный логин и неверный пароль.
     private static final String INVALID_CREDENTIALS = "Invalid username or password";
 
-    // auth.login.rate-limit.max-failures в тестовом профиле, как в production.
+    // То же значение, что auth.login.rate-limit.max-failures.
     private static final int MAX_FAILURES_PER_ADDRESS = 10;
 
     private String adminToken;
 
-    // Р-131: сотрудник заводится только с терминалом своей компании — терминалы из changelog directory.
+    // Сотрудник заводится только с терминалом своей компании.
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
@@ -172,7 +171,7 @@ public class AuthIntegrationTest {
         String headIdStr = objectMapper.readTree(createResult.getResponse().getContentAsString()).get("id").asText();
         UUID headId = UUID.fromString(headIdStr);
 
-        // Пароль задал администратор: вход без сессии, сессия — после смены (Р-100).
+        // Пароль задал администратор: сессию даёт только смена пароля.
         LoginRequest headLogin = new LoginRequest("head@comp01.com", "HeadPassword123!");
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -206,7 +205,7 @@ public class AuthIntegrationTest {
                 .andExpect(jsonPath("$.username", is("emp@comp01.com")))
                 .andExpect(jsonPath("$.companyId", is("comp-01")));
 
-        // COMPANY_HEAD не может завести пользователя в чужой или несуществующей компании.
+        // Руководитель не может завести пользователя в чужой или несуществующей компании.
         CreateUserRequest createOtherCompanyEmp = new CreateUserRequest(
                 "other@comp.com",
                 "EmployeePass123!",
@@ -221,7 +220,6 @@ public class AuthIntegrationTest {
                         .content(objectMapper.writeValueAsString(createOtherCompanyEmp)))
                 .andExpect(status().isForbidden());
 
-        // С P2-1 список страничный: строки лежат в content, счётчик — в totalElements.
         mockMvc.perform(get("/api/v1/users")
                         .header(HttpHeaders.AUTHORIZATION, headToken))
                 .andExpect(status().isOk())
@@ -253,7 +251,7 @@ public class AuthIntegrationTest {
 
     private static final String USER_PASSWORD = "UserPassword123!";
 
-    // Руководитель выдаёт только роли ниже своей (auth.md §4.2): AUDITOR читает данные всех компаний.
+    // Руководитель выдаёт только роли ниже своей: AUDITOR видит данные всех компаний.
     @Test
     public void companyHead_cannotGrantAuditorRole() throws Exception {
         createUser("head2@comp01.com", "COMPANY_HEAD", "comp-01");
@@ -267,8 +265,8 @@ public class AuthIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    // Администратор с companyId руководителя — не его подчинённый: сменить ему пароль значило бы
-    // войти администратором.
+    // Администратор с той же companyId руководителю не подчинён: сменив ему пароль, руководитель вошёл бы
+    // администратором.
     @Test
     public void companyHead_cannotChangePasswordOfAnAdminOfHisCompany() throws Exception {
         UUID secondAdminId = createUser("admin2@millikart.az", "SYSTEM_ADMIN", "comp-01");
@@ -282,7 +280,7 @@ public class AuthIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    // Заблокированный руководитель, пока жив его access-токен, не снимает блокировку сам с себя.
+    // Заблокированный руководитель с живым токеном не может разблокировать сам себя.
     @Test
     public void blockedHead_cannotUnblockHimselfWithALiveToken() throws Exception {
         UUID headId = createUser("head4@comp01.com", "COMPANY_HEAD", "comp-01");
@@ -302,10 +300,7 @@ public class AuthIntegrationTest {
         Assertions.assertEquals("BLOCKED", userRepository.findById(headId).orElseThrow().getStatus());
     }
 
-    // ─── Р-90: смена компании ────────────────────────────────────────────────
-
-    // Пользователя, заведённого не в ту компанию, администратор переводит правкой, а не удалением и
-    // повторным заведением. Роль и компания меняются одним запросом.
+    // Администратор меняет роль и компанию пользователя одним запросом.
     @Test
     public void admin_movesAUserToAnotherCompany_andChangesTheRole() throws Exception {
         saveCompany("comp-02");
@@ -325,8 +320,7 @@ public class AuthIntegrationTest {
         Assertions.assertEquals("COMPANY_MANAGER", moved.getRole());
     }
 
-    // Руководитель правит людей только своей компании и перевести их в чужую не может: иначе он
-    // отдавал бы сотрудника с доступом к своим данным в компанию, которую не видит.
+    // Руководитель правит только своих людей и не может перевести их в чужую компанию.
     @Test
     public void companyHead_cannotMoveAUserToAnotherCompany() throws Exception {
         saveCompany("comp-02");
@@ -342,7 +336,7 @@ public class AuthIntegrationTest {
                 .andExpect(status().isForbidden());
         Assertions.assertEquals("comp-01", userRepository.findById(employeeId).orElseThrow().getCompanyId());
 
-        // Та же компания — не перевод: запрос с нетронутым полем проходит.
+        // Та же компания в запросе — не перевод.
         mockMvc.perform(patch("/api/v1/users/" + employeeId)
                         .header(HttpHeaders.AUTHORIZATION, headToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -364,8 +358,7 @@ public class AuthIntegrationTest {
         Assertions.assertEquals("comp-01", userRepository.findById(userId).orElseThrow().getCompanyId());
     }
 
-    // Роль компании без компании бессмысленна: ни одного своего терминала. Снять компанию можно только
-    // вместе со сменой роли на роль вне компании, и весь запрос откатывается, если итог неверен.
+    // Роль компании без компании запрещена: отказ откатывает весь запрос.
     @Test
     public void aCompanyRoleCannotBeLeftWithoutACompany() throws Exception {
         UUID headId = createUser("head7@comp01.com", "COMPANY_HEAD", "comp-01");
@@ -393,8 +386,7 @@ public class AuthIntegrationTest {
         companyRepository.save(Company.builder().id(id).name("Company " + id).status("ACTIVE").build());
     }
 
-    // Р-103: роль компании без компании — отказ и при создании, как в правке (Р-90). Администратор и
-    // аудитор без компании — нормальный случай.
+    // Роль компании без компании нельзя и создать; администратору и аудитору компания не нужна.
     @Test
     public void createUser_withACompanyRoleButNoCompany_isRefused() throws Exception {
         for (String companyId : new String[] {null, ""}) {
@@ -416,8 +408,7 @@ public class AuthIntegrationTest {
                 .andExpect(status().isCreated());
     }
 
-    // DB-CONSTRAINT-500: пустая строка уходила в users.company_id как есть, падала на внешнем ключе к
-    // companies, и администратор получал 500. Пустая компания — «без компании», как в правке.
+    // Пустая строка вместо компании значит «без компании», а не ошибка 500.
     @Test
     public void createUser_auditorWithAnEmptyCompany_isCreatedWithoutOne() throws Exception {
         mockMvc.perform(post("/api/v1/users")
@@ -431,8 +422,7 @@ public class AuthIntegrationTest {
         Assertions.assertNull(userRepository.findByUsername("auditor2@millikart.az").orElseThrow().getCompanyId());
     }
 
-    // USER-EMPTY-PASSWORD: форма правки шлёт пустой пароль как «не менять», сервис так его и понимает, а
-    // проверка политики отвечала 400 на пустую строку — и правка имени срывалась.
+    // Пустой пароль в правке значит «не менять», а не ошибка 400.
     @Test
     public void updateUser_withAnEmptyPassword_changesTheRestAndKeepsThePassword() throws Exception {
         UUID clerkId = createUser("clerk-empty@comp01.com", "COMPANY_EMPLOYEE", "comp-01");
@@ -449,7 +439,7 @@ public class AuthIntegrationTest {
         Assertions.assertEquals(hashBefore, userRepository.findById(clerkId).orElseThrow().getPasswordHash());
     }
 
-    // DB-CONSTRAINT-500: имя длиннее колонки проходило проверку DTO и роняло вставку — 500 и ERROR.
+    // Слишком длинное имя не должно давать ошибку 500 от базы.
     @Test
     public void createUser_withAFullNameLongerThanTheColumn_isABadRequest() throws Exception {
         mockMvc.perform(post("/api/v1/users")
@@ -463,8 +453,7 @@ public class AuthIntegrationTest {
         Assertions.assertTrue(userRepository.findByUsername("longname@comp01.com").isEmpty());
     }
 
-    // Р-103: правкой ставятся только ACTIVE и BLOCKED. DELETED через PATCH удалял бы в обход DELETE и
-    // его записи в журнале, а незнакомое значение ни один экран не прочтёт.
+    // Правкой ставятся только ACTIVE и BLOCKED: DELETED удалил бы пользователя в обход DELETE и журнала.
     @Test
     public void updateUser_statusIsOnlyActiveOrBlocked() throws Exception {
         UUID userId = createUser("status@comp01.com", "COMPANY_EMPLOYEE", "comp-01");
@@ -487,8 +476,7 @@ public class AuthIntegrationTest {
                 .andExpect(jsonPath("$.status", is("BLOCKED")));
     }
 
-    // Удалённая компания — как несуществующая (Р-107): строка в companies осталась, но ни завести в неё
-    // пользователя, ни перевести его туда нельзя.
+    // В удалённую компанию нельзя ни завести пользователя, ни перевести.
     @Test
     public void aDeletedCompany_takesNoNewOrMovedUsers() throws Exception {
         companyRepository.save(Company.builder().id("comp-gone").name("Gone LLC").status("DELETED").build());
@@ -512,7 +500,7 @@ public class AuthIntegrationTest {
         Assertions.assertEquals("comp-01", userRepository.findById(userId).orElseThrow().getCompanyId());
     }
 
-    // Пользователь, уже сменивший выданный пароль (Р-100): тесты здесь о правах, а не о первом входе.
+    // Пользователь, который уже сменил выданный пароль.
     private UUID createUser(String username, String role, String companyId) throws Exception {
         String body = mockMvc.perform(post("/api/v1/users")
                         .header(HttpHeaders.AUTHORIZATION, adminToken)
@@ -539,10 +527,7 @@ public class AuthIntegrationTest {
         return "Bearer " + objectMapper.readTree(body).get("token").asText();
     }
 
-    // 7-я попытка с неверным паролем получает тот же безымянный отказ, что и шесть до неё: сказать
-    // "заблокировано" тому, кто пароля не знает, — значит подтвердить, что аккаунт существует.
-    // Что блокировка действительно произошла, видно только с верным паролем — это соседний тест
-    // lockedOutAccount_withTheRightPassword_isToldAboutTheLockout.
+    // Без верного пароля о блокировке не сообщаем: это выдало бы, что учётка существует.
     @Test
     public void testAccountLockout_After6FailedAttempts() throws Exception {
         LoginRequest invalidLogin = new LoginRequest("admin@millikart.az", "WrongPass123!");
@@ -556,7 +541,7 @@ public class AuthIntegrationTest {
                     .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")));
         }
 
-        // Аккаунт заблокирован на 30 минут (PCI-DSS 8.3.4) — без изменений, Р-28.
+        // Блокировка на 30 минут (PCI DSS 8.3.4).
         User locked = userRepository.findByUsername("admin@millikart.az").orElseThrow();
         Assertions.assertEquals(6, locked.getFailedLoginAttempts());
         Assertions.assertNotNull(locked.getLockoutUntil(), "the 6th failure must set a lockout");
@@ -570,18 +555,15 @@ public class AuthIntegrationTest {
                 .andExpect(jsonPath("$.message", is(INVALID_CREDENTIALS)))
                 .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")));
 
-        // Блокировка при этом не сдвинулась вперёд: 30 минут от 6-го отказа, Р-28.
+        // Новая попытка не продлевает блокировку.
         Assertions.assertEquals(locked.getLockoutUntil(),
                 userRepository.findByUsername("admin@millikart.az").orElseThrow().getLockoutUntil(),
                 "attempts made while locked out must not re-arm the lockout");
     }
 
-    // P3-Auth: перечисление аккаунтов и лимит попыток на адрес. Каждый тест ниже задаёт свой адрес
-    // (setRemoteAddr): лимитер ключуется по адресу, поэтому адрес на тест — граница изоляции,
-    // которой общий Spring-контекст сам не даёт; к тому же 127.0.0.1, откуда логинятся остальные
-    // тесты, входит в mp.trusted-proxies, и его forwarding-заголовкам бы поверили.
+    // У каждого теста свой адрес, иначе лимит попыток общий. 127.0.0.1 не брать: это доверенный прокси.
 
-    // Суть: "нет такого пользователя" и "неверный пароль" должны быть неразличимы.
+    // По ответу нельзя отличить неизвестный логин от неверного пароля.
     @Test
     @DisplayName("13. an unknown username and a wrong password answer identically")
     public void unknownUsernameAndWrongPassword_answerIdentically() throws Exception {
@@ -607,9 +589,7 @@ public class AuthIntegrationTest {
         assertSaysNothingAboutTheStatus(result);
     }
 
-    // Пароль верный, значит это владелец аккаунта и он заслуживает объяснения — но объяснение
-    // всё равно не называет статус: BLOCKED и DELETED — разные факты о человеке, и нужны они
-    // администратору.
+    // Владельцу с верным паролем объясняем отказ, но не говорим, заблокирована учётка или удалена.
     @Test
     @DisplayName("15. a blocked account with the right password is told the account is not active, without the status")
     public void blockedAccount_withTheRightPassword_isToldItIsNotActive() throws Exception {
@@ -635,7 +615,7 @@ public class AuthIntegrationTest {
                 .andExpect(jsonPath("$.code", is("INVALID_CREDENTIALS")));
     }
 
-    // Вторая половина пары: доказательство, что блокировка реальна, и принятая остаточная утечка.
+    // О временной блокировке узнаёт только тот, кто ввёл верный пароль.
     @Test
     @DisplayName("16b. an account already locked out, right password → told about the lockout, with the time")
     public void lockedOutAccount_withTheRightPassword_isToldAboutTheLockout() throws Exception {
@@ -649,8 +629,7 @@ public class AuthIntegrationTest {
                 .andExpect(jsonPath("$.message", containsString("minutes")));
     }
 
-    // Истёкший локаут обнуляет счётчик: без сброса неудача после блокировки была бы седьмой, и первая же
-    // опечатка снова закрывала бы аккаунт на 30 минут (Р-28).
+    // После блокировки счёт неудач начинается заново, иначе первая опечатка снова заблокирует на 30 минут.
     @Test
     @DisplayName("16c. after the lockout has expired, a wrong password counts from one again")
     public void expiredLockout_wrongPassword_startsTheCountAfresh() throws Exception {
@@ -694,9 +673,7 @@ public class AuthIntegrationTest {
                 .andExpect(jsonPath("$.status", is(429)));
     }
 
-    // Лимит срабатывает до поиска пользователя, поэтому подбор логинов стоит столько же, сколько
-    // подбор паролей. Иначе аккаунты перечисляли бы бесплатно и встречали лимитер только тогда,
-    // когда имя для атаки уже найдено.
+    // Лимит срабатывает до поиска пользователя: иначе логины можно было бы подбирать без ограничений.
     @Test
     @DisplayName("18. the limit also refuses attempts against usernames that do not exist")
     public void tooManyFailures_againstAnUnknownUsername_areAlsoRefused() throws Exception {
@@ -710,9 +687,7 @@ public class AuthIntegrationTest {
                 .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
     }
 
-    // P2-10 снаружи: узел не доверенный прокси, его X-Forwarded-For игнорируется, и новое значение
-    // в каждом запросе ничего не даёт. До фикса каждый поддельный заголовок открывал бы свой
-    // счётчик, и до 429 дело не дошло бы никогда.
+    // Поддельный X-Forwarded-For не должен обходить лимит попыток.
     @Test
     @DisplayName("19. a forged X-Forwarded-For does not buy a fresh counter")
     public void forgedForwardedForHeader_doesNotCreateANewCounter() throws Exception {
@@ -734,8 +709,8 @@ public class AuthIntegrationTest {
                 .andExpect(status().isTooManyRequests());
     }
 
-    // Свои опечатки вход снимает — общий офисный адрес не исчерпает попытки за утро; чужие логины остаются в
-    // счёте. Для чужих отказов взяты несуществующие логины, чтобы блокировка аккаунта не мешала измерению.
+    // Вход снимает с адреса только свои опечатки. Чужие логины здесь несуществующие, чтобы не мешала блокировка
+    // учётки.
     @Test
     @DisplayName("20. a successful login takes back only its own failures from the address")
     public void successfulLogin_clearsOnlyItsOwnFailuresFromTheAddress() throws Exception {
@@ -747,18 +722,16 @@ public class AuthIntegrationTest {
 
         login("admin@millikart.az", ADMIN_PASSWORD, clientIp).andExpect(status().isOk());
 
-        // RATE-LIMIT-RESET (Р-117): вход обнулял весь адрес, и свой вход каждые девять попыток прятал перебор
-        // чужих логинов. Снимается только своя опечатка: две неудачи ещё проходят, третья — уже 429.
+        // Свой вход не обнуляет весь адрес: две неудачи ещё проходят, третья получает 429.
         login("nobody-a@millikart.az", "WrongPass123!", clientIp).andExpect(status().isBadRequest());
         login("nobody-b@millikart.az", "WrongPass123!", clientIp).andExpect(status().isBadRequest());
         login("nobody-c@millikart.az", "WrongPass123!", clientIp).andExpect(status().isTooManyRequests());
     }
 
-    // Контексты тестов живут весь прогон: задача по расписанию сработала бы посреди чужого теста. Новый
-    // планировщик без выключателя в тестовом yaml уронит этот тест.
+    // Планировщики в тестах выключены: иначе задача сработает посреди чужого теста.
     @Test
     public void noTaskRunsByTheClockInTests() {
-        // Держатель задач есть всегда (@EnableScheduling): без него проверка прошла бы впустую.
+        // Без держателя задач проверка ниже прошла бы впустую.
         java.util.Collection<ScheduledTaskHolder> holders = applicationContext.getBeansOfType(ScheduledTaskHolder.class).values();
         org.junit.jupiter.api.Assertions.assertFalse(holders.isEmpty());
         List<String> tasks = holders.stream()
@@ -768,8 +741,6 @@ public class AuthIntegrationTest {
         Assertions.assertTrue(tasks.isEmpty(), "scheduled in tests: " + tasks);
     }
 
-    // Фикстуры и хелперы
-
     private ResultActions login(String username, String password, String clientIp) throws Exception {
         return mockMvc.perform(post("/api/v1/auth/login")
                 .with(from(clientIp))
@@ -777,7 +748,7 @@ public class AuthIntegrationTest {
                 .content(objectMapper.writeValueAsString(new LoginRequest(username, password))));
     }
 
-    // MockMvc по умолчанию сообщает 127.0.0.1, а это здесь доверенный прокси — задаём адрес явно.
+    // Адрес задаём явно: 127.0.0.1 по умолчанию — доверенный прокси.
     private static RequestPostProcessor from(String clientIp) {
         return request -> {
             request.setRemoteAddr(clientIp);
@@ -796,7 +767,7 @@ public class AuthIntegrationTest {
                 .build());
     }
 
-    // Приводит аккаунт туда же, куда шесть неудачных попыток, не тратя шесть попыток.
+    // То же состояние, что после шести неудачных попыток.
     private void lockOut(String username) {
         User user = userRepository.findByUsername(username).orElseThrow();
         user.setFailedLoginAttempts(6);
@@ -804,7 +775,7 @@ public class AuthIntegrationTest {
         userRepository.save(user);
     }
 
-    // Шесть неудач и блокировка, срок которой уже прошёл.
+    // Шесть неудач и уже истёкшая блокировка.
     private void expiredLockOut(String username) {
         User user = userRepository.findByUsername(username).orElseThrow();
         user.setFailedLoginAttempts(6);
@@ -814,7 +785,7 @@ public class AuthIntegrationTest {
 
     private ObjectNode errorBody(ResultActions result) throws Exception {
         ObjectNode body = (ObjectNode) objectMapper.readTree(result.andReturn().getResponse().getContentAsString());
-        // Метка времени различается между вызовами и ничего не говорит об аккаунте.
+        // Время ответа всегда разное, в сравнении не участвует.
         body.remove("timestamp");
         body.put("httpStatus", result.andReturn().getResponse().getStatus());
         return body;

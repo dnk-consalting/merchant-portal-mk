@@ -43,8 +43,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-// Возврат и списание заказа выписки (Р-125). Главное: выключенная кнопка — тот же отказ, и к провайдеру он не
-// идёт; без ответа провайдера заказ остаётся запертым, а отказ провайдера его освобождает.
+// Выключенная кнопка — отказ без запроса к провайдеру. Нет ответа — заказ заперт, отказ провайдера его освобождает.
 class EcomMoneyOperationServiceTest {
 
     private static final String ORDER = "175900";
@@ -91,7 +90,7 @@ class EcomMoneyOperationServiceTest {
         assertEquals("RID-1", response.acquirerReference());
     }
 
-    // Р-126: причина возврата — в записи журнала, без пробелов по краям; эквайеру она не уходит.
+    // Причина возврата пишется в журнал без пробелов по краям.
     @Test
     void theReasonOfARefund_goesToTheJournal() {
         when(orders.order(ORDER, head)).thenReturn(order(refundable("40"), null));
@@ -104,8 +103,8 @@ class EcomMoneyOperationServiceTest {
         assertTrue(event.getValue().details().endsWith("; reason: Goods returned"), event.getValue().details());
     }
 
-    // Требование заказчика: выключенная кнопка — не только на экране. Тот же отказ с той же причиной, и к провайдеру
-    // запрос не идёт; нет прав — 403 и запись в журнал.
+    // Отказ по выключенной кнопке действует и на сервере: запрос к провайдеру не уходит. Нет прав — 403 и запись в
+    // журнал.
     @Test
     void aDisabledButton_isTheSameRefusal_andNeverReachesTheProvider() {
         when(orders.order(ORDER, head)).thenReturn(order(disabled(MoneyActionReason.TERMINAL_NOT_IN_PORTAL), null));
@@ -133,7 +132,7 @@ class EcomMoneyOperationServiceTest {
         verifyNoInteractions(acquiringClient);
     }
 
-    // Заказ завёл портал — его деньги учитывает pbl: здесь его не проводят.
+    // Заказ портала проводит pbl, здесь его не проводят.
     @Test
     void aPortalOrder_isSentToItsPortalTransaction() {
         when(orders.order(ORDER, head)).thenReturn(order(null, "0c7d3c1e-9a7a-4f9e-9a0e-6b5f2b1d1a11"));
@@ -157,8 +156,7 @@ class EcomMoneyOperationServiceTest {
         verify(auditLogService).logUnresolved(eq("PROVIDER_ORDER"), eq(ORDER), eq("REFUND"), anyString(), eq("comp-01"), anyString());
     }
 
-    // Отказ провайдера — деньги не двигались: заказ свободен для следующей попытки, а попытка остаётся в журнале
-    // записью DECLINED с текстом отказа (Р-134).
+    // Провайдер отказал: деньги не двигались, заказ свободен, а в журнале — DECLINED с текстом отказа.
     @Test
     void aDecline_releasesTheOrder() {
         when(orders.order(ORDER, head)).thenReturn(order(refundable("40"), null));

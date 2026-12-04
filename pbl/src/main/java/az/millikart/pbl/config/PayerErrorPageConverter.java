@@ -16,9 +16,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import org.thymeleaf.ITemplateEngine;
 import org.thymeleaf.context.Context;
 
-// Отказ по адресу ссылки браузеру — страницей pay.html, а не JSON (Р-143). Статус и лог решают общие обработчики
-// (GlobalExceptionHandler, AcquirerUnavailableHandler), здесь только вид. Плательщику — одно из трёх состояний по
-// статусу; текст отказа не выводится: в нём бывает формулировка провайдера.
+// Показывает браузеру страницу вместо JSON. Текст отказа не выводить: в нём бывают слова провайдера.
 public class PayerErrorPageConverter extends AbstractHttpMessageConverter<ErrorResponse> {
 
     private static final PathMatcher MATCHER = new AntPathMatcher();
@@ -36,7 +34,7 @@ public class PayerErrorPageConverter extends AbstractHttpMessageConverter<ErrorR
         return ErrorResponse.class.isAssignableFrom(clazz);
     }
 
-    // Только адрес ссылки: остальные пути без токена браузер видит лишь как 401, а с токеном ходит фронтенд за JSON.
+    // Только адрес ссылки: остальным путям нужен JSON.
     @Override
     public boolean canWrite(Class<?> clazz, MediaType mediaType) {
         HttpServletRequest request = currentRequest();
@@ -61,7 +59,7 @@ public class PayerErrorPageConverter extends AbstractHttpMessageConverter<ErrorR
         outputMessage.getBody().write(templateEngine.process("pay", context).getBytes(StandardCharsets.UTF_8));
     }
 
-    // GET отказывает только на битом адресе — для плательщика это недоступная ссылка, а не сбой.
+    // GET отказывает только на битом адресе: показываем «ссылка недоступна», а не сбой.
     static String failureOf(int status, String method) {
         if (!"POST".equals(method) || status == 403 || status == 404) {
             return "UNAVAILABLE";

@@ -10,26 +10,23 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-// Карта, RRN и approvalCode из order эквайера (§5.8.3-5.8.6): на верхнем уровне order их нет (P1-16).
-// Ничего здесь не бросает: карточка транзакции не вправе падать из-за формы чужого payload.
+// Ничего не бросает: карточка операции не должна падать из-за чужого формата.
 public final class ProviderOrderDetails {
 
     private static final Logger log = LoggerFactory.getLogger(ProviderOrderDetails.class);
 
-    // Любое поле бывает null: payload старше платежа, платёж упал до ввода карты, эквайер не прислал поле.
+    // Любое поле бывает null.
     public record TransactionFacts(String maskedCard, String rrn, String approvalCode) {
 
         static final TransactionFacts EMPTY = new TransactionFacts(null, null, null);
     }
 
-    // Реквизиты операции для чека плательщика (Р-130): платёжная система, последние 4 цифры карты, RRN,
-    // код авторизации и время операции у провайдера — строкой, как пришло. Любое поле бывает null.
+    // Любое поле бывает null. Время — строкой, как прислал провайдер.
     public record ReceiptFacts(String cardBrand, String cardLastFour, String rrn, String approvalCode,
                                String operationTime) {
     }
 
-    // §5.8.8: описания записей order.trans[]. Void — подстрокой: в контракте есть «Purchase - Void»,
-    // а отмена чего угодно — не покупка.
+    // Void искать по вхождению: бывает «Purchase - Void».
     static final String DESCRIPTION_PURCHASE = "Purchase";
 
     static final String DESCRIPTION_REFUND = "Refund";
@@ -39,7 +36,7 @@ public final class ProviderOrderDetails {
     private ProviderOrderDetails() {
     }
 
-    // orderPayload — order из getOrderStatus или provider_response, бывает null; результат — никогда.
+    // orderPayload бывает null, результат — никогда.
     public static TransactionFacts read(Map<String, Object> orderPayload) {
         if (orderPayload == null) {
             return TransactionFacts.EMPTY;
@@ -48,7 +45,7 @@ public final class ProviderOrderDetails {
 
         Map<String, Object> record = purchaseRecord(orderPayload);
         if (record == null) {
-            // isDebugEnabled: вызов идёт на каждую строку списка, а копии forLog нужны, только если их прочтут.
+            // Копии для лога — только на DEBUG: вызов идёт на каждую строку списка.
             if (log.isDebugEnabled()) {
                 log.debug("Order payload carries no usable card operation record (order id {}): trans={}, lastTran={}",
                         orderPayload.get("id"), forLog(orderPayload.get("trans")), forLog(orderPayload.get("lastTran")));
@@ -61,8 +58,7 @@ public final class ProviderOrderDetails {
                 ProviderPayloads.scalarText(record.get("approvalCode")));
     }
 
-    // Карта на чеке — только последние 4 цифры (Р-130): первые шесть displayName раскрывают банк-эмитент,
-    // а чек открывается по ссылке без входа. Время — regTime той же записи покупки, откуда RRN.
+    // Только последние 4 цифры карты: чек открывается без входа, а первые шесть выдают банк.
     public static ReceiptFacts receiptFacts(Map<String, Object> orderPayload) {
         if (orderPayload == null) {
             return new ReceiptFacts(null, null, null, null, null);
@@ -76,7 +72,7 @@ public final class ProviderOrderDetails {
         return new ReceiptFacts(brand, lastFour(facts.maskedCard()), facts.rrn(), facts.approvalCode(), operationTime);
     }
 
-    // Маска не той формы — «нет», а не кусок маски: на чеке не должно оказаться ничего, кроме цифр.
+    // Незнакомая маска — пусто: на чек должны попасть только цифры.
     private static String lastFour(String maskedCard) {
         if (maskedCard == null || maskedCard.length() < 4) {
             return null;
@@ -85,17 +81,14 @@ public final class ProviderOrderDetails {
         return tail.chars().allMatch(c -> c >= '0' && c <= '9') ? tail : null;
     }
 
-    // Плательщик отправил карту: в order.trans[] есть запись операции — оплата, отказ банка, оборванный
-    // 3-D Secure (Р-128). Список приходит при tranDetailLevel=2, его шлёт каждый опрос; брошенный до ввода
-    // карты заказ записей не несёт. Тот же признак размечает старые строки (миграция pbl/016).
+    // Есть запись операции — плательщик отправил карту. То же правило в миграции pbl/016.
     public static boolean hasCardOperation(Map<String, Object> orderPayload) {
         return orderPayload != null
                 && orderPayload.get("trans") instanceof List<?> trans
                 && !trans.isEmpty();
     }
 
-    // Closed после Authorized без списаний — холд снял банк (Р-75). Списание — положительный clearAmount
-    // (§5.8.8), у авторизации он 0. Нет списка, пустой или нечитаемая сумма — «не доказано», ручной разбор.
+    // Банк снял холд без списания. Нет списка операций или сумма не читается — считаем недоказанным.
     public static boolean isReleasedAuthorization(Map<String, Object> orderPayload) {
         if (orderPayload == null
                 || !"Closed".equals(ProviderPayloads.scalarText(orderPayload.get("status")))
@@ -114,9 +107,8 @@ public final class ProviderOrderDetails {
         return true;
     }
 
-    // Списанное по заказу (Р-139): сумма положительных clearAmount успешных операций order.trans[] (§5.8.8:
-    // billingStatus Normal и ridByPmo). Пусто — «не знаем»: нет списаний, нечитаемая сумма, реверсал или
-    // возврат в истории, итог заказа clearedChargeAmount с ней не совпал. DMS контракт не описывает.
+    // Сколько списано по заказу. Пусто — не знаем: сумма не читается, был реверсал или возврат либо не сошёлся итог
+    // заказа.
     public static Optional<BigDecimal> capturedAmount(Map<String, Object> orderPayload) {
         if (orderPayload == null || !(orderPayload.get("trans") instanceof List<?> trans)) {
             return Optional.empty();
@@ -163,14 +155,13 @@ public final class ProviderOrderDetails {
         }
     }
 
-    // §5.8.4: order.srcToken.displayName как есть — последние четыре цифры отрезает фронтенд.
+    // Маска как есть: последние четыре цифры отрежет фронтенд.
     private static String maskedCard(Map<String, Object> orderPayload) {
         Map<String, Object> srcToken = asMap(orderPayload.get("srcToken"));
         return srcToken != null ? ProviderPayloads.scalarText(srcToken.get("displayName")) : null;
     }
 
-    // Покупка из order.trans[] (§5.8.5-5.8.6), иначе lastTran: мерчанту нужны rrn и approvalCode именно
-    // покупки — операции из выписки плательщика.
+    // Нужны RRN и код авторизации именно покупки, а не возврата.
     private static Map<String, Object> purchaseRecord(Map<String, Object> orderPayload) {
         List<Map<String, Object>> candidates = new ArrayList<>();
         if (orderPayload.get("trans") instanceof List<?> trans) {
@@ -185,8 +176,7 @@ public final class ProviderOrderDetails {
         if (chosen != null) {
             return chosen;
         }
-        // §5.8.3: при одном orderDetailLevel=2, без tranDetailLevel=2, заказ несёт lastTran вместо
-        // списка. Фильтры те же: последняя операция возвращённого заказа — возврат, а не покупка.
+        // lastTran бывает вместо списка. Фильтры те же: последняя операция может быть возвратом.
         Map<String, Object> lastTran = asMap(orderPayload.get("lastTran"));
         return lastTran != null && isPurchaseCandidate(lastTran) ? lastTran : null;
     }
@@ -197,14 +187,13 @@ public final class ProviderOrderDetails {
         }
         String description = ProviderPayloads.scalarText(record.get("description"));
         if (description == null) {
-            // Без description бывает DMS, которого нет в контракте, — остаётся кандидатом.
+            // Без описания бывают DMS-операции, не отбрасывать.
             return true;
         }
         return !DESCRIPTION_REFUND.equals(description) && !description.contains(DESCRIPTION_VOID_MARKER);
     }
 
-    // Purchase — предпочтение, а не фильтр: description записей DMS неизвестен (AGENTS.md §10), и строгий
-    // фильтр оставил бы каждый DMS-платёж без RRN.
+    // Purchase — предпочтение, а не фильтр: у DMS описание неизвестно, и такие платежи остались бы без RRN.
     private static List<Map<String, Object>> preferPurchase(List<Map<String, Object>> candidates) {
         List<Map<String, Object>> purchases = new ArrayList<>();
         for (Map<String, Object> record : candidates) {
@@ -215,9 +204,7 @@ public final class ProviderOrderDetails {
         return purchases.isEmpty() ? candidates : purchases;
     }
 
-    // regTime ("2023-03-14 10:30:39") сравнивается строкой — не парсить (P1-16): неожиданный формат
-    // бросит посреди карточки, а строка на нём даст лишь неверный выбор. Запись с regTime бьёт запись
-    // без него; среди остальных — первая по списку.
+    // regTime сравнивать строкой, не парсить: неожиданный формат уронил бы карточку операции.
     private static Map<String, Object> earliest(List<Map<String, Object>> records) {
         Map<String, Object> best = null;
         String bestTime = null;
@@ -236,7 +223,7 @@ public final class ProviderOrderDetails {
         return best;
     }
 
-    // По контракту boolean, но строка "true" — тоже реверсал; всё прочее — нет.
+    // Строка "true" — тоже реверсал.
     private static boolean isTrue(Object value) {
         return Boolean.TRUE.equals(value) || (value instanceof String s && s.trim().equalsIgnoreCase("true"));
     }
@@ -246,8 +233,7 @@ public final class ProviderOrderDetails {
         return value instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
     }
 
-    // Payload в лог — только через withoutSecrets (P0-9), даже trans[] и lastTran, где пароля по
-    // контракту нет (§5.8.3).
+    // В лог — только через withoutSecrets.
     private static Object forLog(Object value) {
         if (value instanceof Map<?, ?>) {
             return ProviderPayloads.withoutSecrets(asMap(value));

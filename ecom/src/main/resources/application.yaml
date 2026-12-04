@@ -2,12 +2,11 @@ spring:
   application:
     name: ecom
   datasource:
-    # Наша PostgreSQL, общая с остальными сервисами: слепки справочников провайдера и журнал аудита.
-    # Платёжных данных провайдера в ней быть не должно.
+    # Наша PostgreSQL. Платёжных данных провайдера в ней быть не должно.
     url: ${DB_URL:jdbc:postgresql://localhost:5432/postgres}
     driver-class-name: org.postgresql.Driver
     username: ${DB_USERNAME:postgres}
-    # No default on purpose: the service must not start with a guessable database password.
+    # Без значения по умолчанию: сервис не должен стартовать с известным паролем базы.
     password: ${DB_PASSWORD}
   jpa:
     hibernate:
@@ -18,35 +17,31 @@ spring:
 
 ecom:
   txpg:
-    # Меняется от контура к контуру, поэтому не константа в SQL.
+    # У каждого контура своя схема.
     schema: ${ECOM_TXPG_SCHEMA:TXPG}
-    # Предохранители: отчётный запрос конкурирует с авторизациями на боевом шлюзе.
+    # Ограничения нужны, чтобы отчёты не мешали оплатам на боевом шлюзе.
     max-window: ${ECOM_TXPG_MAX_WINDOW:P92D}
     max-page-size: ${ECOM_TXPG_MAX_PAGE_SIZE:200}
-    # Сколько заказов страница с фильтром по статусу просматривает за один запрос (Р-87).
+    # Сколько заказов просматривать за один запрос с фильтром по статусу.
     status-scan-limit: ${ECOM_TXPG_STATUS_SCAN_LIMIT:1000}
     query-timeout: ${ECOM_TXPG_QUERY_TIMEOUT:PT30S}
     fetch-size: ${ECOM_TXPG_FETCH_SIZE:200}
-    # Даты в базе шлюза хранятся местным временем без пояса; этим поясом они читаются и
-    # в нём же режутся границы периода. Ошибка сдвигает всю выписку на разницу поясов.
+    # Часовой пояс дат в базе шлюза. Ошибка сдвинет всю выписку.
     zone: ${ECOM_TXPG_ZONE:Asia/Baku}
     missing-runs-before-disable: ${ECOM_TXPG_MISSING_RUNS:3}
     datasource:
-      # Без значений по умолчанию намеренно: сервис не должен подниматься, молча целясь
-      # в localhost, — это чужая база, и адрес у каждого контура свой.
+      # Без значения по умолчанию: это чужая база, и адрес у каждого контура свой.
       url: ${ECOM_TXPG_URL}
       driver-class-name: oracle.jdbc.OracleDriver
       username: ${ECOM_TXPG_USERNAME}
       password: ${ECOM_TXPG_PASSWORD}
       hikari:
-        # Маленький пул намеренно: пока провайдер не дал читающую реплику, каждое наше
-        # соединение отнимает ресурс у боевых авторизаций.
+        # Пул маленький, чтобы не отнимать соединения у боевых оплат.
         maximum-pool-size: ${ECOM_TXPG_POOL_SIZE:4}
         connection-timeout: 10000
 
   provider:
-    # Те же переменные, что у pbl (Р-124): адрес провайдера один на портал. Без умолчаний (P1-10): чужой
-    # контур по ошибке — деньги на чужом стенде. Пути — константы протокола.
+    # Без значений по умолчанию: иначе деньги могут уйти на чужой стенд. Переменные те же, что у pbl.
     gateway-base-url: ${PROVIDER_GATEWAY_BASE_URL}
     api-base-url: ${PROVIDER_API_BASE_URL}
     create-order-path: "${PROVIDER_CREATE_ORDER_PATH:/order}"
@@ -54,27 +49,25 @@ ecom:
     get-order-path: "${PROVIDER_GET_ORDER_PATH:/order/{orderId}}"
 
   terminal-sync:
-    # Расписанием, а не при входе администратора: иначе аутентификация зависела бы от чужой базы.
+    # По расписанию, а не при входе: вход не должен зависеть от чужой базы.
     enabled: ${ECOM_TERMINAL_SYNC_ENABLED:true}
     cron: "${ECOM_TERMINAL_SYNC_CRON:0 */15 * * * *}"
 
-# Ключ `pbl`, а не `ecom`: JwtProvider и JwtAuthFilter из common читают этот префикс во всех сервисах.
+# Именно `pbl`: этот префикс читает common во всех сервисах.
 pbl:
   security:
     jwt:
-      # Тот же секрет, что в auth, directory и pbl, байт в байт. Без значения по умолчанию.
+      # То же значение, что в auth, directory и pbl. Без значения по умолчанию.
       secret: ${JWT_SECRET}
       expiration-ms: ${JWT_EXPIRATION_MS:900000} # 15 minutes
 
 mp:
   audit:
-    # Ключ HMAC цепочки журнала аудита (Р-138): одно значение во всех четырёх сервисах, не короче 32 байт.
-    # Без значения по умолчанию намеренно: с известным ключом цепочку после правки журнала пересчитал бы любой.
+    # Ключ журнала аудита, один у всех сервисов. Без значения по умолчанию: с известным ключом журнал можно подделать.
     chain-key: ${AUDIT_CHAIN_KEY}
   trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1,::1}
   credentials:
-    # Ключ AES-256 паролей компаний к провайдеру (Р-93) — то же значение, что в directory и pbl: ecom
-    # расшифровывает пароль компании для возврата и списания заказа выписки (Р-124). Без умолчания.
+    # Ключ паролей компаний, один у directory, pbl и ecom. Значения по умолчанию быть не должно.
     encryption-key: ${CREDENTIALS_ENCRYPTION_KEY}
 
 server:
@@ -82,7 +75,7 @@ server:
 
 management:
   server:
-    # Actuator на своём порту и только на петле, как у остальных сервисов.
+    # Порт доступен только с самой машины, поэтому без токена.
     port: ${MANAGEMENT_PORT:9083}
     address: 127.0.0.1
   endpoints:
@@ -101,7 +94,7 @@ springdoc:
     enabled: ${SWAGGER_ENABLED:false}
     path: /swagger-ui.html
 
-# Как в pbl: предохранитель клиента провайдера, у каждого сервиса свой (Р-122).
+# Предохранитель вызовов к провайдеру.
 resilience4j:
   circuitbreaker:
     instances:
@@ -110,7 +103,7 @@ resilience4j:
         failureRateThreshold: 50
         waitDurationInOpenState: 10000ms
         permittedNumberOfCallsInHalfOpenState: 3
-        # Отказ шлюза конкретному терминалу — не сбой шлюза: не размыкает вызовы всем.
+        # Отказ одному терминалу не должен останавливать вызовы для всех.
         ignoreExceptions:
           - az.millikart.txpg.AcquirerDeclinedException
   retry:

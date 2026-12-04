@@ -1,9 +1,6 @@
 import type { PaymentMethod } from '../types/transaction';
 
-/**
- * Без валюты — просто число: подставлять AZN нельзя (Р-48), а `Intl.NumberFormat` с пустой валютой
- * бросает `RangeError` и роняет страницу.
- */
+/** Без валюты — просто число: AZN не подставлять, а Intl.NumberFormat с пустой валютой уронит страницу. */
 export function formatCurrency(amount: number | null | undefined, currency?: string | null): string {
   const value = typeof amount === 'number' && Number.isFinite(amount) ? amount : 0;
   if (!currency) {
@@ -12,7 +9,7 @@ export function formatCurrency(amount: number | null | undefined, currency?: str
   try {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(value);
   } catch {
-    // Код вне ISO 4217 (провайдер прислал что-то своё): число и код рядом, как есть.
+    // Незнакомый код валюты показываем рядом с числом как есть.
     return `${value.toFixed(2)} ${currency}`;
   }
 }
@@ -29,7 +26,7 @@ export function formatDateTime(date: Date | null | undefined): string {
   return `${day}.${month}.${year} ${hours}:${minutes}`;
 }
 
-/** `null` — `paymentType` вне словаря бэкенда; подставлять «SMS» по умолчанию нельзя. */
+/** null — тип незнаком, SMS вместо него не подставлять. */
 export function getPaymentMethodLabel(method: PaymentMethod | null | undefined): string {
   switch (method) {
     case 'SMS':

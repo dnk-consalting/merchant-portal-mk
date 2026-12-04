@@ -9,8 +9,7 @@ import az.millikart.auth.repository.PasswordResetTokenRepository;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
-// Р-144: включённый сброс без почты не отказывал бы, а молча не слал писем, — поэтому отказ на старте; без второго
-// фактора сброса нет вовсе: письмо было бы единственной проверкой.
+// Включённый сброс без почты не даёт сервису стартовать, а без второго фактора сброс не работает.
 class PasswordResetServiceTest {
 
     private static PasswordResetService service(boolean enabled, boolean mfa, String host, String from, String baseUrl) {

@@ -11,10 +11,8 @@ import org.slf4j.MDC;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
-// Смена статуса платежа или ссылки без отдельного действия — ответ эквайера, истечение срока, исчерпанный лимит
-// (журнал аудита, этап 2). Возврат и списание пишут свои записи и сюда не ходят. Исполнитель — вошедший, чей
-// запрос запустил опрос («Проверить статус», списание); без входа — system: страница возврата плательщика,
-// открытие ссылки, сверка, планировщик. Запись ложится после коммита, как любое событие (Р-35).
+// Возврат и списание пишут свои записи и сюда не ходят. Исполнитель — вошедший, чей запрос запустил опрос, иначе
+// system.
 @Component
 public class StatusChangeAudit {
 
@@ -34,7 +32,7 @@ public class StatusChangeAudit {
     }
 
     private void publish(String entityType, UUID entityId, String companyId, Enum<?> from, Enum<?> to, String why) {
-        // null исполнителя AuditLogService пишет как system.
+        // null в журнале станет system.
         eventPublisher.publishEvent(AuditEvent.of(entityType, String.valueOf(entityId), AuditAction.STATUS_CHANGE,
                 MDC.get(JwtAuthFilter.MDC_USER_KEY), companyId, "Status " + from + " -> " + to + ": " + why));
     }

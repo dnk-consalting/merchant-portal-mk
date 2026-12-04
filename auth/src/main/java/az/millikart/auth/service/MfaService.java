@@ -27,14 +27,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Второй фактор входа (PCI DSS 8.4.2, Р-141): шаг между паролем и кодом и секрет TOTP. Сессию не выдаёт —
-// это AuthService; здесь ни пароля, ни счётчика неудач.
+// Сессию здесь не выдавать: это делает AuthService.
 @Service
 public class MfaService {
 
     private static final Logger log = LoggerFactory.getLogger(MfaService.class);
 
-    // 160 бит — длина ключа HMAC-SHA1, которую советует RFC 4226 (§4).
+    // Такую длину советует RFC 4226.
     private static final int SECRET_BYTES = 20;
     private static final int CHALLENGE_TOKEN_BYTES = 32;
 
@@ -82,7 +81,7 @@ public class MfaService {
         }
     }
 
-    // Секрет и адрес otpauth:// для приложения — один раз, при подключении. Наружу больше не выходит.
+    // Секрет отдаём один раз, при подключении.
     public record Enrollment(String secret, String otpauthUri) {
 
         @Override
@@ -91,7 +90,7 @@ public class MfaService {
         }
     }
 
-    // Токен уходит клиенту, в базе — только его SHA-256 (как у refresh-токенов).
+    // Токен уходит клиенту, в базе только его хэш.
     @Transactional
     public String issueChallenge(UUID userId, Instant now) {
         byte[] bytes = new byte[CHALLENGE_TOKEN_BYTES];
@@ -114,7 +113,7 @@ public class MfaService {
                 .filter(challenge -> challenge.isLiveAt(now));
     }
 
-    // false — шаг израсходован встречным запросом или истёк: сессию по нему не выдавать.
+    // false — шаг использован или истёк: сессию не выдавать.
     @Transactional
     public boolean consumeChallenge(UUID challengeId, Instant now) {
         return challenges.markUsedIfLive(challengeId, now) == 1;
@@ -134,8 +133,7 @@ public class MfaService {
         return deleted;
     }
 
-    // Новый секрет, ещё не подтверждённый: подключение завершит первый принятый код. Повторный вызов до него
-    // заменяет секрет — пользователь мог закрыть страницу с QR-кодом. Сохраняет вызывающий.
+    // Фактор подключится после первого верного кода, до этого повторный вызов меняет секрет. Сохраняет вызывающий.
     public Enrollment startEnrollment(User user) {
         byte[] bytes = new byte[SECRET_BYTES];
         random.nextBytes(bytes);
@@ -146,7 +144,7 @@ public class MfaService {
         return new Enrollment(secret, otpauthUri(user.getUsername(), secret));
     }
 
-    // Пусто — код не подошёл: неверный, вне окна ±1 шаг или уже принятый.
+    // Пусто — код неверный, устарел или уже использован.
     public OptionalLong acceptedStep(User user, String code, Instant now) {
         if (user.getMfaSecret() == null) {
             return OptionalLong.empty();
@@ -155,8 +153,7 @@ public class MfaService {
         return Totp.matchingStep(secret, code, Totp.stepAt(now), user.getMfaLastStep());
     }
 
-    // Новый набор резервных кодов (Р-142): прежние гаснут. Коды возвращаются как есть один раз, в базе — BCrypt-хэши:
-    // у кода 40 бит, и быстрый хэш из дампа подбирался бы.
+    // Прежние коды гаснут. В базе только BCrypt: код короткий, и быстрый хэш из утёкшей базы подобрали бы.
     @Transactional
     public List<String> issueBackupCodes(UUID userId, Instant now) {
         backupCodes.deleteAllByUserId(userId);
@@ -173,8 +170,7 @@ public class MfaService {
         return codes;
     }
 
-    // Неизрасходованный код, которому равен ввод. BCrypt по каждому — до десяти сравнений: вход резервным кодом
-    // редкий, и медленная проверка здесь дешевле подбора кодов из дампа.
+    // До десяти сравнений BCrypt — намеренно: быстрый хэш коротких кодов легко подобрать.
     public Optional<UUID> matchingBackupCode(UUID userId, String input) {
         String normalized = BackupCodes.normalize(input);
         if (normalized == null) {
@@ -188,7 +184,7 @@ public class MfaService {
         return Optional.empty();
     }
 
-    // false — код израсходован встречным входом: сессию по нему не выдавать.
+    // false — код уже использован другим входом: сессию не выдавать.
     @Transactional
     public boolean useBackupCode(UUID codeId, Instant now) {
         return backupCodes.markUsedIfUnused(codeId, now) == 1;
@@ -198,7 +194,7 @@ public class MfaService {
         return backupCodes.countByUserIdAndUsedAtIsNull(userId);
     }
 
-    // Формат Key Uri приложений-аутентификаторов: метка «издатель:логин», издатель ещё и параметром.
+    // Формат приложений-аутентификаторов: издатель и в метке, и в параметре.
     private String otpauthUri(String account, String secret) {
         String label = encode(issuer) + ":" + encode(account);
         return "otpauth://totp/" + label + "?secret=" + secret + "&issuer=" + encode(issuer)

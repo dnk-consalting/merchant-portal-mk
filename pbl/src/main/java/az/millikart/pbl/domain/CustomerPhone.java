@@ -4,8 +4,7 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-// Только азербайджанский номер (Р-96); хранится как +994XXXXXXXXX, провайдеру уходит разобранным:
-// {"cc": "994", "subscriber": "XXXXXXXXX"}.
+// Только азербайджанский номер, хранится как +994XXXXXXXXX.
 public final class CustomerPhone {
 
     public static final String COUNTRY_CODE = "994";
@@ -24,7 +23,7 @@ public final class CustomerPhone {
         return matcher.matches() ? Optional.of("+" + COUNTRY_CODE + matcher.group(1)) : Optional.empty();
     }
 
-    // У ссылок до Р-96 телефон — произвольная строка: не разобрался — пусто, и платёж идёт без телефона.
+    // В старых ссылках телефон — любая строка: не разобрался — платёж идёт без него.
     public static Optional<String> subscriberOf(String stored) {
         return normalize(stored).map(phone -> phone.substring(1 + COUNTRY_CODE.length()));
     }

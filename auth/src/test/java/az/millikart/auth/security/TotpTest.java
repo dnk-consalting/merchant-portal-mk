@@ -10,14 +10,13 @@ import java.time.Instant;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
-// Р-141: коды второго фактора считаем сами, поэтому сверяемся с самим RFC. Ошибка здесь — либо приложение
-// пользователя никогда не совпадёт с сервером, либо сервер примет чужой или уже использованный код.
+// Коды считаем сами, поэтому сверяем с примерами из RFC.
 class TotpTest {
 
-    // RFC 6238, приложение B: ключ SHA-1 — ASCII "12345678901234567890".
+    // Ключ из RFC 6238, приложение B.
     private static final byte[] RFC_SECRET = "12345678901234567890".getBytes(StandardCharsets.US_ASCII);
 
-    // Таблица RFC даёт 8 цифр; 6-значный код — их последние шесть (остаток от 10^6 делит остаток от 10^8).
+    // В таблице RFC 8 цифр, наш код — последние шесть.
     @Test
     void codes_matchTheRfc6238TestVectors() {
         assertEquals("287082", Totp.code(RFC_SECRET, Totp.stepAt(Instant.ofEpochSecond(59))));
@@ -28,7 +27,7 @@ class TotpTest {
         assertEquals("353130", Totp.code(RFC_SECRET, Totp.stepAt(Instant.ofEpochSecond(20000000000L))));
     }
 
-    // Часы телефона расходятся с сервером: соседний шаг принимается, через один — уже нет.
+    // Часы телефона могут расходиться с сервером на один шаг, но не на два.
     @Test
     void aCodeIsAcceptedOneStepAroundTheCurrentOne_andNoFurther() {
         long now = 1_000_000;
@@ -39,7 +38,7 @@ class TotpTest {
         assertTrue(Totp.matchingStep(RFC_SECRET, Totp.code(RFC_SECRET, now + 2), now, null).isEmpty());
     }
 
-    // PCI DSS 8.5.1: принятый код второй раз не проходит, как и код шага до него.
+    // Принятый код и код шага до него больше не подходят (PCI DSS 8.5.1).
     @Test
     void aCodeOfAnAcceptedStepOrEarlier_isRefused() {
         long now = 1_000_000;
@@ -59,7 +58,7 @@ class TotpTest {
         assertTrue(Totp.matchingStep(RFC_SECRET, "12345a", now, null).isEmpty());
     }
 
-    // RFC 4648, раздел 10, без выравнивания '=': так секрет понимают приложения-аутентификаторы.
+    // Примеры из RFC 4648, раздел 10, без знаков '='.
     @Test
     void base32_matchesRfc4648_andRoundTrips() {
         assertEquals("", Totp.base32(new byte[0]));

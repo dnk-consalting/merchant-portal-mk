@@ -16,9 +16,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-// Р-85: внутри HTTP-запроса запись журнала ждёт конца запроса — своя транзакция посреди запроса брала второе
-// соединение из пула, и десять одновременных отказов вешали сервис. Верни запись сразу — ответы не изменятся,
-// изменится только пул под нагрузкой, поэтому момент записи проверяется здесь, на моке репозитория.
+// Запись журнала ждёт конца запроса: посреди него она берёт второе соединение, и под нагрузкой сервис виснет.
 class AuditOutboxTest {
 
     private final AuditLogRepository repository = mock(AuditLogRepository.class);
@@ -43,7 +41,7 @@ class AuditOutboxTest {
         verify(repository, times(2)).save(any());
     }
 
-    // Отказ обычно и кончается исключением: запись обязана лечь и тогда.
+    // Запись ложится и тогда, когда запрос упал с ошибкой.
     @Test
     void aFailedRequest_stillWritesItsRecords() {
         assertThrows(ServletException.class, () -> filter.doFilter(
@@ -55,7 +53,7 @@ class AuditOutboxTest {
         verify(repository, times(1)).save(any());
     }
 
-    // Потерянная запись репортится (AUDIT_WRITE_FAILED) и не отменяет остальные и сам ответ.
+    // О потерянной записи пишем в лог, остальным записям и ответу она не мешает.
     @Test
     void oneLostRecord_doesNotStopTheOthers() throws Exception {
         when(repository.save(any()))
@@ -70,7 +68,7 @@ class AuditOutboxTest {
         verify(repository, times(2)).save(any());
     }
 
-    // Вне запроса (планировщик, прямой вызов) и вне транзакции второго соединения никто не держит — пишем сразу.
+    // Вне запроса и транзакции пишем сразу.
     @Test
     void outsideARequestOrATransaction_recordsAreWrittenAtOnce() throws Exception {
         inTransaction(() -> deny("scheduler"));
@@ -87,7 +85,7 @@ class AuditOutboxTest {
         auditLogService.logDenied(AuditEntity.USER, "u-1", AuditAction.UPDATE, "head@test.com", "comp-01", details);
     }
 
-    // Как у сервиса с @Transactional: соединение из пула занято, пока тело не кончилось.
+    // Как в сервисе с @Transactional: соединение занято до конца метода.
     private static void inTransaction(Runnable body) {
         TransactionSynchronizationManager.setActualTransactionActive(true);
         try {

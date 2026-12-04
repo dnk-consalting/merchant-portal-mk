@@ -40,7 +40,7 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import logoUrl from '../assets/millikart-logo.png';
 
-// «Забыли пароль?» — только когда сервер говорит, что восстановление по почте включено (Р-144, Р-48).
+// «Забыли пароль?» показываем, только если сервер включил восстановление.
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -52,26 +52,24 @@ export const LoginPage: React.FC = () => {
   const [errorNotice, setErrorNotice] = useState<AuthFailure>(NO_ERROR);
   const error = errorNotice.text;
   const setError = (text: string) => setErrorNotice({ text, retryInMinutes: null });
-  // Отказ сервера — переводом по коду (Р-145); без ответа и текста — общий текст экрана.
+  // Отказ переводим по коду; нет ни кода, ни текста — общая фраза.
   const showServerError = (err: unknown, fallback: string) =>
     setErrorNotice(readAuthFailure(err, tObj.auth.serverErrors) ?? { text: fallback, retryInMinutes: null });
   const [isLoading, setIsLoading] = useState(false);
-  // Пароль задал не владелец (PCI DSS 8.3.5, Р-100): после верного пароля — форма смены, сессия после неё.
-  // Второй фактор (PCI DSS 8.4.2, Р-141): после пароля — подключение по QR-коду или ввод кода, сессия после кода.
-  // Резервные коды (Р-142): после подключения — экран выданных кодов, после входа резервным кодом — их остаток.
-  // Восстановление по почте (Р-144): запрос ссылки и экран «письмо в пути» — один и тот же для любого логина.
+  // Сессия — только после смены выданного пароля (PCI DSS 8.3.5) и второго фактора (8.4.2). Экран «письмо в пути»
+  // одинаков для любого логина.
   const [mode, setMode] = useState<
     'signIn' | 'changePassword' | 'mfaSetup' | 'mfaCode' | 'backupCodes' | 'backupUsed' | 'resetRequest' | 'resetSent'
   >('signIn');
   const [resetConfig, setResetConfig] = useState<PasswordResetConfig | null>(null);
   const [resetSentAt, setResetSentAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  // Пароль только что сменён по ссылке из письма — сказать один раз.
+  // Пароль сменили по ссылке из письма: сообщаем один раз.
   const [resetDoneNotice, setResetDoneNotice] = useState(
     () => (location.state as { passwordReset?: unknown } | null)?.passwordReset === true,
   );
   const [mfaStep, setMfaStep] = useState<MfaStep | null>(null);
-  // Секрет живёт только в состоянии формы, пока идёт подключение.
+  // Секрет держим только в состоянии формы, пока идёт подключение.
   const [mfaSetup, setMfaSetup] = useState<MfaSetup | null>(null);
   const [code, setCode] = useState('');
   const [useBackupCode, setUseBackupCode] = useState(false);
@@ -80,15 +78,15 @@ export const LoginPage: React.FC = () => {
   const qrMatrix = useMemo(() => (mfaSetup ? buildQrMatrix(mfaSetup.otpauthUri) : null), [mfaSetup]);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  // Выход по простою (PCI DSS 8.2.8, Р-99) — сказать один раз, почему снова форма входа.
+  // Один раз объясняем, что вышли из-за простоя (PCI DSS 8.2.8).
   const [idleNotice, setIdleNotice] = useState(hasIdleNotice);
-  // Предельный срок сессии от входа (Р-140) — тоже сказать, почему снова форма входа.
+  // Объясняем, что вышел предельный срок сессии.
   const [sessionLimitNotice, setSessionLimitNotice] = useState(hasSessionLimitNotice);
   useEffect(() => {
     clearIdleNotice();
     clearSessionLimitNotice();
   }, []);
-  // Ошибка загрузки — ссылки нет: показывать функцию, о которой сервер не сказал, нельзя.
+  // Не загрузилось — ссылку не показываем.
   useEffect(() => {
     let active = true;
     getPasswordResetConfig()
@@ -96,7 +94,7 @@ export const LoginPage: React.FC = () => {
       .catch(() => { if (active) setResetConfig(null); });
     return () => { active = false; };
   }, []);
-  // Отсчёт до повторного письма — от момента отправки формы, одинаковый для любого логина.
+  // Отсчёт до повторного письма одинаков для любого логина.
   useEffect(() => {
     if (mode !== 'resetSent') return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -161,12 +159,12 @@ export const LoginPage: React.FC = () => {
         return;
       }
       if (err instanceof AuthError) {
-        // 200, но сессию из ответа не собрать — вход отклонён на клиенте (fail-closed).
+        // Ответ 200, но сессию из него не собрать: вход отклоняем.
         setError(err.code === 'UNKNOWN_ROLE' ? tObj.auth.unknownRole : tObj.auth.malformedResponse);
         return;
       }
       if (axios.isAxiosError(err) && !err.response) {
-        // Запрос до сервера не дошёл: предлагать «проверьте пароль» было бы неправдой.
+        // Запрос не дошёл до сервера, пароль тут ни при чём.
         setError(tObj.auth.networkError);
         return;
       }
@@ -210,7 +208,7 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  // Фактор не подключён — сразу просим секрет: без него нечего сканировать.
+  // Второй фактор не подключён — сразу просим секрет для QR-кода.
   const enterSecondFactor = async (step: MfaStep) => {
     setMfaStep(step);
     setCode('');
@@ -254,7 +252,7 @@ export const LoginPage: React.FC = () => {
     } catch (err: unknown) {
       setIsLoading(false);
       if (axios.isAxiosError(err) && err.response?.status === 401) {
-        // Шаг входа истёк или израсходован: начинать с пароля.
+        // Шаг входа больше не действует: начинаем с пароля.
         backToSignIn();
         setError(tObj.auth.mfaStepExpired);
         return;
@@ -273,7 +271,7 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  // Сессия начинается здесь, после экрана с кодами: раньше страница входа сразу ушла бы в портал.
+  // Сессию начинаем только после экрана с кодами, иначе страница входа сразу уйдёт в портал.
   const finishSignIn = () => {
     if (verification === null) return;
     try {
@@ -306,7 +304,7 @@ export const LoginPage: React.FC = () => {
     setResetSentAt(null);
   };
 
-  // key: при смене вида кода поле пересоздаётся — с фокусом и своей клавиатурой на телефоне.
+  // key пересоздаёт поле при смене вида кода: с фокусом и нужной клавиатурой на телефоне.
   const codeField = useBackupCode ? (
     <TextField
       key="backup-code"
@@ -363,7 +361,7 @@ export const LoginPage: React.FC = () => {
             component="img"
             src={logoUrl}
             alt="MilliKart group"
-            // Знак тёмно-синий и на тёмной теме теряется — подложка белая, как в шапке.
+            // В тёмной теме логотип теряется, поэтому подложка белая.
             sx={{ display: 'block', width: 180, height: 'auto', mx: 'auto', mb: 3, p: 1, boxSizing: 'content-box', borderRadius: 1, bgcolor: 'common.white' }}
           />
           <Typography variant="h4" sx={{ fontWeight: 700, mb: 1, color: 'text.primary' }}>
@@ -602,7 +600,7 @@ export const LoginPage: React.FC = () => {
           </Stack>
         )}
 
-        {/* noValidate: подсказки браузера для type="email" идут на его языке и раньше наших. */}
+        {/* noValidate: иначе браузер покажет свои подсказки на своём языке. */}
         {mode === 'signIn' && (
         <form onSubmit={handleLogin} noValidate>
           <Stack spacing={3}>

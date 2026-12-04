@@ -26,8 +26,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
-// Кнопка «Тест» у заведённого терминала: кто вправе нажимать и что уходит провайдеру. С Р-93 проверка
-// идёт с кредами компании терминала — у терминала своих больше нет, — и наружу они не выходят.
+// Проверка идёт с логином и паролем компании, и наружу они не выходят.
 @SpringBootTest
 @AutoConfigureMockMvc
 class TerminalCheckIntegrationTest {
@@ -37,7 +36,7 @@ class TerminalCheckIntegrationTest {
     private static final ProviderCredentials COMPANY_CREDENTIALS = new ProviderCredentials(
             CompanyCredentialsFixture.loginOf("comp-01"), CompanyCredentialsFixture.passwordOf("comp-01"));
 
-    // Номер терминала у провайдера — «Тест» заводит пробный заказ на нём (Р-96).
+    // На этом терминале «Тест» создаёт пробный заказ.
     private static final String TERMINAL_RID = "TID-stored-login";
 
     @Autowired
@@ -63,7 +62,7 @@ class TerminalCheckIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        // Общая H2: терминалы других классов держат ссылки и операции, без них deleteAll падает на FK.
+        // База общая: без этого терминалы других тестов не удалить из-за внешних ключей.
         jdbcTemplate.update("DELETE FROM transaction_refunds");
         jdbcTemplate.update("DELETE FROM transactions");
         jdbcTemplate.update("DELETE FROM payment_links");
@@ -80,7 +79,7 @@ class TerminalCheckIntegrationTest {
         headToken = "Bearer " + jwtProvider.generateToken("111", "head@comp1.com", "COMPANY_HEAD", "comp-01");
     }
 
-    // Провайдеру уходят расшифрованные креды компании, а не логин терминала; в ответе — только исход.
+    // Пароль не должен попасть в ответ.
     @Test
     void existingTerminal_isCheckedWithItsCompanyCredentials() throws Exception {
         when(acquiringClient.checkOrderCreation(COMPANY_CREDENTIALS, TERMINAL_RID)).thenReturn(TerminalCheckResult.ok());
@@ -94,7 +93,7 @@ class TerminalCheckIntegrationTest {
         verify(acquiringClient).checkOrderCreation(COMPANY_CREDENTIALS, TERMINAL_RID);
     }
 
-    // Неверные креды — это результат проверки, а не сбой запроса: 200 и понятный исход.
+    // Неверный пароль — результат проверки (200), а не ошибка запроса.
     @Test
     void wrongPassword_comesBackAsAnOutcomeNotAnError() throws Exception {
         when(acquiringClient.checkOrderCreation(COMPANY_CREDENTIALS, TERMINAL_RID))
@@ -108,8 +107,7 @@ class TerminalCheckIntegrationTest {
                 .andExpect(jsonPath("$.message", Matchers.is("Invalid login or password")));
     }
 
-    // Глава компании может менять имя терминала, но не перебирать ключи — и провайдеру при такой
-    // попытке не уходит ни одного пробного заказа.
+    // Иначе руководитель компании мог бы подбирать пароль провайдера.
     @Test
     void anyoneButASystemAdmin_isRefusedAndNothingReachesTheProvider() throws Exception {
         mockMvc.perform(post("/api/v1/acquiring/terminal-checks/{id}", TERMINAL_ID)
@@ -128,8 +126,7 @@ class TerminalCheckIntegrationTest {
         verify(acquiringClient, never()).checkOrderCreation(any(), any());
     }
 
-    // Компания без кредов — отказ до провайдера (Р-93): иначе он ответил бы InvalidLogin, и администратор
-    // искал бы ошибку не там.
+    // Иначе провайдер ответил бы «неверный логин», и администратор искал бы ошибку не там.
     @Test
     void companyWithoutCredentials_isRefusedBeforeTheProvider() throws Exception {
         jdbcTemplate.update("UPDATE companies SET provider_login = NULL, provider_password = NULL WHERE id = 'comp-01'");
@@ -142,8 +139,7 @@ class TerminalCheckIntegrationTest {
         verify(acquiringClient, never()).checkOrderCreation(any(), any());
     }
 
-    // Терминал без номера у провайдера (заведён до Р-96 без справочника) — отказ до провайдера: заказ без
-    // терминала провайдер не примет.
+    // Без номера терминала провайдер заказ не примет.
     @Test
     void terminalWithoutProviderNumber_isRefusedBeforeTheProvider() throws Exception {
         jdbcTemplate.update("UPDATE terminals SET terminal_rid = NULL WHERE id = ?", TERMINAL_ID);
@@ -156,7 +152,7 @@ class TerminalCheckIntegrationTest {
         verify(acquiringClient, never()).checkOrderCreation(any(), any());
     }
 
-    // Проверка терминала до заведения снята (Р-93): логина и пароля у терминала больше нет.
+    // До заведения проверять нечего: своих логина и пароля у терминала нет.
     @Test
     void checkOfATerminalBeingCreated_isGone() throws Exception {
         mockMvc.perform(post("/api/v1/acquiring/terminal-checks")

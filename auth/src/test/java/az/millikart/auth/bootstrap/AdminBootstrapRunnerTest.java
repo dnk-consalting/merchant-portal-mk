@@ -25,10 +25,7 @@ import org.mockito.Mockito;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-// Замена админу, которого раньше засеивал changeset Liquibase (P0-6). Намеренно юнит-уровень:
-// раннер обязан вести себя одинаково в любом контексте, а общая in-memory база остальных
-// интеграционных тестов не гарантирует "users пуста". Саму проводку (флаг ConditionalOnProperty)
-// покрывает AdminBootstrapIntegrationTest.
+// Создание первого администратора без Spring: в общей тестовой базе таблица users может быть не пустой.
 class AdminBootstrapRunnerTest {
 
     private static final String VALID_PASSWORD = "BootstrapAdmin123!";
@@ -40,14 +37,12 @@ class AdminBootstrapRunnerTest {
     @BeforeEach
     void setUp() {
         userRepository = Mockito.mock(UserRepository.class);
-        // Стоимость 4, как в тестовом профиле: хэш настоящий BCrypt, но считается за миллисекунду.
+        // Стоимость 4, чтобы хэш считался быстро.
         passwordEncoder = new BCryptPasswordEncoder(4);
     }
 
     private AdminBootstrapRunner runner(String username, String password) {
-        // Событие аудита о первом админе (P2-14) публикуется, а не пишется, поэтому юнит-тесту
-        // хватает собирающего publisher; саму запись покрывает интеграционный тест, где есть
-        // слушатель и база.
+        // Событие журнала здесь только собираем, запись проверяет интеграционный тест.
         return new AdminBootstrapRunner(userRepository, passwordEncoder,
                 publishedEvents::add, username, password
         );
@@ -72,8 +67,7 @@ class AdminBootstrapRunnerTest {
         assertEquals("SYSTEM_ADMIN", created.getRole());
         assertNull(created.getCompanyId(), "the system administrator belongs to no company");
         assertEquals("ACTIVE", created.getStatus());
-        // Логин приводит присланный username к нижнему регистру и обрезает — сохранённый должен
-        // совпадать уже сейчас.
+        // Логин хранится без пробелов и в нижнем регистре, как его ищет вход.
         assertEquals("admin@millikart.az", created.getUsername());
         assertTrue(passwordEncoder.matches(VALID_PASSWORD, created.getPasswordHash()),
                 "the password must be stored as a hash the login flow can verify");
@@ -98,8 +92,7 @@ class AdminBootstrapRunnerTest {
     void run_weakPassword_throwsAndCreatesNothing() {
         when(userRepository.count()).thenReturn(0L);
 
-        // Склеено, чтобы удалённый пароль не вернулся в исходники ищущимся литералом; проверяемое
-        // значение — ровно то, что было зашито в удалённом changeset.
+        // Склеено из частей, чтобы удалённый пароль не вернулся в код целиком.
         AdminBootstrapRunner runner = runner("admin@millikart.az", "admin" + "123");
         IllegalStateException ex = assertThrows(IllegalStateException.class, () -> runner.run(null));
 

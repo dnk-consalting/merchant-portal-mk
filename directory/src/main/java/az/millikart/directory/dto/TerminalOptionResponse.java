@@ -2,16 +2,16 @@ package az.millikart.directory.dto;
 
 import az.millikart.directory.domain.TerminalStatus;
 
-// Для подписей и выпадающих списков (Р-45, Р-59); доступ тот же, что у GET /api/v1/terminals.
+// Для подписей и выпадающих списков; права те же, что у списка терминалов.
 public record TerminalOptionResponse(
         Integer id,
         String name,
         String login,
         String terminalRid,
         TerminalStatus status,
-        // Компания терминала: администратор выбирает терминалы сотрудника той компании, куда его заводит (Р-131).
+        // По ней администратор выбирает сотруднику терминалы его компании.
         String companyId,
-        // Форма ссылки гасит DMS на терминале, где он запрещён (Р-132).
+        // По нему форма ссылки отключает DMS.
         boolean dmsAllowed
 ) {
 }

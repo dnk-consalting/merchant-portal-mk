@@ -2,9 +2,8 @@ package az.millikart.ecom.service;
 
 import org.slf4j.Logger;
 
-// Пропуск прохода синхронизации — в лог при начале и при смене вида, повтор каждые 15 минут — DEBUG, первый
-// применённый проход — INFO (ECOM-SYNC-LOG, Р-98). Сравнивается вид, а не текст: у Oracle в тексте ошибки
-// свой CONNECTION_ID на каждую попытку. Память процесса; зовётся под замком sync().
+// Повторный пропуск — только в DEBUG. Сравниваем вид, а не текст: у Oracle он каждый раз другой. Звать под замком
+// sync().
 final class SkippedSyncRuns {
 
     private final Logger log;
@@ -16,7 +15,7 @@ final class SkippedSyncRuns {
         this.sync = sync;
     }
 
-    // true — пропуск нового вида, и вызывающий пишет его сам, со стектрейсом.
+    // true — пропуск нового вида, его пишет в лог вызывающий.
     boolean isNew(String kind, String reason) {
         if (kind.equals(reportedKind)) {
             log.debug("{} skipped again: {}", sync, reason);

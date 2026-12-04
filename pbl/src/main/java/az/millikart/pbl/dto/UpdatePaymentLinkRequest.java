@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Map;
 
-// Применяются только поля, пришедшие не-null.
+// null — поле не менять.
 public record UpdatePaymentLinkRequest(
 
         @Positive(message = "amount must be positive")

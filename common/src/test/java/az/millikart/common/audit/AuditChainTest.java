@@ -7,8 +7,7 @@ import static org.mockito.Mockito.mock;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 
-// Р-138: печать записи журнала. Ловит пустой или короткий ключ (цепочку пересчитал бы любой), склейку полей без
-// границ («ab|c» и «a|bc» — одна строка, и правку не заметили бы) и поле, не входящее в печать.
+// Печать записи журнала: ловит слабый ключ, склейку полей без границ и поле, не вошедшее в печать.
 class AuditChainTest {
 
     private static final String KEY = "test-only-audit-chain-key-not-used-anywhere-else-0123456789";

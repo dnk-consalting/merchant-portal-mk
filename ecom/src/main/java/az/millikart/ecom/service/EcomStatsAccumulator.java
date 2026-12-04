@@ -14,8 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-// Строки одного заказа обязаны идти подряд (поток сортируется по o.id), иначе заказ посчитается
-// дважды. Деньги — EcomOrderAssembler.money, как у страницы.
+// Строки одного заказа должны идти подряд, иначе он посчитается дважды. Деньги — по тем же правилам, что у страницы.
 final class EcomStatsAccumulator implements Consumer<TxpgStatementRow> {
 
     private final List<TxpgStatementRow> currentOrder = new ArrayList<>();

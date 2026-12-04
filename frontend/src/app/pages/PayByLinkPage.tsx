@@ -80,7 +80,7 @@ import { formatCurrency } from '../utils/format';
 import { linkStatusLabel } from '../i18n/translations';
 import type { TranslationDictionary } from '../i18n/translations';
 
-// null — статус вне словаря бэкенда: вопросительный знак, чтобы неизвестное не приняли за знакомое.
+// Незнакомый статус — вопросительный знак, чтобы не спутать со знакомым.
 const statusIcon = (status: LinkStatus | null) => {
   switch (status) {
     case 'ACTIVE':
@@ -104,7 +104,7 @@ const getStatusConfig = (link: PaymentLink, tObj: TranslationDictionary) => ({
 const messageFrom = (err: any, fallback: string): string =>
   err?.response?.data?.message || err?.response?.data?.error || fallback;
 
-// Потолок срока на бэкенде — `pbl.link.max-ttl` (90 дней), 30 дней в него укладываются.
+// Сервер принимает срок не больше 90 дней.
 type ExpiryOption = 'h1' | 'h24' | 'h72' | 'd7' | 'd30';
 const EXPIRY_MS: Record<ExpiryOption, number> = {
   h1: 3_600_000,
@@ -115,8 +115,7 @@ const EXPIRY_MS: Record<ExpiryOption, number> = {
 };
 const EXPIRY_OPTIONS: ExpiryOption[] = ['h1', 'h24', 'h72', 'd7', 'd30'];
 
-// Азербайджанский номер: +994, 994 или 0 и 9 цифр; пробелы, дефисы и скобки допустимы (Р-96). Зеркало
-// CustomerPhone в pbl — меняется вместе с ним.
+// Азербайджанский номер: +994, 994 или 0 и ещё 9 цифр. Менять вместе с CustomerPhone в pbl.
 const isAzerbaijaniPhone = (value: string): boolean =>
   /^(?:\+994|994|0)\d{9}$/.test(value.trim().replace(/[\s\-()]/g, ''));
 
@@ -126,17 +125,13 @@ const emptyForm = () => ({
   expiry: 'h24' as ExpiryOption, paymentType: 'SMS' as PaymentType,
 });
 
-/**
- * Форма для «Создать новую ссылку с теми же данными». Срок — по умолчанию: прежний истёк; терминал
- * подставляется, когда известен список активных. Тип вне словаря (`null`) — значение по умолчанию:
- * это выбор в форме, мерчант видит его до создания.
- */
+/** Форма для новой ссылки с теми же данными. Срок — по умолчанию, терминал подставится, когда загрузятся активные. */
 const formFromLink = (link: PaymentLink) => ({
   ...emptyForm(),
   amount: String(link.amount),
   currency: link.currency || 'AZN',
   description: link.description,
-  // У многоразовой ссылки клиента нет (Р-96): у старых он мог остаться в базе, но в новую не переносится.
+  // У многоразовой ссылки клиента нет; оставшегося у старой не переносим.
   customerName: link.usageType === 'MULTIPLE' ? '' : link.customerName,
   customerEmail: link.usageType === 'MULTIPLE' ? '' : link.customerEmail,
   customerPhone: link.usageType === 'MULTIPLE' ? '' : link.customerPhone,
@@ -148,29 +143,28 @@ const formFromLink = (link: PaymentLink) => ({
 const mapLink = (l: any, fallbackTerminal?: number): PaymentLink => ({
   id: l.id,
   shortCode: String(l.id).slice(0, 8).toUpperCase(),
-  // `PaymentLinkResponse.link` собран сервером из `pbl.base-url`; в списочном ответе поля нет,
-  // там адрес строится от origin портала.
+  // В списке адреса ссылки нет, поэтому собираем его от адреса портала.
   url: typeof l.link === 'string' && l.link ? l.link : `${window.location.origin}/api/v1/payment-links/${l.id}/open`,
   status: parseLinkStatus(l.status),
   statusRaw: l.status === null || l.status === undefined ? undefined : String(l.status),
   amount: Number(l.amount),
   currency: l.currency || 'AZN',
   description: l.description || '',
-  // Пусто — не указано (Р-48): заглушка вроде «N/A» зажгла бы кнопки письма и WhatsApp.
+  // Пустое не заменять на «N/A»: загорятся кнопки письма и WhatsApp.
   customerName: l.customer?.fullName || l.customerName || '',
   customerEmail: l.customer?.email || l.customerEmail || '',
   customerPhone: l.customer?.phone || l.customerPhone || '',
   usageType: parseLinkUsageType(l.usageType),
   maxUses: l.maxPayments || 1,
-  // Списочный ответ счётчиков не несёт (P2-16) — в списке оба поля всегда 0 и не показываются.
+  // В списке счётчиков нет: там всегда 0, и мы их не показываем.
   usedCount: l.currentPaymentsCount || 0,
   refundedCount: l.refundedPaymentsCount || 0,
   createdAt: new Date(l.createdAt),
   expiresAt: l.expiresAt ? new Date(l.expiresAt) : new Date(Date.now() + 86400000),
   paymentType: parsePaymentType(l.paymentType),
-  // Последний успешный платёж (P2-15, Р-46); пусто — платежей не было, ничего не подставлять.
+  // Последний успешный платёж; пусто — платежей не было.
   paidAt: l.lastPaidAt ? new Date(l.lastPaidAt) : undefined,
-  // Без терминала карточка, открытая из списка, ждала бы своего запроса, показывая прочерк.
+  // Иначе карточка из списка показывала бы прочерк до своего запроса.
   terminalId: typeof l.terminal === 'number' ? l.terminal : fallbackTerminal,
 });
 
@@ -179,8 +173,7 @@ type PayByLinkTab = 'links' | 'stats';
 export const PayByLinkPage: React.FC = () => {
   const navigate = useNavigate();
   const { tObj } = useLanguage();
-  // Вкладка — в адресе (`?tab=stats`), незнакомое значение — список. Переключение заменяет запись
-  // истории: «назад» уводит со страницы, а не листает вкладки.
+  // Вкладка хранится в адресе. Запись истории заменяем, чтобы «назад» уводил со страницы.
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: PayByLinkTab = searchParams.get('tab') === 'stats' ? 'stats' : 'links';
   const handleTabChange = (_: React.SyntheticEvent, value: PayByLinkTab) => {
@@ -191,18 +184,16 @@ export const PayByLinkPage: React.FC = () => {
       return next;
     }, { replace: true });
   };
-  // Период статистики хранится здесь: вкладка размонтируется при переключении, и выбор
-  // сбрасывался бы на 7 дней.
+  // Период храним здесь: вкладка размонтируется, и выбор сбрасывался бы.
   const [statsPeriod, setStatsPeriod] = useState<PeriodKey>('days7');
   const [links, setLinks] = useState<PaymentLink[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [selectedLink, setSelectedLink] = useState<PaymentLink | null>(null);
-  // Саму ссылку, а не id: окну нужны `shortCode` и сумма, чтобы отличить её от похожих строк (P3-5a).
+  // Храним всю ссылку: в окне нужны её код и сумма, чтобы не спутать с похожей.
   const [cancelTarget, setCancelTarget] = useState<PaymentLink | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
-  // Фильтр по статусу — серверный: клиентский видел бы только текущую страницу. Поиска нет —
-  // у `GET /payment-links` нет параметра.
+  // Фильтрует сервер: на клиенте есть только одна страница. Поиска по ссылкам в API нет.
   const [statusFilter, setStatusFilter] = useState<LinkStatus | 'all'>('all');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -213,9 +204,9 @@ export const PayByLinkPage: React.FC = () => {
   const [generating, setGenerating] = useState(false);
   const [newlyCreatedLink, setNewlyCreatedLink] = useState<PaymentLink | null>(null);
 
-  // Сводку по ссылкам считает бэкенд (вкладка «Статистика»), по странице списка её не считать.
+  // Сводку считает сервер, по странице списка её не считать.
 
-  // «Скопировано» — только после успеха `writeText`: в небезопасном контексте он отказывает.
+  // «Скопировано» — только после успеха: на небезопасном сайте браузер откажет.
   const handleCopy = (url: string) => {
     navigator.clipboard.writeText(url)
       .then(() => setSnackbar({ open: true, message: tObj.common.copied }))
@@ -229,8 +220,7 @@ export const PayByLinkPage: React.FC = () => {
 
   const [terminals, setTerminals] = useState<TerminalOptionDto[]>([]);
 
-  // Р-132: DMS — если разрешён и пользователю (у администратора не проверяется), и выбранному терминалу.
-  // Решает сервер, здесь — подсказка: недоступный DMS гаснет, а выбранный переключается на SMS.
+  // DMS должен быть разрешён и пользователю, и терминалу. Решает сервер, здесь только подсказка.
   const { user } = useAuth();
   const canWrite = canWriteLinks(user?.role);
   const formTerminal = terminals.find(t => t.id === (form.terminalId ? Number(form.terminalId) : terminals[0]?.id));
@@ -245,7 +235,7 @@ export const PayByLinkPage: React.FC = () => {
 
   const [totalElements, setTotalElements] = useState(0);
 
-  // Страница уже нарезана сервером: резать её на клиенте нельзя — вторая и дальше окажутся пустыми.
+  // Страницу уже нарезал сервер: нарежешь ещё раз — вторая и дальше будут пустыми.
   const fetchPaymentLinks = useCallback(() => {
     const params: Record<string, unknown> = { page, size: rowsPerPage };
     if (statusFilter !== 'all') params.status = statusFilter;
@@ -258,14 +248,12 @@ export const PayByLinkPage: React.FC = () => {
         }
       })
       .catch(err => {
-        // Список не очищается: перечитывание идёт и после отмены (Р-34), и сбой не должен
-        // стирать строки, о судьбе которых ничего не известно.
+        // При сбое список не очищаем: о судьбе строк ничего не известно.
         console.warn('[pay-by-link] не удалось получить список ссылок:', err);
       });
   }, [page, rowsPerPage, statusFilter]);
 
-  // Строку не правим локально (Р-34): и после успеха, и после отказа она перечитывается с сервера,
-  // иначе неудавшаяся отмена нарисовала бы ссылку отменённой, пока по ней платят.
+  // Строку сами не меняем, а перечитываем: иначе неудавшаяся отмена покажет ссылку отменённой, пока по ней платят.
   const handleCancel = async () => {
     if (!cancelTarget) return;
     setCancelBusy(true);
@@ -275,7 +263,7 @@ export const PayByLinkPage: React.FC = () => {
     } catch (err) {
       setSnackbar({ open: true, message: messageFrom(err, tObj.payByLink.linkCancelFailed), error: true });
     } finally {
-      // Окно закрывается и после отказа — причина видна в snackbar; так же ведёт себя карточка.
+      // Окно закрываем и после отказа: причина видна в уведомлении.
       setCancelBusy(false);
       setCancelTarget(null);
       fetchPaymentLinks();
@@ -285,8 +273,7 @@ export const PayByLinkPage: React.FC = () => {
   useEffect(() => {
     fetchPaymentLinks();
 
-    // Лёгкий список (Р-45), фильтрует потребитель: только активные — на заблокированном
-    // бэкенд откажет в создании ссылки (P2-8).
+    // Только активные терминалы: на заблокированном сервер ссылку не создаст.
     apiClient.get('/api/v1/terminals/options')
       .then(res => {
         const rawContent = Array.isArray(res.data) ? res.data : (res.data?.content || []);
@@ -295,8 +282,7 @@ export const PayByLinkPage: React.FC = () => {
       .catch(() => {});
   }, [fetchPaymentLinks]);
 
-  // `state.prefill` с карточки ссылки сразу стирается из истории, иначе обновление страницы
-  // открыло бы форму снова; `?tab=stats` уходит тоже — форма над списком ссылок.
+  // prefill сразу стираем из истории, иначе обновление страницы снова откроет форму.
   const location = useLocation();
   const [prefillTerminalId, setPrefillTerminalId] = useState<number | null>(null);
   useEffect(() => {
@@ -313,9 +299,8 @@ export const PayByLinkPage: React.FC = () => {
     navigate(`${location.pathname}${search ? `?${search}` : ''}`, { replace: true, state: null });
   }, [location, navigate]);
 
-  // Терминал ссылки встаёт в форму, только если он среди активных: на заблокированном бэкенд
-  // откажет в создании (P2-8). Иначе поле пустое, и форма предлагает первый активный. Пока
-  // список не пришёл, терминал ждёт: пустой список до ответа и «активных нет» не различить.
+  // Подставляем только активный терминал: на заблокированном сервер откажет. Ждём загрузки списка: пустой до ответа не
+  // значит «активных нет».
   useEffect(() => {
     if (prefillTerminalId === null || terminals.length === 0) return;
     const active = terminals.some(t => t.id === prefillTerminalId);
@@ -338,13 +323,13 @@ export const PayByLinkPage: React.FC = () => {
       setFormError(tObj.payByLink.descriptionRequired);
       return;
     }
-    // Лимит платежей — целое число не меньше единицы, как на бэкенде (`maxPayments > 0`).
+    // Целое число не меньше единицы, как на бэкенде.
     const maxPayments = Number(form.maxUses);
     if (form.usageType === 'MULTIPLE' && (!Number.isInteger(maxPayments) || maxPayments < 1)) {
       setFormError(tObj.payByLink.invalidMaxUses);
       return;
     }
-    // Телефон — только азербайджанский (Р-96), то же правило, что CustomerPhone на бэкенде.
+    // Правило то же, что у CustomerPhone на бэкенде.
     if (form.usageType === 'SINGLE' && form.customerPhone.trim() && !isAzerbaijaniPhone(form.customerPhone)) {
       setFormError(tObj.payByLink.customerPhoneInvalid);
       return;
@@ -367,13 +352,13 @@ export const PayByLinkPage: React.FC = () => {
         payload.maxPayments = maxPayments;
       }
 
-      // Только введённое: пустое поле клиента — null, без заглушек (Р-48).
+      // Пустое поле клиента шлём как null, без заглушек.
       const customer = {
         fullName: form.customerName.trim() || null,
         email: form.customerEmail.trim() || null,
         phone: form.customerPhone.trim() || null,
       };
-      // Клиент — только у одноразовой ссылки: у многоразовой бэкенд его отвергает (Р-96).
+      // Клиент только у одноразовой ссылки: у многоразовой сервер его не примет.
       if (form.usageType === 'SINGLE' && (customer.fullName || customer.email || customer.phone)) {
         payload.customer = customer;
       }
@@ -383,7 +368,7 @@ export const PayByLinkPage: React.FC = () => {
 
       setNewlyCreatedLink(newLink);
       setForm(emptyForm());
-      // Список перечитывается с сервера, а не дописывается: он постраничный и отсортирован там.
+      // Перечитываем список: страницы и порядок задаёт сервер.
       fetchPaymentLinks();
     } catch (err: any) {
       setFormError(messageFrom(err, tObj.payByLink.createFailed));
@@ -392,8 +377,7 @@ export const PayByLinkPage: React.FC = () => {
     }
   };
 
-  // Пока запрос идёт, окно не закрыть: иначе ответ придёт в закрытое окно, и следующее открытие
-  // покажет «ссылка создана» про прошлую ссылку.
+  // Во время запроса окно не закрыть, иначе при следующем открытии оно покажет прошлую ссылку.
   const handleCloseCreate = () => {
     if (generating) return;
     setCreateOpen(false);
@@ -432,8 +416,7 @@ export const PayByLinkPage: React.FC = () => {
              icon={<StatsIcon />} iconPosition="start" label={tObj.payByLink.tabs.stats} sx={{ minHeight: 48 }} />
       </Tabs>
 
-      {/* Статистика оплат по ссылкам (Р-91) монтируется только на своей вкладке: сводку pbl не
-          запрашивают, пока её не открыли, и при каждом открытии она свежая. */}
+      {/* Статистику запрашиваем, только когда открыли её вкладку. */}
       {tab === 'stats' && (
         <Box role="tabpanel" id="pay-by-link-panel-stats" aria-labelledby="pay-by-link-tab-stats">
           <LinkPaymentsStats period={statsPeriod} onPeriodChange={setStatsPeriod} />
@@ -445,7 +428,7 @@ export const PayByLinkPage: React.FC = () => {
                sx={{ border: '1px solid', borderColor: 'divider' }}>
           <Box sx={{ p: 2.5, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', borderBottom: '1px solid', borderColor: 'divider' }}>
             <FilterIcon color="action" />
-            {/* Счётчиков в кнопках нет: страница — не вся выборка. */}
+            {/* Счётчиков на кнопках нет: страница — не вся выборка. */}
             <ToggleButtonGroup
               size="small"
               exclusive
@@ -557,7 +540,7 @@ export const PayByLinkPage: React.FC = () => {
                       </TableCell>
 
                       <TableCell>
-                        {/* Счётчика платежей в списочном ответе нет (P2-16): только лимит. */}
+                        {/* Числа платежей в списке нет, показываем только лимит. */}
                         {link.usageType === 'MULTIPLE' ? (
                           <Typography variant="caption" sx={{ fontWeight: 600 }}>
                             {tObj.payByLink.multipleUse} · {link.maxUses}
@@ -570,8 +553,7 @@ export const PayByLinkPage: React.FC = () => {
                       </TableCell>
 
                       <TableCell>
-                        {/* Дата оплаты вместо срока — только у завершённой ссылки (Р-47): у активной
-                            важнее, сколько ей осталось. */}
+                        {/* Дата оплаты — только у завершённой ссылки: у активной важнее остаток срока. */}
                         {link.status === 'COMPLETED' && link.paidAt ? (
                           <Box>
                             <Typography variant="caption" color="success.main" sx={{ fontWeight: 600 }}>
@@ -807,7 +789,7 @@ export const PayByLinkPage: React.FC = () => {
                 helperText={tObj.payByLink.descriptionHint}
               />
 
-              {/* Customer — только у одноразовой ссылки (Р-96): многоразовой платят разные люди. */}
+              {/* Клиент только у одноразовой ссылки: многоразовой платят разные люди. */}
               {form.usageType === 'SINGLE' && (
               <Box>
                 <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 700, color: 'text.primary' }}>
@@ -842,7 +824,7 @@ export const PayByLinkPage: React.FC = () => {
               </Box>
               )}
 
-              {/* Полей «redirect URL», «заметка» и «отправить письмо» нет: бэкенд их не принимает. */}
+              {/* Адреса возврата, заметки и отправки письма здесь нет: бэкенд их не принимает. */}
               <Box>
                 <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 700, color: 'text.primary' }}>
                   {tObj.payByLink.linkSettings}
@@ -1003,7 +985,7 @@ export const PayByLinkPage: React.FC = () => {
         </DialogActions>
       </Dialog>
 
-      {/* Те же вопрос и кнопки, что на карточке ссылки (P3-5a): это одно действие. */}
+      {/* Вопрос и кнопки те же, что на карточке ссылки. */}
       <ConfirmDialog
         open={cancelTarget !== null}
         maxWidth="xs"

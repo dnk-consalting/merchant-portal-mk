@@ -6,24 +6,23 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
-// Сводка главной — по выписке провайдера, а не по ссылкам портала: те же заказы и деньги, что во вкладке
-// E-commerce (Р-91). Суммы — по валютам, общего итога нет.
+// Сводка по выписке провайдера, а не по ссылкам портала. Суммы — по валютам, общего итога нет.
 public record EcomDashboardResponse(
         Window window,
         List<CurrencyTotals> totals,
-        // Все значения EcomStatus по порядку, нулевые тоже.
+        // Все статусы по порядку, нулевые тоже.
         Map<String, Long> statusCounts,
-        // Каждые сутки периода в поясе ecom.txpg.zone для каждой валюты, пустые — с нулями.
+        // Каждый день периода для каждой валюты, пустые — с нулями.
         List<DailyTotal> dailyTotals,
-        // Пять терминалов с наибольшей выручкой внутри каждой валюты.
+        // Пять терминалов с наибольшей выручкой в каждой валюте.
         List<TerminalTotal> topTerminals
 ) {
 
     public record Window(Instant from, Instant to, String zone) {
     }
 
-    // paidCount — заказы, по которым что-то списано (в том числе позже возвращённые); среднее — списанное
-    // на один такой заказ. netAmount = capturedAmount − refundedAmount.
+    // paidCount — заказы со списанием, даже если их потом вернули; среднее считается по ним. netAmount — списанное
+    // минус возвраты.
     public record CurrencyTotals(String currency, long orderCount, long paidCount, BigDecimal capturedAmount,
                                  BigDecimal refundedAmount, BigDecimal netAmount, BigDecimal averagePaidAmount) {
     }
@@ -31,8 +30,7 @@ public record EcomDashboardResponse(
     public record DailyTotal(LocalDate date, String currency, BigDecimal netAmount, long orderCount) {
     }
 
-    // login, terminalRid и title — из слепка терминалов провайдера; нет в слепке — название мерчанта из
-    // выписки, логина и номера нет.
+    // Если терминала нет в слепке, логин и номер пусты, а название берётся из выписки.
     public record TerminalTotal(String currency, String merchantRid, String login, String terminalRid, String title,
                                 BigDecimal netAmount, long orderCount) {
     }

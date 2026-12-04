@@ -12,8 +12,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-// Прежний пароль пользователя — BCrypt, как текущий (PCI DSS 8.3.7, Р-102). Держатся три последних:
-// вместе с текущим это четыре, которые нельзя повторить.
+// Храним три прежних пароля: вместе с текущим это четыре, которые нельзя повторить (PCI DSS 8.3.7).
 @Entity
 @Table(name = "password_history")
 @Getter

@@ -7,9 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-// Прокси, чьим forwarding-заголовкам верит ClientIp; по умолчанию loopback — nginx на той же машине
-// (project_docs/guides/deployment_guide.md). Расширять только при реальном втором прокси: каждый
-// адрес в списке вправе назвать любого клиента, и лишний — обход лимитера.
+// Лишний адрес здесь — обход лимита входа: такой прокси может назвать любого клиента. По умолчанию только своя машина.
 @Component
 public class TrustedProxies {
 
@@ -36,7 +34,7 @@ public class TrustedProxies {
         }
     }
 
-    // Никогда не null. Пустой набор — заголовкам не верить, адрес берётся у пира: безопасный откат.
+    // Не null. Пусто — заголовкам не верим, берём адрес соединения.
     public Set<String> addresses() {
         return addresses;
     }

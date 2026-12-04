@@ -65,8 +65,8 @@ public class PaymentLinkController {
             @RequestParam(required = false) Integer terminal,
             @RequestParam(required = false) PaymentLinkStatus status,
             @AuthenticationPrincipal UserPrincipal principal) {
-        // id — уникальный хвост сортировки: без него строки переезжают между страницами (AGENTS.md §10).
-        // Параметры приводятся, а не отвергаются: PageRequest.of бросает на page < 0 и size < 1 (P2-1).
+        // Сортировка заканчивается на id, иначе строка попадёт на две страницы. Неверные page и size исправляем:
+        // PageRequest.of на них бросает.
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
         return paymentLinkService.list(terminal, status, pageable, principal);

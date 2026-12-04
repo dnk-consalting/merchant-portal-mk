@@ -4,12 +4,10 @@ import java.util.List;
 
 public interface ProviderLoginSource {
 
-    // Все логины ownerkind = MultiMerchantSys. Контракт: полный список или исключение — частичный
-    // ответ заменил бы слепок, и живой логин компании перестал бы проходить проверку.
+    // Нужен полный список или исключение: с неполным живой логин компании перестанет проходить проверку.
     List<ProviderLoginRow> fetchMultiMerchantLogins();
 
-    // Строка выгрузки: логин без префикса владельца и одна его связь; у логина без связей
-    // linkStatus, merchantRid и merchantTitle пусты.
+    // Логин без префикса и одна его связь. У логина без связей поля связи пусты.
     record ProviderLoginRow(String login, String loginStatus, String linkStatus, String merchantRid,
                             String merchantTitle) {
     }

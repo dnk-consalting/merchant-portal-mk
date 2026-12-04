@@ -4,7 +4,7 @@ plugins {
 
 dependencies {
     implementation project(':common')
-    // Клиент провайдера; resilience4j и AOP для его @CircuitBreaker/@Retry приходят вместе с ним.
+    // Клиент API провайдера.
     implementation project(':txpg-client')
     implementation 'org.springframework.boot:spring-boot-starter-validation'
 
@@ -17,9 +17,8 @@ dependencies {
     runtimeOnly 'com.h2database:h2'
     annotationProcessor 'org.projectlombok:lombok:1.18.30'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    // Тесты схемы, миграций и конкурентности идут на настоящей PostgreSQL в контейнере:
-    // H2 в режиме совместимости их вопросы не проверяет. См. common PostgresTestContainer.
+    // Миграции и блокировки проверяем на настоящей PostgreSQL: H2 ведёт себя иначе.
     testImplementation testFixtures(project(':common'))
-    // StubAcquiringClient — тестовый двойник эквайера.
+    // Тестовый двойник эквайера.
     testImplementation testFixtures(project(':txpg-client'))
 }

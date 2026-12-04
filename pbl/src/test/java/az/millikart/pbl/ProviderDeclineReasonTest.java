@@ -12,12 +12,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// P1-8b: чтение причины отказа эквайера из custAttrs, без Spring. Порядок поиска повторяет
-// project_docs/external/TXPG-client-side-integration.md §5.8.7; исключение для Approved — из §5.8.3, где успешный
-// заказ несёт PmoResultCode: Approved.
+// Порядок поиска причины отказа взят из контракта эквайера.
 class ProviderDeclineReasonTest {
 
-    // §5.8.7, шаг 1: побеждает собственное описание модуля e-commerce.
     @Test
     void declineDescription_isReturnedFirst() {
         Map<String, Object> order = orderWith(
@@ -29,7 +26,6 @@ class ProviderDeclineReasonTest {
         assertEquals(Optional.of("Invalid PAN"), ProviderDeclineReason.extract(order));
     }
 
-    // §5.8.7: без DeclineDescription берётся описание ядровой системы.
     @Test
     void pmoDeclineDescription_isReturnedWhenThereIsNoDeclineDescription() {
         Map<String, Object> order = orderWith(
@@ -39,8 +35,7 @@ class ProviderDeclineReasonTest {
         assertEquals(Optional.of("Invalid cvv2 for this card."), ProviderDeclineReason.extract(order));
     }
 
-    // §5.8.3: успешный заказ тоже несёт PmoResultCode: Approved. Это не причина отказа и не имеет
-    // права всплыть как причина.
+    // Approved приходит и у успешного заказа, это не причина отказа.
     @Test
     void pmoResultCodeApproved_isNotAReason() {
         Map<String, Object> order = orderWith(
@@ -50,7 +45,7 @@ class ProviderDeclineReasonTest {
         assertEquals(Optional.empty(), ProviderDeclineReason.extract(order));
     }
 
-    // Любой другой PmoResultCode — последняя надежда, возвращается как есть.
+    // Другой код показываем как есть, если ничего лучше нет.
     @Test
     void pmoResultCodeOtherThanApproved_isReturnedAsLastResort() {
         Map<String, Object> order = orderWith(attr("PmoResultCode", "51"));
@@ -58,7 +53,6 @@ class ProviderDeclineReasonTest {
         assertEquals(Optional.of("51"), ProviderDeclineReason.extract(order));
     }
 
-    // DeclineDescription всё равно бьёт PmoResultCode, отличный от Approved.
     @Test
     void declineDescription_winsOverPmoResultCode() {
         Map<String, Object> order = orderWith(
@@ -68,7 +62,7 @@ class ProviderDeclineReasonTest {
         assertEquals(Optional.of("Insufficient funds"), ProviderDeclineReason.extract(order));
     }
 
-    // Оборонительный разбор: ничто здесь не имеет права бросить исключение
+    // Непонятный ответ не должен приводить к исключению.
 
     @Test
     void nullOrder_isEmpty() {
@@ -101,7 +95,7 @@ class ProviderDeclineReasonTest {
         assertEquals(Optional.empty(), ProviderDeclineReason.extract(Map.of("custAttrs", List.of())));
     }
 
-    // Нестроковый valAsStr — тоже текст; пустой или отсутствующий равносилен отсутствию.
+    // Число тоже принимаем как текст.
     @Test
     void valAsStrThatIsNotAString_isKeptAsText() {
         Map<String, Object> order = orderWith(attr("PmoResultCode", 51));
@@ -131,7 +125,6 @@ class ProviderDeclineReasonTest {
         assertEquals(Optional.of("05"), ProviderDeclineReason.extract(order));
     }
 
-    // Прочие атрибуты из контракта нельзя принимать за причину отказа.
     @Test
     void unrelatedAttributesOnly_isEmpty() {
         Map<String, Object> order = orderWith(attr("PrevStatus", "Preparing"), attr("Something", "else"));
@@ -139,8 +132,6 @@ class ProviderDeclineReasonTest {
         Optional<String> reason = ProviderDeclineReason.extract(order);
         assertTrue(reason.isEmpty(), "got: " + reason);
     }
-
-    // Фикстуры
 
     private static Map<String, Object> orderWith(Object... custAttrs) {
         Map<String, Object> order = new HashMap<>();

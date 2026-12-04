@@ -17,48 +17,44 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-// Лимит неудачных входов на адрес, в дополнение к локауту аккаунта (Р-28): без него любой, зная
-// почту мерчанта, выключает его на полчаса. Счётчики в памяти намеренно (Р-27): строка в базу на
-// каждую неудачу сделала бы защиту усилителем нагрузки.
+// Без лимита на адрес любой, зная почту, заблокирует чужую учётку. Счётчики в памяти: запись в базу на каждую неудачу
+// сама создала бы нагрузку.
 @Component
 public class LoginRateLimiter {
 
     private static final Logger log = LoggerFactory.getLogger(LoginRateLimiter.class);
 
-    // Маркер мониторинга: адрес исчерпал попытки. Поток со многих адресов — распределённый перебор,
-    // который лимитер не ловит.
+    // Для мониторинга. Много таких адресов сразу — распределённый перебор, его лимит не ловит.
     static final String LOGIN_RATE_LIMITED_MARKER = "LOGIN_RATE_LIMITED";
 
-    // Сообщает только факт отказа: ни счётчиков, ни порогов.
+    // Счётчики и пороги в ответ не писать.
     private static final String MESSAGE = "Too many login attempts. Please try again later.";
 
-    // Потолок отслеживаемых адресов. При переполнении Caffeine вытесняет давние записи — отказ в
-    // открытую: вытесненный атакующий получает свежий запас попыток.
+    // При переполнении старые записи вытесняются, и такой адрес получает новые попытки.
     private static final int MAX_TRACKED_ADDRESSES = 100_000;
 
     private final boolean enabled;
     private final int maxFailures;
     private final Duration window;
     private final Cache<String, Integer> failures;
-    // Доля каждого логина в счётчике адреса: успех снимает только её (RATE-LIMIT-RESET, Р-117).
+    // Неудачи по логинам: успешный вход снимает только свои.
     private final Cache<AddressLogin, Integer> failuresByLogin;
 
     private record AddressLogin(String clientIp, String login) {
     }
 
-    // Попытки, идущие прямо сейчас: сколько с адреса и какие логины. Под замком лимитера — проверка и
-    // резерв одним шагом; внутри только память.
+    // Попытки, которые идут прямо сейчас. Проверять и занимать место под одним замком, без обращений к базе.
     private final Map<String, Integer> inFlightByAddress = new HashMap<>();
     private final Set<String> inFlightLogins = new HashSet<>();
 
-    @Autowired // второй конструктор существует для тестов; Spring обязан брать этот
+    @Autowired // Spring должен взять этот конструктор, второй — для тестов.
     public LoginRateLimiter(@Value("${auth.login.rate-limit.enabled}") boolean enabled,
                             @Value("${auth.login.rate-limit.max-failures}") int maxFailures,
                             @Value("${auth.login.rate-limit.window}") Duration window) {
         this(enabled, maxFailures, window, Ticker.systemTicker());
     }
 
-    // Для тестов: на тикере вызывающего тест перешагивает окно.
+    // Для тестов: время задаёт ticker.
     LoginRateLimiter(boolean enabled, int maxFailures, Duration window, Ticker ticker) {
         if (maxFailures < 1) {
             throw new IllegalStateException("auth.login.rate-limit.max-failures must be at least 1, got " + maxFailures);
@@ -74,7 +70,7 @@ public class LoginRateLimiter {
                 .maximumSize(MAX_TRACKED_ADDRESSES)
                 .ticker(ticker)
                 .build();
-        // Вытесненная доля не снимется успехом — адрес лишь дольше остаётся под счётом, а не наоборот.
+        // Вытесненную запись успешный вход не снимет: адрес просто дольше остаётся под счётом.
         this.failuresByLogin = Caffeine.newBuilder()
                 .expireAfterWrite(window)
                 .maximumSize(MAX_TRACKED_ADDRESSES)
@@ -88,10 +84,8 @@ public class LoginRateLimiter {
         }
     }
 
-    // Звать первым, до поиска пользователя и BCrypt, и закрывать после проверки пароля. Резерв, а не проверка:
-    // залп параллельных попыток видел один и тот же счётчик и проходил целиком; второй вход в логин, пока идёт
-    // первый, ждал бы его на FOR UPDATE, держа соединение пула (LOGIN-POOL, Р-118). Отказ по логину одинаков
-    // для существующего и несуществующего: учётку он не выдаёт.
+    // Звать до поиска пользователя и BCrypt, закрывать после проверки пароля. Место занимать сразу: иначе залп попыток
+    // обойдёт лимит, а второй вход в тот же логин будет ждать с занятым соединением.
     public Attempt begin(String clientIp, String login) {
         if (!enabled) {
             return new Attempt(null, null, null);
@@ -128,7 +122,7 @@ public class LoginRateLimiter {
         }
     }
 
-    // Место в лимите на время одной попытки; закрывается и при отказе, и при исключении.
+    // Закрывать всегда, и при отказе, и при исключении: иначе место в лимите останется занятым.
     public static final class Attempt implements AutoCloseable {
 
         private final LoginRateLimiter limiter;
@@ -151,8 +145,7 @@ public class LoginRateLimiter {
         }
     }
 
-    // Считается и несуществующий логин: из него состоит перебор. true — ровно раз за окно, на попытке,
-    // достигшей лимита: на этом держится одна запись в журнал за окно (P2-14).
+    // Несуществующий логин тоже считается. true — один раз за окно, чтобы в журнал шла одна запись.
     public boolean recordFailure(String clientIp, String login) {
         if (!enabled || clientIp == null) {
             return false;
@@ -167,9 +160,8 @@ public class LoginRateLimiter {
         return false;
     }
 
-    // Успешный вход снимает с адреса только неудачи своего логина: опечатки сотрудника не запирают офис за
-    // одним NAT, а чужие логины остаются в счёте — иначе свой вход каждые девять попыток обнулял бы перебор
-    // (RATE-LIMIT-RESET, Р-117). Снятие — запись: окно оставшихся отсчитывается заново, блок только длиннее.
+    // Успешный вход снимает только неудачи своего логина: иначе, входя под собой, можно без конца перебирать чужие
+    // пароли.
     public void clearFailuresOf(String clientIp, String login) {
         if (clientIp == null) {
             return;
@@ -180,8 +172,7 @@ public class LoginRateLimiter {
         }
     }
 
-    // Возраст записи — с последней засчитанной неудачи: отбитые попытки не считаются и блокировку
-    // не продлевают.
+    // Отбитые попытки блокировку не продлевают.
     private Duration remainingWindow(String clientIp) {
         Duration left = failures.policy().expireAfterWrite()
                 .flatMap(expiration -> expiration.ageOf(clientIp))

@@ -9,8 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-// Расписанием, а не при входе администратора: иначе недоступный шлюз не пускал бы в портал никого
-// (Р-66, Р-94). Сбой одного слепка другой не останавливает.
+// По расписанию, а не при входе: иначе недоступный шлюз не пускал бы в портал. Сбой одного слепка не мешает другому.
 @Component
 @ConditionalOnProperty(name = "ecom.terminal-sync.enabled", havingValue = "true", matchIfMissing = true)
 public class ProviderTerminalSyncScheduler {

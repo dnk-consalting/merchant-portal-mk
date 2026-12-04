@@ -17,13 +17,13 @@ public interface MfaBackupCodeRepository extends JpaRepository<MfaBackupCode, UU
 
     long countByUserIdAndUsedAtIsNull(UUID userId);
 
-    // Условный UPDATE: 0 строк — код уже израсходован встречным входом. Без clearAutomatically: правки
-    // пользователя в той же транзакции остаются в сессии и сохраняются.
+    // 0 строк — код уже использован другим входом. clearAutomatically не ставить: правки пользователя в этой
+    // транзакции не сохранятся.
     @Modifying(flushAutomatically = true)
     @Query("UPDATE MfaBackupCode c SET c.usedAt = :now WHERE c.id = :id AND c.usedAt IS NULL")
     int markUsedIfUnused(@Param("id") UUID id, @Param("now") Instant now);
 
-    // Новый набор и сброс фактора: прежние коды больше не входят.
+    // Новый набор и сброс фактора отключают прежние коды.
     @Modifying(flushAutomatically = true)
     @Query("DELETE FROM MfaBackupCode c WHERE c.userId = :userId")
     int deleteAllByUserId(@Param("userId") UUID userId);
