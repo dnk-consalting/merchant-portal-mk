@@ -6,8 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-// Строки шлюза для тестов выписки. Всё, что названо по стенду, — данные выгрузок по запросу провайдера:
-// заказы, статусы, фазы и суммы как есть; мерчант, карта и RRN — условные.
+// Заказы, статусы и суммы взяты со стенда; мерчант, карта и RRN условные.
 public final class TxpgRows {
 
     public static final String MERCHANT_RID = "M-TEST-1";
@@ -38,7 +37,7 @@ public final class TxpgRows {
         return new Op(type, phase, voidKind, resultCode, tranAmount, clearAmount);
     }
 
-    // Операции получают время по порядку, минута за минутой: история заказа читается как шла.
+    // Операции идут по порядку, через минуту.
     public static List<TxpgStatementRow> order(String orderId, String status, String prevStatus, String amount,
                                                String ridByMerchant, String currency, Op... ops) {
         Instant created = BASE.plusSeconds(Long.parseLong(orderId) * 60);
@@ -69,8 +68,7 @@ public final class TxpgRows {
         return order(orderId, status, prevStatus, amount, "ORDER-" + orderId, "AZN", ops);
     }
 
-    // Заказ 175195 со стенда (выгрузка 14.09.2026): холд 50, снято 20, списано 30, возвращено тремя
-    // частями с минусом в clearamt. До финального Refused заказ был Authorized.
+    // Заказ 175195 со стенда: холд 50, снято 20, списано 30, возвращено тремя частями.
     public static List<TxpgStatementRow> refundedAfterPartialClearing() {
         return order("175195", "Refused", "Authorized", "50", null, "AZN",
                 auth("50"),
@@ -81,8 +79,7 @@ public final class TxpgRows {
                 op("Refund", "Single", null, "Approved", "5", "-5"));
     }
 
-    // По заказу на каждое сочетание «статус ← предыдущий статус» из выгрузки стенда от 14.09.2026
-    // (114 заказов, 188 операций). Реверсалы, возвраты, отказы и частичная оплата — строки как есть.
+    // По заказу на каждое сочетание статуса и предыдущего статуса со стенда.
     public static List<TxpgStatementRow> providerStatusesSeenOnTheStand() {
         List<TxpgStatementRow> rows = new ArrayList<>();
         rows.addAll(order("176059", "PartPaid", "Preparing", "16", single("10")));
@@ -110,7 +107,7 @@ public final class TxpgRows {
         return rows;
     }
 
-    // 16 заказов, 25 операций. Списано 357 AZN; прежний запрос насчитал бы 770.
+    // 16 заказов, 25 операций, списано 357 AZN.
     public static List<TxpgStatementRow> testStandExport() {
         List<TxpgStatementRow> rows = new ArrayList<>();
         rows.addAll(order("175700", "Authorized", "Preparing", "10", auth("10")));

@@ -4,8 +4,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-// Итог проверки цепочки журнала (Р-138). notCovered — записи до начала цепочки (сделаны до Р-138, звеньев у
-// них нет); unsealedRecords — записи после её начала без звена: вставлены мимо приложения.
+// notCovered — записи, сделанные до начала цепочки. unsealedRecords — записи без звена после её начала: вставлены мимо
+// приложения.
 public record AuditIntegrityReport(
         boolean intact,
         long checkedRecords,

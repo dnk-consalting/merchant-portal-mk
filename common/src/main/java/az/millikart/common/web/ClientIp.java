@@ -5,23 +5,21 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Set;
 
-// Единственное место, решающее адрес клиента. X-Forwarded-For и X-Real-IP напрямую не читать: их
-// пишет кто угодно, а значение — ключ лимитера входа и строка журнала (P2-10). Пустой список
-// доверенных прокси — заголовкам не верить.
+// Адрес клиента брать только здесь: X-Forwarded-For и X-Real-IP может подделать кто угодно. Без доверенных прокси
+// заголовкам не верим.
 public final class ClientIp {
 
     private static final String X_REAL_IP = "X-Real-IP";
     private static final String X_FORWARDED_FOR = "X-Forwarded-For";
 
-    // Самый длинный текстовый IPv6 — 45 символов. Значение — ключ кэша LoginRateLimiter, длинный
-    // заголовок не должен его раздувать.
+    // Длина самого длинного IPv6: длинный заголовок не должен раздувать кэш лимита входа.
     private static final int MAX_TEXT_LENGTH = 45;
 
     private ClientIp() {
     }
 
-    // Пир не доверенный — заголовки игнорируются. Иначе X-Real-IP (его перезаписывает nginx), иначе
-    // последний элемент X-Forwarded-For: его дописывает наш прокси, всё перед ним прислал клиент.
+    // Заголовкам верим только от своего прокси: сначала X-Real-IP, затем последний адрес X-Forwarded-For — остальные
+    // прислал клиент.
     public static String resolve(HttpServletRequest request, Set<String> trustedProxies) {
         String peer = request.getRemoteAddr();
         if (!isTrusted(peer, trustedProxies)) {
@@ -46,7 +44,7 @@ public final class ClientIp {
         return peer;
     }
 
-    // Сравнение в канонической форме: ::1 в конфиге и 0:0:0:0:0:0:0:1 у пира — один и тот же хост.
+    // Сравниваем адреса, а не текст: ::1 и 0:0:0:0:0:0:0:1 — один хост.
     private static boolean isTrusted(String peer, Set<String> trustedProxies) {
         if (trustedProxies == null || trustedProxies.isEmpty()) {
             return false;
@@ -87,8 +85,7 @@ public final class ClientIp {
         }
     }
 
-    // Не пускает getByName к DNS: только цифры с точками (IPv4) или с двоеточием (IPv6). Пропустишь
-    // что-то ещё (хоть "a.b") — подделанный заголовок сделает каждую попытку входа DNS-запросом.
+    // Пропускать только IP: иначе поддельный заголовок вызовет DNS-запрос на каждую попытку входа.
     private static boolean looksLikeLiteral(String value) {
         boolean ipv6 = value.indexOf(':') >= 0;
         for (int i = 0; i < value.length(); i++) {

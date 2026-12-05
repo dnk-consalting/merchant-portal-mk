@@ -1,6 +1,6 @@
 package az.millikart.txpg;
 
-// Расшифрованные креды компании к провайдеру (Р-93). Пароль не печатается нигде — toString его маскирует.
+// Пароль не печатать: toString его прячет.
 public record ProviderCredentials(String login, String password) {
 
     @Override

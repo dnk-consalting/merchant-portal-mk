@@ -14,8 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
-// Правила кнопок заказа выписки (Р-124) — те же, что у операции портала, на восьми статусах выписки. Ошибка
-// здесь — кнопка, которая обещает возврат, а сервис его отвергнет, или потолок, выше списанного.
+// Ловит кнопку, которая обещает возврат, а сервис его отвергнет, и потолок выше списанного.
 class EcomMoneyActionsTest {
 
     private static final Instant NOW = Instant.parse("2026-10-05T10:00:00Z");
@@ -29,7 +28,7 @@ class EcomMoneyActionsTest {
         assertNull(actions.capture());
     }
 
-    // Частичная оплата — тоже деньги на счету: вернуть можно списанное, не сумму заказа.
+    // Вернуть можно списанное, а не сумму заказа.
     @Test
     void aPartlyPaidOrder_isRefundableUpToTheCapturedAmount() {
         OperationActions actions = decide(new Fixture(EcomStatus.PARTIALLY_PAID, true).money("100", "60", "0"));
@@ -69,7 +68,7 @@ class EcomMoneyActionsTest {
         assertTrue(decide(new Fixture(EcomStatus.AUTHORIZED, true).role(Role.COMPANY_EMPLOYEE)).capture().enabled());
     }
 
-    // Требование заказчика: заказ мерчанта, которого нет среди терминалов портала, провести нельзя — и это видно.
+    // Заказ мерчанта, которого нет в портале, провести нельзя, и это видно.
     @Test
     void anOrderTheProviderCannotBeAskedAbout_isExplained() {
         assertEquals("TERMINAL_NOT_IN_PORTAL", decide(new Fixture(EcomStatus.SUCCESS, false).terminal(false)).refund().reason());

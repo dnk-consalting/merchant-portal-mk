@@ -1,7 +1,6 @@
 /**
- * Единственная раскладка «маршрут → роли»: её читают `RoleRoute` и сайдбар, иначе меню и маршруты
- * разъедутся. Это UX, а не безопасность — права проверяет бэкенд. Повторяет матрицу AGENTS §6;
- * маршрут, которого здесь нет, открыт всем вошедшим.
+ * Роли маршрутов задаём только здесь, иначе меню и маршруты разойдутся. Права проверяет бэкенд. Маршрут не из
+ * списка открыт всем вошедшим.
  */
 import type { Role } from '../types/role';
 
@@ -16,7 +15,7 @@ export const ROUTE_ACCESS: Readonly<Record<RestrictedPath, readonly Role[]>> = {
 const isRestrictedPath = (path: string): path is RestrictedPath =>
   Object.prototype.hasOwnProperty.call(ROUTE_ACCESS, path);
 
-/** `undefined` — маршрут открыт всем вошедшим. Путь — `/users` или относительный `users`. */
+/** undefined — маршрут открыт всем вошедшим. */
 export const allowedRolesFor = (path: string): readonly Role[] | undefined => {
   const absolute = path.startsWith('/') ? path : `/${path}`;
   return isRestrictedPath(absolute) ? ROUTE_ACCESS[absolute] : undefined;

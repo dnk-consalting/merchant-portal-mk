@@ -1,9 +1,5 @@
 import type { TransactionActions } from './transaction';
-/**
- * Выписка сервиса `ecom` (`project_docs/modules/ecom.md` §2). К шести статусам операций добавлены
- * `PARTIALLY_PAID` (Р-78) и `CANCELED` (Р-75, Р-77); как выводится статус — там же, §2.3 (Р-92).
- * Источник — `EcomStatusResolver.EcomStatus`: новое значение там — сюда, иначе разбор вернёт `null`.
- */
+/** Копия EcomStatusResolver.EcomStatus. Новый статус добавить и сюда, иначе он станет null. */
 export const ECOM_STATUSES = [
   'PENDING',
   'AUTHORIZED',
@@ -17,7 +13,7 @@ export const ECOM_STATUSES = [
 
 export type EcomStatus = (typeof ECOM_STATUSES)[number];
 
-/** Строго и без подстановок, как `parseTransactionStatus`. */
+/** Незнакомое значение — null, ничего не подставлять. */
 export const parseEcomStatus = (raw: unknown): EcomStatus | null => {
   if (typeof raw !== 'string') {
     return null;
@@ -29,13 +25,13 @@ export const parseEcomStatus = (raw: unknown): EcomStatus | null => {
   return null;
 };
 
-/** Вид операции — разбор бэкенда (`EcomOperationKind`); сырые коды провайдера приходят рядом. */
+/** Вид операции определяет бэкенд, коды провайдера приходят рядом. */
 export const ECOM_OPERATION_KINDS = ['AUTHORIZATION', 'CAPTURE', 'PURCHASE', 'REVERSAL', 'REFUND', 'UNKNOWN'] as const;
 
 export type EcomOperationKind = (typeof ECOM_OPERATION_KINDS)[number];
 
 export interface EcomOperation {
-  /** `tran.ridbyacq`: 18 цифр, только строкой — числом последние знаки теряются. */
+  /** 18 цифр, только строкой: в числе потеряются последние знаки. */
   tranId: string | null;
   at: Date | null;
   kind: EcomOperationKind;
@@ -45,18 +41,18 @@ export interface EcomOperation {
   authKind: string | null;
   resultCode: string | null;
   amount: number | null;
-  /** Сколько операция списала: у авторизации 0, у возврата и реверсала покупки — с минусом. */
+  /** Сколько списано: у авторизации 0, у возврата и отмены покупки — с минусом. */
   clearAmount: number | null;
   currency: string | null;
   rrn: string | null;
 }
 
-/** Строка выписки — заказ со всей историей (Р-74). */
+/** Заказ со всей историей операций. */
 export interface EcomOrder {
   orderId: string;
   merchantRid: string | null;
   merchantTitle: string | null;
-  /** Бывает пустым у заказов, заведённых мерчантом у провайдера напрямую; ничем не подменять (Р-69). */
+  /** Бывает пустым, ничем не подменять. */
   ridByMerchant: string | null;
   status: EcomStatus | null;
   statusRaw: string | null;
@@ -74,9 +70,9 @@ export interface EcomOrder {
   /** Код ответа последней операции — только когда одобренных не было. */
   declineCode: string | null;
   operations: EcomOperation[];
-  /** Кнопки возврата и списания (Р-124) — только в карточке заказа; у заказа портала их нет. */
+  /** Только в карточке заказа; у заказа портала их нет. */
   actions?: TransactionActions;
-  /** Заказ завёл портал: возврат и списание — через эту операцию `pbl` (Р-124). */
+  /** Заказ завёл портал: возврат и списание идут через эту операцию pbl. */
   portalTransactionId?: string;
 }
 
@@ -99,10 +95,7 @@ export interface EcomStats {
   totals: EcomCurrencyTotal[];
 }
 
-/**
- * Мерчант скоупа для фильтра выписки (Р-97) — у провайдера терминал и мерчант одно. Номер терминала,
- * логин и название — из слепка провайдера; у мерчанта без терминала в слепке есть только название.
- */
+/** Мерчант для фильтра выписки. Если терминала у него в справочнике нет, есть только название. */
 export interface EcomTerminal {
   merchantRid: string;
   title: string | null;
@@ -110,10 +103,7 @@ export interface EcomTerminal {
   terminalRid: string | null;
 }
 
-/**
- * Сводка главной (`GET /ecom/dashboard/summary`, Р-91): заказы периода и деньги — те же, что во
- * вкладке E-commerce; суммы — по валютам.
- */
+/** Заказы и деньги те же, что во вкладке E-commerce; суммы — по валютам. */
 export interface EcomDashboardTotals {
   currency: string | null;
   orderCount: number;
@@ -128,7 +118,7 @@ export interface EcomDashboard {
   window: { from: string; to: string; zone: string };
   totals: EcomDashboardTotals[];
   statusCounts: Record<EcomStatus, number>;
-  /** Сутки в поясе отчёта, `YYYY-MM-DD`, пустые — с нулями. */
+  /** Сутки в поясе отчёта; дни без оплат приходят с нулями. */
   dailyTotals: { date: string; currency: string | null; netAmount: number; orderCount: number }[];
   topTerminals: {
     currency: string | null;
@@ -141,15 +131,12 @@ export interface EcomDashboard {
   }[];
 }
 
-/** `EcomPaymentType` (Р-87), по операциям заказа: SMS — одним сообщением, DMS — холд и списание. */
+/** SMS — списание сразу, DMS — холд и отдельное списание. */
 export const ECOM_PAYMENT_TYPES = ['SMS', 'DMS'] as const;
 
 export type EcomPaymentType = (typeof ECOM_PAYMENT_TYPES)[number];
 
-/**
- * Фильтр выписки. Период — по дате создания заказа и обязателен. Статус и тип уходят на сервер,
- * как и всё остальное: статус он отбирает после сборки заказа, с потолком просмотра (Р-87).
- */
+/** Период обязателен, считается по дате создания заказа. Все фильтры применяет сервер. */
 export interface EcomQuery {
   dateFrom: Date;
   dateTo: Date;

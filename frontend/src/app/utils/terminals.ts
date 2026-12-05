@@ -1,14 +1,11 @@
 import type { TerminalOptionDto } from '../types/dto';
 
-/**
- * Порядок подписи терминала живёт только здесь (Р-59, Р-96): номер у провайдера, иначе логин, иначе
- * имя; имя — пояснением. Операция несёт только `terminalId`, подпись собирается по `/terminals/options`.
- */
+/** Порядок подписи терминала задаём только здесь: номер у провайдера, иначе логин, иначе имя. */
 
-// Строка вида UUID в поле терминала — `ridByMerchant` платежа, а не терминал: подписи её отбрасывают.
+// UUID в поле терминала — это номер платежа, в подпись его не берём.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Чужой формат ответа — пустой индекс. */
+/** Непонятный ответ — пустой список. */
 export const buildTerminalIndex = (raw: unknown): Record<number, TerminalOptionDto> => {
   const rows = Array.isArray(raw) ? raw : (raw as { content?: unknown })?.content;
   if (!Array.isArray(rows)) {
@@ -23,10 +20,7 @@ export const buildTerminalIndex = (raw: unknown): Record<number, TerminalOptionD
   return index;
 };
 
-/**
- * Прочерк — подписать нечем. Внутренний id не показывать и подпись по нему не выдумывать
- * (`TRM-…`, «Default Terminal»; Р-81).
- */
+/** Подписать нечем — прочерк. Внутренний id не показывать, подпись не выдумывать. */
 export const terminalLabel = (terminal: {
   terminalRid?: string | null;
   terminalLogin?: string | null;

@@ -14,9 +14,7 @@ import az.millikart.txpg.dto.NewOrder;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 
-// Ссылка → заказ провайдера (TXPG-CLIENT): клиент провайдера о ссылках не знает, и правила Р-96 — кого
-// из клиентов ссылки отправлять в tdsPresetAreq — живут здесь. Как заказ уходит на провод —
-// TxpgAcquiringClientTest в txpg-client.
+// Правила, какие данные клиента уходят провайдеру.
 class ProviderOrdersTest {
 
     @Test
@@ -28,7 +26,7 @@ class ProviderOrdersTest {
                 new EcomCreateOrderRequest.Phone("703301025", "994")), order.payer());
     }
 
-    // У многоразовой ссылки клиента нет, даже если он остался в базе с прошлых времён.
+    // Клиент мог остаться в базе от старых ссылок, но отправлять его нельзя.
     @Test
     void aMultiUseLink_hasNoPayer() {
         NewOrder order = ProviderOrders.of(link().usageType(UsageType.MULTIPLE)
@@ -37,8 +35,7 @@ class ProviderOrdersTest {
         assertNull(order.payer());
     }
 
-    // Телефон, который не разбирается как азербайджанский (ссылки до Р-96), не уходит; пустое поле — тоже.
-    // Без полей блока нет вовсе.
+    // Пустые поля и неазербайджанский телефон не отправляем.
     @Test
     void unusableFields_areNotSent_andWithoutAnyThereIsNoPayer() {
         assertNull(ProviderOrders.of(single().customerPhone("call me after six").customerName("  ").build()).payer());

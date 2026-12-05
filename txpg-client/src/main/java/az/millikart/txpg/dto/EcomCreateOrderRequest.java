@@ -7,7 +7,7 @@ import java.math.BigDecimal;
 public record EcomCreateOrderRequest(
         @JsonProperty("order") Order order
 ) {
-    // tdsPresetAreq — клиент для 3DS (Р-96): только у одноразовой ссылки; пустой блок не отправляется.
+    // tdsPresetAreq — клиент для 3DS, только у одноразовой ссылки.
     public record Order(
             @JsonProperty("typeRid") String typeRid,
             @JsonProperty("ridByMerchant") String ridByMerchant,
@@ -24,7 +24,7 @@ public record EcomCreateOrderRequest(
             @JsonProperty("url") String url
     ) {}
 
-    // Данные плательщика — персональные: в логи они не попадают, toString их прячет.
+    // Персональные данные: в лог не писать, toString их прячет.
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TdsPresetAreq(
             @JsonProperty("cardholderName") String cardholderName,

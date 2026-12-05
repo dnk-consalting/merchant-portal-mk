@@ -1,8 +1,6 @@
 package az.millikart.txpg.dto;
 
-// Исход кнопки «Тест» (Р-103): OK — заказ заведён; INVALID_CREDENTIALS — InvalidLogin, неверные креды
-// компании; REJECTED — ответ без заказа; UNREACHABLE — нет ответа или 5xx с пустым телом: о терминале
-// это не говорит ничего, за «неверный пароль» его не выдавать.
+// UNREACHABLE — провайдер не ответил или вернул пустой 5xx. Не выдавать это за неверный пароль.
 public record TerminalCheckResult(Outcome outcome, String providerErrorCode, String providerMessage) {
 
     public enum Outcome {

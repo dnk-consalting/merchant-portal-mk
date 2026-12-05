@@ -42,8 +42,7 @@ public class Transaction {
     @JoinColumn(name = "link_id", nullable = false)
     private PaymentLink link;
 
-    // Номер платежа у мерчанта — наш случайный UUID на каждую попытку; уходит провайдеру при заведении
-    // заказа и служит ключом страницы возврата. Не путать с merchantRid — мерчантом у провайдера (Р-69).
+    // Наш случайный номер попытки оплаты, ключ страницы возврата. Не путать с merchantRid — мерчантом у провайдера.
     @Column(name = "rid_by_merchant", nullable = false)
     private UUID ridByMerchant;
 
@@ -60,8 +59,7 @@ public class Transaction {
     @Builder.Default
     private BigDecimal refundedAmount = BigDecimal.ZERO;
 
-    // Списано с карты; amount остаётся авторизованной суммой (P0-8). @Builder.Default не ставить:
-    // null значит «списания не было», и так его читает потолок возврата (refundableBase).
+    // Сколько списано. @Builder.Default не ставить: null значит «списания не было», от этого зависит потолок возврата.
     @Column(name = "captured_amount")
     private BigDecimal capturedAmount;
 
@@ -87,12 +85,11 @@ public class Transaction {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
-    // Когда сверка последний раз брала строку в пакет (Р-110); пишет только её отметка.
+    // Когда сверка последний раз брала эту строку. Больше никто сюда не пишет.
     @Column(name = "last_reconciled_at")
     private Instant lastReconciledAt;
 
-    // Плательщик отправил карту: у провайдера есть запись операции по заказу (Р-128). Ставит опрос
-    // статуса и не снимает — шаг «начата оплата» воронки ссылок.
+    // Плательщик отправил карту. Отметка не снимается.
     @Column(name = "card_submitted", nullable = false)
     private boolean cardSubmitted;
 }

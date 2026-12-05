@@ -8,8 +8,7 @@ import java.io.IOException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-// Пишет отложенные записи журнала (AuditOutbox), когда запрос отработал и его транзакции закрыты:
-// соединение из пула к этому моменту отдано. Каждая запись сама ловит и репортит свою ошибку.
+// Пишем после запроса, когда его соединение уже вернулось в пул.
 @Component
 public class AuditOutboxFilter extends OncePerRequestFilter {
 

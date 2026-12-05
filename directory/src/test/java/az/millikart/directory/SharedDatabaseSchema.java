@@ -12,10 +12,7 @@ import liquibase.database.DatabaseFactory;
 import liquibase.database.jvm.JdbcConnection;
 import liquibase.resource.DirectoryResourceAccessor;
 
-// Прогоняет changelog чужого сервиса на базе, которой владеют тесты этого модуля: общая база есть
-// только в проде, а каждый модуль поднимает свою H2, и чужих таблиц, которые directory читает и пишет
-// (payment_links pbl, слепки provider_* ecom), в его тестах просто нет. Changelog читается по пути из
-// исходников сервиса, а не с classpath: переименованная там колонка должна ломать тесты, а не прод.
+// Создаёт таблицы других сервисов их настоящими миграциями: переименованная там колонка должна ломать тесты.
 final class SharedDatabaseSchema {
 
     private static final String CHANGELOG = "db/changelog/db.changelog-master.xml";
@@ -23,13 +20,11 @@ final class SharedDatabaseSchema {
     private SharedDatabaseSchema() {
     }
 
-    // Создаёт payment_links, transactions и остальную схему pbl.
     static void applyPblChangelog(Connection connection) throws Exception {
         applyChangelog(connection, "pbl");
     }
 
-    // Создаёт слепки ecom — provider_terminals и provider_logins. Идёт после directory, как в проде (AGENTS §4):
-    // terminals ecom дополняет, но не создаёт.
+    // Запускать после directory: ecom дополняет terminals, но не создаёт.
     static void applyEcomChangelog(Connection connection) throws Exception {
         applyChangelog(connection, "ecom");
     }
@@ -48,9 +43,7 @@ final class SharedDatabaseSchema {
         }
     }
 
-    // Поднимается от рабочего каталога (под Gradle это каталог модуля) до того, где лежат исходники
-    // всех модулей. Маркером служит сама раскладка модулей, а не settings.gradle: у каждого модуля
-    // остался свой settings.gradle с времён отдельного проекта, и он совпадёт уровнем раньше.
+    // Корень ищем по каталогам модулей, а не по settings.gradle: он есть и внутри модулей.
     static Path repositoryRoot() {
         Path current = Path.of("").toAbsolutePath();
         while (current != null) {

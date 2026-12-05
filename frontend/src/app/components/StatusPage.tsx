@@ -8,13 +8,12 @@ interface StatusPageProps {
   code: React.ReactNode;
   title: string;
   text: string;
-  /** Техническая подробность (текст ошибки) — мелко, под основным текстом. */
+  /** Текст ошибки мелко, под основным текстом. */
   detail?: string;
-  /** Чем заменить переход на главную (например, полной перезагрузкой после деплоя). */
+  /** Своё действие вместо перехода на главную, например перезагрузка страницы. */
   onHome?: () => void;
 }
 
-/** Страница-заглушка для «нет доступа», «не найдено» и ошибок рендера. */
 export const StatusPage: React.FC<StatusPageProps> = ({ code, title, text, detail, onHome }) => {
   const navigate = useNavigate();
   const { tObj } = useLanguage();

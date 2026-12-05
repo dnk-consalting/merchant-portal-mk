@@ -12,15 +12,13 @@ public enum TransactionStatus {
     PARTIALLY_REFUNDED,
     REFUNDED;
 
-    // Единственный ответ на «платёж состоялся»: счётчик, lastPaidAt, слоты, maxPayments (Р-49). Не
-    // сужать до SUCCESS: возврат освободит слот, и ссылка с лимитом 3 соберёт 4. AUTHORIZED вне набора
-    // намеренно — холд не взятые деньги, слот он занимает по P1-6.
+    // Платёж состоялся. Не сужать до SUCCESS: возврат освободил бы место, и ссылку оплатили бы лишний раз. Холда здесь
+    // нет: деньги ещё не взяты.
     public static final Set<TransactionStatus> PAID_STATUSES =
             Collections.unmodifiableSet(EnumSet.of(SUCCESS, REFUNDED, PARTIALLY_REFUNDED));
 
-    // Слот ссылки: PAID_STATUSES и AUTHORIZED — будущий платёж (P1-6). Им считают открытие и нижнюю границу
-    // maxPayments (MAXPAY-HOLDS); выводится из PAID_STATUSES, а не перечисляется заново: разъедутся наборы —
-    // одноразовую ссылку с живым холдом откроют повторно, а лимит опустят ниже холда.
+    // Что занимает место в лимите ссылки. Строить из PAID_STATUSES: если наборы разойдутся, ссылку с холдом откроют
+    // ещё раз.
     public static final Set<TransactionStatus> SLOT_OCCUPYING_STATUSES = slotOccupying();
 
     private static Set<TransactionStatus> slotOccupying() {

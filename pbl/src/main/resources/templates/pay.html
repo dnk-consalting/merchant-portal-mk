@@ -4,22 +4,19 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ödəniş · Payment</title>
-    <!--
-      Messenger previews read this page (Р-143). The card shows the merchant only: no amount, no description,
-      the preview is cached on the messenger's servers.
-    -->
+    <!-- Эту страницу читают превью мессенджеров: сумму и описание сюда не добавлять. -->
     <meta property="og:title"
           th:content="${page != null and !#strings.isEmpty(page.merchantName) ? page.merchantName : 'Ödəniş · Payment'}">
     <meta property="og:description" content="Ödəniş linki · Payment link">
     <meta name="description" content="Ödəniş linki · Payment link">
-    <!-- The address is the only key to this link: never send it to the font host or anyone else. -->
+    <!-- Адрес — единственный ключ к ссылке: никуда его не отправлять. -->
     <meta name="referrer" content="no-referrer">
     <meta name="robots" content="noindex, nofollow">
     <link th:replace="~{redirect :: icon}">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
     <style th:replace="~{redirect :: styles}"></style>
     <style>
-        /* The shared styles push the amount to the right on wide screens - that is the receipt layout. */
+        /* На широком экране общие стили сдвигают сумму вправо, здесь это не нужно. */
         .pay-card .receipt-amount-section {
             text-align: center;
             margin: 20px 0 24px;
@@ -60,10 +57,7 @@
 </head>
 <body>
 
-<!--
-  Read-only page (Р-143): showing it creates no order and changes nothing. Only the button below - a POST to
-  this same address - starts the payment.
--->
+<!-- Страница только показывает ссылку. Оплату начинает кнопка. -->
 <div class="container">
 
     <div class="card pay-card" th:if="${page != null}">
@@ -89,7 +83,7 @@
             </div>
         </div>
 
-        <!-- No action: the form posts to the address it was opened from. -->
+        <!-- Без action форма уходит на тот же адрес. -->
         <form class="pay-form" method="post">
             <button class="btn btn-primary" type="submit">Ödə · Pay</button>
         </form>
@@ -98,10 +92,7 @@
         <p class="en">You will enter your card details on the bank's secure payment page.</p>
     </div>
 
-    <!--
-      The Pay button was refused (PayerErrorPageConverter): an earlier payment of this link is still open, or the
-      link is busy. "Back" is a GET of this same address - the link page again.
-    -->
+    <!-- Оплата уже идёт или ссылка занята. -->
     <div class="card pay-card" th:if="${page == null and failure == 'BUSY'}">
         <div th:replace="~{redirect :: brand}"></div>
 
@@ -118,7 +109,7 @@
         <a class="btn btn-secondary" href="">Geri · Back</a>
     </div>
 
-    <!-- The Pay button was refused by the acquirer, or something failed on our side - nothing was paid -->
+    <!-- Отказ эквайера или сбой: оплаты не было. -->
     <div class="card pay-card" th:if="${page == null and failure == 'FAILED'}">
         <div th:replace="~{redirect :: brand}"></div>
 
@@ -133,7 +124,7 @@
         <a class="btn btn-secondary" href="">Geri · Back</a>
     </div>
 
-    <!-- No such link or it cannot be paid now - one answer for both, the page does not tell which -->
+    <!-- Ссылки нет или её нельзя оплатить: ответ один, чтобы не выдавать причину. -->
     <div class="card pay-card" th:if="${page == null and failure != 'BUSY' and failure != 'FAILED'}">
         <div th:replace="~{redirect :: brand}"></div>
 

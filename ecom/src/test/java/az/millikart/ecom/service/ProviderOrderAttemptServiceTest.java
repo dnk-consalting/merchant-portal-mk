@@ -10,8 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-// Решение 6 к MONEY-ACTIONS-ALL: неизвестный исход снимается сам, только когда выписка показывает ту самую
-// операцию — одобренную, того же вида и суммы и не раньше отправки. Иначе это чужая операция, а запрет держится.
+// Неизвестный исход снимает только та самая операция: одобренная, того же вида и суммы, не раньше отправки.
 class ProviderOrderAttemptServiceTest {
 
     private static final Instant SENT = Instant.parse("2026-10-05T10:00:00Z");
@@ -20,7 +19,7 @@ class ProviderOrderAttemptServiceTest {
     void anApprovedRefundOfTheSameAmountAfterTheAttempt_isTheAttempt() {
         assertTrue(ProviderOrderAttemptService.seenInStatement(refundAttempt(),
                 List.of(operation("REFUND", "Approved", SENT.plusSeconds(20), "25.00"))));
-        // Часы шлюза могут отставать от наших — минута допуска.
+        // Часы шлюза могут отставать от наших, допуск — минута.
         assertTrue(ProviderOrderAttemptService.seenInStatement(refundAttempt(),
                 List.of(operation("REFUND", "Approved", SENT.minusSeconds(30), "25.00"))));
     }

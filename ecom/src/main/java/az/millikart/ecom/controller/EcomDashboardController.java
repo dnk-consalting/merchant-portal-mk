@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// Сводка главной (Р-91): под префиксом /api/v1/ecom, который прокси Vite и nginx уже ведут в этот сервис.
 @RestController
 @RequestMapping("/api/v1/ecom/dashboard")
 public class EcomDashboardController {

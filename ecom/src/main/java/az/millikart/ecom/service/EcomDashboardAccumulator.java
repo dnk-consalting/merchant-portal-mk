@@ -19,8 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-// Строки одного заказа идут подряд (поток сортируется по o.id), иначе заказ посчитается дважды. Деньги и
-// статус — EcomOrderAssembler.money: так цифры главной сходятся с вкладкой E-commerce (Р-91).
+// Строки одного заказа должны идти подряд, иначе он посчитается дважды. Деньги — по тем же правилам, что в выписке.
 final class EcomDashboardAccumulator implements Consumer<TxpgStatementRow> {
 
     static final int TOP_TERMINALS = 5;
@@ -63,7 +62,7 @@ final class EcomDashboardAccumulator implements Consumer<TxpgStatementRow> {
         return result;
     }
 
-    // Все сутки [from, to) в поясе отчёта, по каждой валюте периода: пропуск дня читался бы как «данных нет».
+    // Все дни периода: пропуск выглядел бы как «данных нет».
     List<DailyTotal> dailyTotals(Instant from, Instant to) {
         closeOrder();
         LocalDate first = from.atZone(zone).toLocalDate();
@@ -82,7 +81,7 @@ final class EcomDashboardAccumulator implements Consumer<TxpgStatementRow> {
         return result;
     }
 
-    // Топ по выручке внутри каждой валюты: сравнивать манаты с евро нельзя.
+    // Топ внутри каждой валюты: манаты с евро не сравнить.
     List<RankedTerminal> topTerminals() {
         closeOrder();
         Map<String, List<Map.Entry<TerminalKey, Totals>>> byCurrency = new LinkedHashMap<>();

@@ -9,8 +9,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-// Только cron-триггер: логика — в RefreshTokenService.deleteExpired, MfaService.deleteExpiredChallenges (Р-141) и
-// PasswordResetService.deleteExpired (Р-144), тесты зовут их без расписания.
 @Component
 @ConditionalOnProperty(name = "auth.refresh.cleanup-enabled", havingValue = "true", matchIfMissing = true)
 public class RefreshTokenCleanupScheduler {

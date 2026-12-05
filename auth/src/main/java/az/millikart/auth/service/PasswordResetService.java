@@ -18,14 +18,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Восстановление пароля по почте (Р-144): настройки, ссылки и частота писем. Порядок проверок и смена пароля —
-// в AuthService, письма — PasswordResetMailer.
 @Service
 public class PasswordResetService {
 
     private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
 
-    // 256 бит, как у refresh-токена и шага входа.
+    // 256 бит, как у refresh-токена.
     private static final int TOKEN_BYTES = 32;
     private static final int MAX_TRACKED = 100_000;
 
@@ -37,7 +35,7 @@ public class PasswordResetService {
     private final String portalBaseUrl;
     private final PasswordResetTokenRepository tokens;
     private final SecureRandom random = new SecureRandom();
-    // Счётчики в памяти, как у лимита входа (Р-27): строка в базу на каждый запрос сделала бы защиту нагрузкой.
+    // В памяти: запись в базу на каждый запрос сама создала бы нагрузку.
     private final Cache<String, Boolean> recentLogins;
     private final Cache<String, Integer> requestsByAddress;
 
@@ -57,7 +55,7 @@ public class PasswordResetService {
         if (addressLimit < 1) {
             throw new IllegalStateException("auth.password-reset.address-limit must be at least 1, got " + addressLimit);
         }
-        // Включённый сброс без почты не отказывал бы, а молча не слал писем — поэтому отказ на старте.
+        // Без почты письма молча не уходили бы, поэтому сервис не запускаем.
         if (enabled) {
             requireSet("MAIL_HOST (spring.mail.host)", mailHost);
             requireSet("MAIL_FROM (auth.password-reset.mail-from)", mailFrom);
@@ -83,7 +81,7 @@ public class PasswordResetService {
         }
     }
 
-    // Ссылка, ушедшая в письмо; токен в базе не хранится.
+    // Сам токен в базе не хранится.
     public record IssuedLink(UUID tokenId, String url) {
 
         @Override
@@ -92,12 +90,12 @@ public class PasswordResetService {
         }
     }
 
-    // Без второго фактора сброса нет: письмо было бы единственной проверкой.
+    // Без второго фактора восстановления нет: письмо было бы единственной проверкой.
     public boolean isActive() {
         return enabled && mfaEnabled;
     }
 
-    // Выключенный сброс — 404, как несуществующий путь.
+    // Выключено — 404, как несуществующий путь.
     public void requireActive() {
         if (!isActive()) {
             throw new ResourceNotFoundException("Not found");
@@ -112,7 +110,7 @@ public class PasswordResetService {
         return linkTtl;
     }
 
-    // Запросы с адреса за окно. Значение — номер запроса: ровно на пороге вызывающий пишет журнал, один раз за окно.
+    // Номер запроса с адреса за окно: ровно на пороге пишется одна запись в журнал.
     public int countRequestFrom(String clientIp) {
         if (clientIp == null) {
             return 1;
@@ -124,12 +122,12 @@ public class PasswordResetService {
         return addressLimit;
     }
 
-    // Одно письмо на логин за resend-after. Занимается и несуществующий логин: ответ не должен их различать.
+    // Одно письмо на логин за resend-after. Несуществующий логин тоже занимаем: ответ не должен их различать.
     public boolean claimLogin(String login) {
         return recentLogins.asMap().putIfAbsent(login, Boolean.TRUE) == null;
     }
 
-    // Прежние ссылки гаснут: живой остаётся только последняя.
+    // Работает только последняя ссылка, прежние гасим.
     @Transactional
     public IssuedLink issue(UUID userId, Instant now) {
         tokens.voidAllOfUser(userId, now);
@@ -142,7 +140,7 @@ public class PasswordResetService {
                 .createdAt(now)
                 .expiresAt(now.plus(linkTtl))
                 .build());
-        // Токен — во фрагменте: браузер не шлёт его серверу, он не попадает ни в лог nginx, ни в Referer.
+        // Токен после «#»: браузер не шлёт его серверу, и он не попадёт в логи и Referer.
         return new IssuedLink(saved.getId(), portalBaseUrl + "/reset-password#token=" + token);
     }
 
@@ -153,7 +151,7 @@ public class PasswordResetService {
         return tokens.findByTokenHash(RefreshTokenService.sha256Hex(rawToken)).filter(token -> token.isLiveAt(now));
     }
 
-    // false — ссылку уже израсходовал встречный запрос или она истекла.
+    // false — ссылка использована или истекла.
     @Transactional
     public boolean consume(UUID tokenId, Instant now) {
         return tokens.markUsedIfLive(tokenId, now) == 1;

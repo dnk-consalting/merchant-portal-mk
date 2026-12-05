@@ -23,10 +23,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-// Единственная реализация AcquiringClient. Второй (стаба) в main не заводить: он ответил бы
-// «оплачено», не спросив эквайера. Тестовый двойник — в testFixtures (AGENTS.md §11). Не @Component:
-// сервисы сканируют az.millikart целиком, и бин появился бы у каждого, кто подключил модуль; объявляет его
-// сервис, который ходит к провайдеру, со своими адресами (pbl — AcquiringClientConfig).
+// Заглушку в main не заводить: она ответит «оплачено» без эквайера. @Component не ставить: бин появится у каждого
+// сервиса с этим модулем.
 public class TxpgAcquiringClient implements AcquiringClient {
 
     private static final Logger log = LoggerFactory.getLogger(TxpgAcquiringClient.class);
@@ -55,8 +53,8 @@ public class TxpgAcquiringClient implements AcquiringClient {
 
     static final String ORDER_ID_VARIABLE = "{orderId}";
 
-    // Путь с %s вместо {orderId} не ломал старт, а уводил возврат на /order/%25s/exec-tran: 400 от шлюза
-    // на каждой денежной операции (ДН-04, Р-148). Значение не секрет — его печатаем, чтобы было что чинить.
+    // С %s вместо {orderId} сервис запустился бы, но шлюз отклонял бы все возвраты и списания. Путь не секретный, его
+    // можно печатать.
     static String withOrderId(String name, String path) {
         boolean once = path != null && path.contains(ORDER_ID_VARIABLE)
                 && path.indexOf(ORDER_ID_VARIABLE) == path.lastIndexOf(ORDER_ID_VARIABLE);
@@ -79,7 +77,7 @@ public class TxpgAcquiringClient implements AcquiringClient {
         return path.indexOf('{') >= 0 || path.indexOf('}') >= 0 || path.indexOf('%') >= 0;
     }
 
-    // @Retry здесь безопасен, в отличие от денежных операций: дубль заказа остаётся неоплаченным (P0-7).
+    // Повтор безопасен: лишний заказ останется неоплаченным.
     @Override
     @CircuitBreaker(name = "acquiring")
     @Retry(name = "acquiring")
@@ -108,7 +106,7 @@ public class TxpgAcquiringClient implements AcquiringClient {
                 )
         );
 
-        // Открытие описывает одна INFO-строка OpenLinkService; здесь — только DEBUG.
+        // Только DEBUG: открытие ссылки уже пишет в лог OpenLinkService.
         log.debug("PROVIDER REQ [createEcomOrder] -> POST URL: {}, Login: {}, TerminalRid: {}, RidByMerchant: {}, Type: {}, Amount: {} {}",
                 ProviderPayloads.urlForLog(url), credentials.login(), terminalRid, ridByMerchant, typeRid,
                 order.amount(), order.currency());
@@ -127,11 +125,11 @@ public class TxpgAcquiringClient implements AcquiringClient {
 
             log.debug("PROVIDER RESP [createEcomOrder] <- SUCCESS for RidByMerchant: {}, ProviderOrderId: {}",
                     ridByMerchant, response != null && response.order() != null ? response.order().id() : "N/A");
-            // P0-9: в теле — пароль заказа; его маскирует EcomCreateOrderResponse.Order.toString().
+            // В теле пароль заказа: его прячет toString ответа.
             log.debug("PROVIDER RESP BODY [createEcomOrder]: {}", response);
             return response;
         } catch (HttpStatusCodeException e) {
-            // 4xx — ожидаемый отказ шлюза: WARN без стектрейса (Р-98). 5xx — сбой шлюза.
+            // 4xx — ожидаемый отказ, без стектрейса. 5xx — сбой шлюза.
             if (e.getStatusCode().is4xxClientError()) {
                 log.warn("PROVIDER RESP [createEcomOrder] <- REJECTED. HTTP Status: {}, Error Body: {}", e.getStatusCode(), e.getResponseBodyAsString());
             } else {
@@ -144,8 +142,7 @@ public class TxpgAcquiringClient implements AcquiringClient {
         }
     }
 
-    // Без @Retry (P0-7): на таймауте capture мог уже пройти, и повтор спишет дважды. Circuit breaker
-    // безопасен: он отказывает в новых вызовах, но не пересылает отправленный.
+    // @Retry не ставить: списание могло пройти до таймаута, и повтор спишет деньги дважды.
     @Override
     @CircuitBreaker(name = "acquiring")
     @SuppressWarnings("unchecked")
@@ -157,7 +154,7 @@ public class TxpgAcquiringClient implements AcquiringClient {
 
         Map<String, Object> tran = new HashMap<>();
         tran.put("phase", "Clearing");
-        // Без amount эквайер спишет весь холд (P0-8); phase Clearing его принимает — подтвердил MilliKart.
+        // Без amount эквайер спишет весь холд.
         tran.put("amount", formatAmount(amount));
         Map<String, Object> body = new HashMap<>();
         body.put("tran", tran);
@@ -186,7 +183,7 @@ public class TxpgAcquiringClient implements AcquiringClient {
         }
     }
 
-    // Без @Retry (P0-7): повтор после таймаута — двойной возврат.
+    // @Retry не ставить: повтор после таймаута — двойной возврат.
     @Override
     @CircuitBreaker(name = "acquiring")
     @SuppressWarnings("unchecked")
@@ -241,7 +238,7 @@ public class TxpgAcquiringClient implements AcquiringClient {
                 .buildAndExpand(providerOrderId)
                 .toUriString();
 
-        // Сверка опрашивает статус каждые 2 минуты: запрос и тело — только DEBUG.
+        // Только DEBUG: сверка опрашивает статус каждые 2 минуты.
         log.debug("PROVIDER REQ [getOrderStatus] -> GET URL: {}, ProviderOrderId: {}, Login: {}",
                 ProviderPayloads.urlForLog(url), providerOrderId, credentials.login());
 
@@ -256,15 +253,15 @@ public class TxpgAcquiringClient implements AcquiringClient {
             Map<String, Object> order = body != null && body.containsKey("order")
                     ? (Map<String, Object>) body.get("order")
                     : body;
-            // P0-9: при orderDetailLevel=2 в order лежит пароль заказа (§5.8.3) — в лог только без него.
-            // Лог после проверки errorCode: иначе отказ сначала объявится как SUCCESS.
+            // В заказе есть пароль: в лог — только без него. Писать после проверки errorCode, иначе отказ попадёт в
+            // лог как SUCCESS.
             log.debug("PROVIDER RESP [getOrderStatus] <- SUCCESS for ProviderOrderId: {}, Response: {}",
                     providerOrderId, ProviderPayloads.withoutSecrets(order));
             return order;
         } catch (BusinessException e) {
             throw e;
         } catch (HttpStatusCodeException e) {
-            // Без стектрейса: @Retry повторяет запрос, и стектрейс на каждую попытку — шум (Р-98).
+            // Без стектрейса: @Retry печатал бы его на каждой попытке.
             log.warn("PROVIDER RESP [getOrderStatus] <- FAILED for ProviderOrderId: {}. HTTP Status: {}, Error Body: {}",
                     providerOrderId, e.getStatusCode(), e.getResponseBodyAsString());
             throw acquirerError(e);
@@ -274,16 +271,14 @@ public class TxpgAcquiringClient implements AcquiringClient {
         }
     }
 
-    // Ответ провайдера и на неверный логин, и на неверный пароль компании (Р-93).
+    // Провайдер отвечает так и на неверный логин, и на неверный пароль.
     private static final String INVALID_LOGIN = "InvalidLogin";
 
-    // Не списывается: пробный заказ остаётся неоплаченным и уходит в Expired. Манат, а не копейка —
-    // чтобы проверка не упёрлась в минимальную сумму.
+    // Деньги не спишутся. Манат, а не копейка, чтобы не упереться в минимальную сумму.
     private static final BigDecimal CHECK_AMOUNT = new BigDecimal("1.00");
 
-    // Кнопка «Тест» (Р-70, Р-93). Без @Retry и @CircuitBreaker: повтор множит пробные заказы, а общий
-    // с платежами breaker закрыл бы приём платежей всем. Исходы — TerminalCheckResult (Р-103);
-    // InvalidLogin в теле читается одинаково в 2xx и в 4xx/5xx.
+    // @Retry и @CircuitBreaker не ставить: повтор создаёт лишние заказы, а общий с платежами breaker остановил бы
+    // оплату всем.
     @Override
     public TerminalCheckResult checkOrderCreation(ProviderCredentials credentials, String terminalRid) {
         String login = credentials.login();
@@ -336,8 +331,7 @@ public class TxpgAcquiringClient implements AcquiringClient {
         }
     }
 
-    // httpStatus — код ответа об ошибке, null у 2xx. Тело не JSON приходит сюда как null: сервер ответил,
-    // значит, доступен, а заказа нет.
+    // body = null — ответ не JSON: сервер доступен, но заказа нет. httpStatus у 2xx — null.
     private TerminalCheckResult classifyCheck(String login, Map<String, Object> body, Integer httpStatus) {
         Object errorCode = body == null ? null : body.get("errorCode");
         if (errorCode != null) {
@@ -381,24 +375,20 @@ public class TxpgAcquiringClient implements AcquiringClient {
         }
     }
 
-    // Строкой, как в примере Refund эквайера. toPlainString: toString при некоторых scale даёт "1E+3".
-    // UNNECESSARY намеренно — молча не округлять: три знака отсекает PaymentLinkService, здесь они — баг.
+    // toPlainString, потому что toString может дать "1E+3". Не округлять: лишние знаки здесь — ошибка в нашем коде.
     private static String formatAmount(BigDecimal amount) {
         return amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString();
     }
 
-    // Успех подтверждает только tran.match.ridByPmo (§5.5-5.7, P1-8b), а не отсутствие errorCode. Без
-    // него исход неизвестен (Р-23): 502, а не 400. Разбор защитный: кривая форма даёт «не подтверждено»,
-    // а не ClassCastException.
+    // Успех — только при ridByPmo, а не при отсутствии errorCode. Без него исход неизвестен: 502, а не 400.
     private MoneyOperationResult requireConfirmation(String action, String providerOrderId, Map<String, Object> response) {
         Map<String, Object> tran = asMap(response != null ? response.get("tran") : null);
         Map<String, Object> match = asMap(tran != null ? tran.get("match") : null);
-        // Только ProviderPayloads.scalarText — второй разбор не заводить (AGENTS.md §10).
+        // Читать только через scalarText, второй разбор не заводить.
         String ridByPmo = ProviderPayloads.scalarText(match != null ? match.get("ridByPmo") : null);
 
         if (ridByPmo == null) {
-            // Тело целиком намеренно (Р-23): если шлюз ответит не по §5.5-5.7, возвраты встанут, и по
-            // одной строке должно быть видно, чем ответ отличается.
+            // Тело пишем целиком: по нему видно, чем ответ шлюза отличается от ожидаемого.
             log.error("PROVIDER RESP [{}] <- NO CONFIRMATION for ProviderOrderId: {}. "
                             + "The response carries no tran.match.ridByPmo. Full body: {}",
                     action, providerOrderId, ProviderPayloads.withoutSecrets(response));
@@ -428,16 +418,15 @@ public class TxpgAcquiringClient implements AcquiringClient {
         return value instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
     }
 
-    // Отказ шлюза (повтор безопасен) — только errorCode в 200 и 4xx; всё прочее, включая 5xx и таймаут,
-    // — неизвестность. Дефолт «неизвестно» намеренно: неизвестность, принятая за отказ, повторяют,
-    // и возврат становится двойным (AGENTS.md §7).
+    // Отказ — только errorCode в ответе 200 и 4xx, всё остальное — «неизвестно». Иначе возврат повторят и деньги
+    // вернутся дважды.
     private RuntimeException classifyMoneyOperationFailure(String action, String providerOrderId, Exception e) {
         if (e instanceof BusinessException businessException) {
-            // 200 с errorCode (checkAndThrowIfErrorCode): шлюз отказал, операция точно не выполнена.
+            // Шлюз отказал, операция точно не выполнена.
             return businessException;
         }
         if (e instanceof PaymentOutcomeUnknownException unconfirmed) {
-            // 200 без ridByPmo (requireConfirmation): тип и текст уже нужные — не оборачивать.
+            // Исключение уже нужное, не оборачивать.
             return unconfirmed;
         }
         if (e instanceof HttpStatusCodeException httpError) {
@@ -447,15 +436,14 @@ public class TxpgAcquiringClient implements AcquiringClient {
                         action, providerOrderId, httpError.getStatusCode(), httpError.getResponseBodyAsString());
                 return new AcquirerDeclinedException("Acquirer error: " + desc);
             }
-            // 5xx: шлюз принял запрос и упал за ним. Без стектрейса — его напечатает GlobalExceptionHandler
-            // под маркером PAYMENT_OUTCOME_UNKNOWN.
+            // Шлюз принял запрос и упал. Стектрейс напечатает GlobalExceptionHandler.
             log.error("PROVIDER RESP [{}] <- OUTCOME UNKNOWN for ProviderOrderId: {}. HTTP Status: {}, Error Body: {}",
                     action, providerOrderId, httpError.getStatusCode(), httpError.getResponseBodyAsString());
             return new PaymentOutcomeUnknownException(
                     "Acquirer did not confirm the " + action + " (HTTP " + httpError.getStatusCode() + "): " + desc, httpError);
         }
         if (e instanceof ResourceAccessException) {
-            // Таймаут или обрыв: выполнил ли TXPG операцию до того, как мы перестали слушать, неизвестно.
+            // Ответа нет, но операция могла выполниться.
             log.error("PROVIDER REQ [{}] <- OUTCOME UNKNOWN for ProviderOrderId: {}. No response from the acquirer: {}",
                     action, providerOrderId, e.getMessage());
             return new PaymentOutcomeUnknownException(
@@ -478,7 +466,7 @@ public class TxpgAcquiringClient implements AcquiringClient {
         }
     }
 
-    // 4xx — шлюз отказал (AcquirerDeclinedException, breaker его не считает), 5xx — сбой шлюза.
+    // 4xx — отказ шлюза, breaker его не считает; 5xx — сбой.
     private BusinessException acquirerError(HttpStatusCodeException e) {
         String message = "Acquirer error: " + extractErrorDescription(e.getResponseBodyAsString());
         return e.getStatusCode().is4xxClientError()

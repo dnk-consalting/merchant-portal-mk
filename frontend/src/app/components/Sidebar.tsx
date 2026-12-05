@@ -39,7 +39,7 @@ interface SidebarProps {
 }
 
 interface NavItem {
-  /** Ключ группы или пункта: не зависит от языка, в отличие от подписи. */
+  /** Ключ не зависит от языка, в отличие от подписи. */
   key: string;
   label: string;
   path?: string;
@@ -59,7 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { user } = useAuth();
   const { tObj } = useLanguage();
 
-  // Роли — общие с RoleRoute (auth/routeAccess.ts); это UX, а не безопасность.
+  // Роли те же, что у маршрутов. Это только удобство, права проверяет бэкенд.
   const visible = (path: string) => canAccessPath(user?.role, path);
 
   const navItems: NavItem[] = [

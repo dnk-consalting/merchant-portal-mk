@@ -5,20 +5,19 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
-// Строка выписки — заказ со всей его историей, а не операция: у DMS-платежа операций минимум
-// две, и построчная выдача задвоила бы платёж, его сумму и пагинацию (Р-74).
+// Строка — заказ, а не операция: у DMS-платежа операций минимум две, и он бы задвоился.
 public record EcomTransactionResponse(
         String orderId,
-        // Reference id мерчанта у провайдера (Р-69).
+        // Номер мерчанта у провайдера.
         String merchantRid,
         String merchantTitle,
-        // Reference id платежа от мерчанта. Бывает пустым — ничем не подменять (Р-69).
+        // Номер платежа у мерчанта. Бывает пустым, ничем не подменять.
         String ridByMerchant,
-        // Разобранный статус (EcomStatusResolver); сырые коды заказа — рядом.
+        // Наш статус; коды провайдера — рядом.
         String status,
         String providerStatus,
         String providerPrevStatus,
-        // Сумма заказа. Списанное — capturedAmount: при частичном списании они разные.
+        // Сумма заказа. Списанное — в capturedAmount, оно может отличаться.
         BigDecimal amount,
         BigDecimal capturedAmount,
         BigDecimal refundedAmount,
@@ -28,12 +27,12 @@ public record EcomTransactionResponse(
         Instant lastOperationAt,
         String cardMask,
         String rrn,
-        // Код ответа провайдера по последней операции — только когда одобренных не было.
+        // Код ответа по последней операции, только если одобренных не было.
         String declineCode,
         List<EcomOperationResponse> operations,
-        // Кнопки возврата и списания (Р-124) — только в карточке заказа, в строках выписки null.
+        // Только в карточке заказа, в списке null.
         OperationActions actions,
-        // Заказ заведён порталом: проводит его pbl по этой операции, своих кнопок у заказа нет (Р-124).
+        // Операция портала, если заказ завёл он. Тогда возврат и списание идут через pbl.
         String portalTransactionId
 ) {
 

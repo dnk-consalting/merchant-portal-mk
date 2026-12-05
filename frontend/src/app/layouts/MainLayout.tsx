@@ -46,7 +46,7 @@ export const MainLayout: React.FC = () => {
           ml: { 
             md: desktopOpen ? `${DRAWER_WIDTH}px` : `${MINI_DRAWER_WIDTH}px` 
           },
-          mt: 8, // Height of AppBar
+          mt: 8, // Отступ под шапку.
           minHeight: '100vh',
           bgcolor: 'background.default',
           transition: (theme) => theme.transitions.create(['margin', 'width'], {

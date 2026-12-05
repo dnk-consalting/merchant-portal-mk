@@ -10,11 +10,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Пароль компании к провайдеру лежит в базе зашифрованным (Р-93). Тест сторожит три вещи: значение
-// возвращается как было, в базе нет открытого текста и повторов, а чужой ключ и порча не дают мусора.
+// Пароль к провайдеру расшифровывается как был, в базе не виден, с чужим ключом не читается.
 class CredentialCipherTest {
 
-    // Тот же ключ, что в тестовых профилях directory и pbl.
+    // Тот же ключ, что в тестах directory и pbl.
     private static final String KEY = "dGVzdC1vbmx5LWNyZWRlbnRpYWxzLWtleS0wMTIzNDU=";
     private static final String OTHER_KEY = Base64.getEncoder().encodeToString(new byte[32]);
 
@@ -25,7 +24,7 @@ class CredentialCipherTest {
         assertEquals("TerminalSys/Пароль-1234", cipher.decrypt(cipher.encrypt("TerminalSys/Пароль-1234")));
     }
 
-    // Случайный IV: одинаковые пароли двух компаний не видны в базе как одинаковые.
+    // Одинаковые пароли двух компаний в базе выглядят по-разному.
     @Test
     void samePassword_isStoredDifferentlyEachTime_andNeverInTheClear() {
         CredentialCipher cipher = new CredentialCipher(KEY);
@@ -44,7 +43,7 @@ class CredentialCipherTest {
         assertThrows(IllegalStateException.class, () -> new CredentialCipher(OTHER_KEY).decrypt(stored));
     }
 
-    // GCM проверяет тег: изменённый байт — отказ, а не другой пароль.
+    // Испорченный шифротекст даёт отказ, а не другой пароль.
     @Test
     void damagedValue_cannotBeDecrypted() {
         CredentialCipher cipher = new CredentialCipher(KEY);
@@ -57,7 +56,7 @@ class CredentialCipherTest {
         assertThrows(IllegalStateException.class, () -> cipher.decrypt("c2hvcnQ="));
     }
 
-    // Сервис не стартует без ключа AES-256: пустой, не base64, 16 и 48 байт.
+    // Без правильного ключа AES-256 сервис не стартует.
     @ParameterizedTest
     @ValueSource(strings = {"", "   ", "not-base64-!!", "eHh4eHh4eHh4eHh4eHh4eA==",
             "eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5"})

@@ -29,9 +29,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 
-// Что фильтр обещает логам. Истёкший токен — штатный поток раз в 15 минут у каждого вошедшего, и он не
-// пишется ни ERROR, ни WARN: раньше каждый давал ERROR со стектрейсом. Поддельный — WARN без стектрейса.
-// Логин вошедшего стоит в MDC ровно на время запроса: потоки контейнера переиспользуются.
+// Истёкший токен не шумит в логе, а логин пользователя не остаётся в потоке для следующего запроса.
 class JwtAuthFilterTest {
 
     private static final String SECRET = "test-only-jwt-secret-not-used-anywhere-else-0123456789";
@@ -82,8 +80,7 @@ class JwtAuthFilterTest {
         assertNull(warnings.getFirst().getThrowableProxy(), "no stack trace for a refused token");
     }
 
-    // JWT-DEFAULTS: подписанный токен без роли получал COMPANY_EMPLOYEE, без логина — имя system, которым в
-    // журнале подписаны автоматические действия. Против fail-closed (AGENTS §6): теперь такой токен — 401.
+    // Токен без роли или логина — 401: умолчание дало бы права, которых в нём нет.
     @Test
     void aSignedTokenWithoutRoleOrSubject_isRefused() throws Exception {
         for (String token : new String[] {
@@ -110,8 +107,7 @@ class JwtAuthFilterTest {
         assertNull(MDC.get(JwtAuthFilter.MDC_USER_KEY), "the login must not outlive the request on this thread");
     }
 
-    // Р-132: право на DMS-ссылки даёт только claim dmsLinks со значением true. Токен без claim (выданный до Р-132)
-    // и строка "true" права не дают: умолчание открыло бы DMS тому, кому его запретили.
+    // Право на DMS-ссылки даёт только true в токене; без поля или со строкой "true" права нет.
     @Test
     void theDmsLinksClaim_grantsTheRightOnlyWhenItIsTrue() throws Exception {
         assertTrue(principalOf(provider.generateToken("1", "head@comp1.com", "COMPANY_HEAD", "comp-01", true))
@@ -145,8 +141,7 @@ class JwtAuthFilterTest {
         return seen.get();
     }
 
-    // Статический токен даёт SYSTEM_ADMIN без пароля. Включённый флаг без значения — отказ старта:
-    // иначе пустой Bearer или любая строка совпали бы с пустым токеном.
+    // Статический токен включён, но пуст — сервис не стартует: иначе подошёл бы пустой Bearer.
     @Test
     void staticTokenEnabledWithoutAValue_refusesToStart() {
         for (String empty : new String[] {"", "   ", null}) {
@@ -154,7 +149,7 @@ class JwtAuthFilterTest {
         }
     }
 
-    // Выключенный флаг — значение токена ничего не открывает, даже если оно задано: это просто кривой JWT.
+    // При выключенном флаге статический токен не работает.
     @Test
     void staticToken_whenDisabled_isRefusedLikeAnyInvalidToken() throws Exception {
         MockHttpServletResponse response = run(filter("static-integration-token", false), "static-integration-token",
@@ -165,8 +160,7 @@ class JwtAuthFilterTest {
         assertEquals(401, response.getStatus());
     }
 
-    // Включённый флаг: верный токен — администратор без компании, неверный — 401. Ловит сравнение,
-    // пропускающее префикс или пустую строку, и компанию, подставленную статическому входу.
+    // Верный статический токен даёт администратора без компании, неверный — 401.
     @Test
     void staticToken_whenEnabled_signsInAnAdminWithoutACompany_andOnlyForTheExactValue() throws Exception {
         JwtAuthFilter filter = filter("static-integration-token", true);

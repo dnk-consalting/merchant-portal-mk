@@ -11,8 +11,8 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Component;
 
-// Таблицы чужих модулей (transactions у pbl) бывают ещё не созданы — как SharedTables в directory. Проверка —
-// в соединении текущей транзакции, а не второе соединение из пула (TABLE-CHECK-POOL); ответ не кэшируется.
+// Чужой таблицы может ещё не быть. Проверять в соединении текущей транзакции: второе из пула не брать. Ответ не
+// кэшировать.
 @Component
 public class SharedTables {
 
@@ -24,7 +24,7 @@ public class SharedTables {
         this.dataSource = dataSource;
     }
 
-    // true — таблицы точно нет. Проверить не удалось — false: запрос сам упадёт, если база правда недоступна.
+    // true — таблицы точно нет. Не удалось проверить — false: запрос сам упадёт, если база недоступна.
     public boolean missing(String table) {
         Connection connection;
         try {

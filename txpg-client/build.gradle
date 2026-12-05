@@ -1,6 +1,6 @@
 plugins {
     id 'java-library'
-    // Тестовый двойник эквайера (StubAcquiringClient) — один на все сервисы, как контейнер PostgreSQL в common.
+    // Тестовый двойник эквайера, один на все сервисы.
     id 'java-test-fixtures'
     id 'io.spring.dependency-management'
 }
@@ -12,10 +12,8 @@ dependencyManagement {
 }
 
 dependencies {
-    // Исключения в сигнатурах (BusinessException, PaymentOutcomeUnknownException), RestClient, Jackson.
     api project(':common')
-    // @CircuitBreaker и @Retry стоят на методах клиента; без AOP они молча ничего не делают. Настройки
-    // экземпляра acquiring — в application.yaml сервиса.
+    // Без AOP @CircuitBreaker и @Retry молча не работают.
     api 'org.springframework.boot:spring-boot-starter-aop'
     api 'io.github.resilience4j:resilience4j-spring-boot3:2.2.0'
 

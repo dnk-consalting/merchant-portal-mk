@@ -18,9 +18,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-// Склейка строк шлюза в заказы и деньги заказа (Р-74, Р-75, Р-77, Р-78). Главный тест — на выгрузке стенда:
-// прежний запрос складывал tranamt всех Purchase и насчитал бы 770 AZN вместо 357, а холды без
-// списания показывал успешными.
+// Главный тест — на данных стенда: ловит двойной счёт холда и списания (770 AZN вместо 357).
 class EcomOrderAssemblerTest {
 
     @Test
@@ -36,7 +34,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(Map.of("SUCCESS", 10L, "CANCELED", 4L, "AUTHORIZED", 2L), statuses);
     }
 
-    // DMS — две строки шлюза, одна строка выписки: авторизация денег не списывает, списание одно.
+    // DMS — две операции, но одна строка выписки и одно списание.
     @Test
     void dmsPayment_isOneOrderWithBothOperations_andCountsTheClearingOnce() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(
@@ -49,9 +47,8 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(order.operations().get(1).at(), order.lastOperationAt());
     }
 
-    // Р-86: на контуре из test.env DMS пишется своими типами — Authorization/Auth и Capture/Charge
-    // (заказ 1003, лог ecom 16.09.2026). Типы и фазы — оттуда; статус заказа и суммы условные: строк
-    // заказа целиком не было. До правила обе операции были UNKNOWN, заказ выходил PENDING и 0 списано.
+    // Другой словарь DMS: Authorization/Auth и Capture/Charge. Без него заказ выходил PENDING со списанием 0. Статус и
+    // суммы условные.
     @Test
     void dmsPaymentWrittenAsAuthorizationAndCapture_isReadLikeAuthAndClearing() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(
@@ -66,7 +63,7 @@ class EcomOrderAssemblerTest {
                 order.operations().stream().map(EcomOperationResponse::kind).toList());
     }
 
-    // Холд в новом словаре, который провайдер ещё не списал, читается так же, как Purchase/Auth.
+    // Несписанный холд в этом словаре читается так же, как Purchase/Auth.
     @Test
     void holdWrittenAsAuthorization_theMerchantCanStillCapture_isAuthorized() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(
@@ -77,9 +74,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(order.capturedAmount()));
     }
 
-    // Пустая фаза у операции с типом нового словаря — не списание и не холд, а UNKNOWN. Раньше здесь
-    // стоял row.phase().equals(...), и одна такая строка роняла NullPointerException всю выписку.
-    // Статус — FullyPaid провайдера (Р-92), хотя в деньги не вошло ничего.
+    // Операция с пустой фазой — UNKNOWN. Ловит NullPointerException, который ронял всю выписку.
     @Test
     void operationWithoutPhase_isUnknown_andDoesNotBreakTheStatement() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(
@@ -103,8 +98,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals("PURCHASE", order.operations().get(0).kind());
     }
 
-    // Closed после Authorized — провайдер сам снял холд, по которому не было списания. Прежний
-    // запрос показывал такой заказ успешным и с деньгами.
+    // Холд, снятый провайдером без списания, не должен выглядеть успешной оплатой.
     @Test
     void holdClosedByTheProvider_isCanceled_andCapturesNothing() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(
@@ -123,8 +117,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals("AUTHORIZED", order.status());
     }
 
-    // Мультиклиринг (провайдер, 14.09.2026): по одной авторизации несколько списаний. У 175533 это
-    // 10 и 5 при заказе на 10 — сумма показывается как есть, до суммы заказа не обрезается.
+    // По одному холду бывает несколько списаний. Сумму показываем как есть, даже больше суммы заказа.
     @Test
     void multiClearing_sumsEveryClearing() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(
@@ -134,7 +127,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals("SUCCESS", order.status());
     }
 
-    // Пустой ridByMerchant — норма для заказов, заведённых мерчантом у провайдера (Р-69).
+    // Пустой ridByMerchant — это нормально.
     @Test
     void emptyRidByMerchant_staysEmpty() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(
@@ -143,8 +136,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertNull(order.ridByMerchant());
     }
 
-    // На стенде у возврата минус (175195), но итог держится на модуле: если на другом контуре знак
-    // окажется плюсом, возвраты не должны стать списаниями.
+    // Возврат остаётся возвратом при любом знаке суммы.
     @Test
     void refund_isCountedWhicheverSignTheGatewayStoresIt() {
         for (String stored : List.of("-4", "4")) {
@@ -157,8 +149,7 @@ class EcomOrderAssemblerTest {
         }
     }
 
-    // 175195 со стенда: холд 50, снято 20, списано 30, возвращено тремя частями 5 + 20 + 5. У провайдера
-    // это Refused — «полностью возвращён», и выписка обязана сказать то же самое.
+    // Заказ 175195 со стенда: холд снят частично, списанное возвращено тремя частями — это полный возврат.
     @Test
     void threeRefundsAfterAPartialClearing_isRefunded() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(TxpgRows.refundedAfterPartialClearing()));
@@ -170,8 +161,7 @@ class EcomOrderAssemblerTest {
                 order.operations().stream().map(EcomOperationResponse::kind).toList());
     }
 
-    // Р-76: частично списанный заказ остаётся Authorized, но деньги по нему уже взяты — это не холд,
-    // а частичная оплата (Р-78).
+    // Частично списанный заказ остаётся Authorized, но это частичная оплата, а не холд.
     @Test
     void partialClearingWhileTheOrderIsStillAuthorized_isPartiallyPaid() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(
@@ -181,8 +171,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(0, new BigDecimal("30").compareTo(order.capturedAmount()));
     }
 
-    // 175164 со стенда: покупка отменена реверсалом до расчётов. Это не возврат — денег мерчант не
-    // получал, и провайдер пишет Cancelled. До Р-77 выписка показывала такой заказ «Возвращён».
+    // Заказ 175164 со стенда: отменённая покупка — отмена, а не возврат.
     @Test
     void fullReversalOfAPurchase_isCanceled_likeTheProviderCancelled() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("175164", "Cancelled",
@@ -194,8 +183,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals("REVERSAL", order.operations().get(1).kind());
     }
 
-    // Частичный реверсал покупки уменьшает списанное, а не превращается в возврат: остаётся
-    // частичная оплата.
+    // Частичная отмена покупки уменьшает списанное, это не возврат.
     @Test
     void partialReversalOfAPurchase_reducesWhatWasCaptured() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("175807", "PartPaid",
@@ -206,7 +194,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(order.refundedAmount()));
     }
 
-    // 175204 со стенда: холд снят реверсалом целиком (phase Auth, clearamt 0) — денег не было вовсе.
+    // Заказ 175204 со стенда: холд снят целиком, денег не было.
     @Test
     void reversalOfAHold_isCanceled() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("175204", "Cancelled",
@@ -216,8 +204,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(order.capturedAmount()));
     }
 
-    // 175249 со стенда: часть холда снята, остаток списан, часть списанного возвращена. Реверсал
-    // холда не трогает ни списанное, ни возвращённое.
+    // Заказ 175249 со стенда: отмена части холда не меняет ни списанное, ни возвращённое.
     @Test
     void partialReversalOfAHold_leavesTheMoneyAlone() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("175249", "Closed", "PartPaid",
@@ -229,8 +216,8 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(0, new BigDecimal("7").compareTo(order.refundedAmount()));
     }
 
-    // Все сочетания статусов из выгрузки стенда 14.09.2026 — по заказу на каждое. Расходится с кодом
-    // провайдера одно: DMS Rejected после полного возврата — в истории есть clearamt, статус по деньгам (Р-92).
+    // По заказу на каждое сочетание статусов со стенда. С провайдером расходится только DMS Rejected после полного
+    // возврата.
     @Test
     void everyProviderStatusSeenOnTheStand_mapsAsExpected() {
         Map<String, String> statuses = EcomOrderAssembler.assemble(TxpgRows.providerStatusesSeenOnTheStand()).stream()
@@ -241,7 +228,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(Map.ofEntries(
                 Map.entry("176059", "PARTIALLY_PAID 10/0"),     // PartPaid ← Preparing: оплачено 10 из 16
                 Map.entry("176001", "SUCCESS 6/0"),             // FullyPaid ← Preparing
-                Map.entry("175999", "FAILED 0/0"),              // Expired ← Preparing: в выписку не попадает (Р-71)
+                Map.entry("175999", "FAILED 0/0"),              // Expired ← Preparing: в выписку не попадает
                 Map.entry("175897", "FAILED 0/0"),              // Rejected ← Preparing
                 Map.entry("175700", "CANCELED 0/0"),            // Closed ← Authorized
                 Map.entry("175662", "SUCCESS 22/0"),            // Closed ← FullyPaid
@@ -250,13 +237,12 @@ class EcomOrderAssemblerTest {
                 Map.entry("175203", "REFUNDED 100/100"),        // Refused ← Authorized
                 Map.entry("175204", "CANCELED 0/0"),            // Cancelled ← Preparing: холд
                 Map.entry("175164", "CANCELED 0/0"),            // Cancelled ← Preparing: покупка
-                Map.entry("175378", "FAILED 0/0"),              // Rejected ← Authorized: clearamt пуст (Р-92)
+                Map.entry("175378", "FAILED 0/0"),              // Rejected ← Authorized: clearamt пуст
                 Map.entry("175246", "REFUNDED 12/12")),         // Rejected ← Refused
                 statuses);
     }
 
-    // Требование заказчика (Р-92): FullyPaid — успех, сумма не сверяется. У SMS clearamt бывает пуст,
-    // и по деньгам такой заказ выходил отменённым.
+    // FullyPaid — успех, даже если clearamt пуст: иначе SMS-заказ выходил отменённым.
     @Test
     void singleMessageFullyPaid_isSuccess_evenWithoutClearAmount() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("176100", "FullyPaid",
@@ -266,7 +252,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(order.capturedAmount()));
     }
 
-    // Списано меньше суммы заказа, но провайдер пишет FullyPaid — это успех, а не частичная оплата (Р-92).
+    // Списано меньше суммы заказа, но у провайдера FullyPaid — это успех.
     @Test
     void singleMessageFullyPaid_isSuccess_evenForLessThanTheOrder() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("176101", "FullyPaid",
@@ -276,7 +262,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(0, new BigDecimal("8").compareTo(order.capturedAmount()));
     }
 
-    // DMS с FullyPaid, в выписке которого нет списания, — тоже успех: статус провайдера важнее истории.
+    // DMS с FullyPaid без списания в истории — тоже успех.
     @Test
     void holdOrderFullyPaid_isSuccess_evenWithoutACapture() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("176102", "FullyPaid",
@@ -286,8 +272,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(order.capturedAmount()));
     }
 
-    // DMS, у которого clearamt пуст на всех операциях: по деньгам вышло бы «отменён», провайдер пишет
-    // Refused — показывается его статус (Р-92).
+    // У DMS без clearamt берётся статус провайдера, а не «отменён».
     @Test
     void holdOrderWithoutClearAmounts_takesTheProviderStatus() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("176103", "Refused",
@@ -299,7 +284,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(order.refundedAmount()));
     }
 
-    // SMS читается только по статусу провайдера: Rejected после возврата — отказ, как у провайдера (Р-92).
+    // SMS — только по статусу провайдера: Rejected после возврата — отказ.
     @Test
     void singleMessageOrder_takesTheProviderStatus_overTheMoney() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("176104", "Rejected",
@@ -309,7 +294,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertEquals(0, new BigDecimal("12").compareTo(order.refundedAmount()));
     }
 
-    // Контракт (§5.8.8): отрицательный clearAmount — возврат или реверсал, даже без voidkind.
+    // Отрицательный clearAmount — возврат или отмена, даже без voidkind.
     @Test
     void negativeClearingWithoutVoidKind_isReadAsARefund() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("175803", "PartPaid",
@@ -338,8 +323,7 @@ class EcomOrderAssemblerTest {
         Assertions.assertNull(order.declineCode());
     }
 
-    // Одобренная операция незнакомого вида видна в истории, но не в деньгах — и заказ не выдаётся
-    // за неуспешный: платёж с новым кодом провайдера мог и пройти. Статус — FullyPaid провайдера (Р-92).
+    // Незнакомая одобренная операция видна в истории, но не в деньгах, и заказ не считается неуспешным.
     @Test
     void approvedButUnknownOperation_isShownButNotCounted_andNotReportedAsFailed() {
         EcomTransactionResponse order = onlyOrder(EcomOrderAssembler.assemble(order("175806", "FullyPaid", "Preparing",
@@ -362,7 +346,7 @@ class EcomOrderAssemblerTest {
                 order.operations().stream().map(EcomOperationResponse::kind).toList());
     }
 
-    // Страница отсортирована запросом от новых заказов к старым — склейка этот порядок не ломает.
+    // Порядок от новых заказов к старым сохраняется.
     @Test
     void ordersKeepTheOrderOfTheQuery() {
         List<EcomTransactionResponse> orders = EcomOrderAssembler.assemble(TxpgRows.testStandExport());

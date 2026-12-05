@@ -78,23 +78,15 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// P0-7 + P0-8 + P1-8b: capture и refund не должны списать или выплатить дважды при сбоях шлюза,
-// частичный capture не должен становиться способом вернуть неснятые деньги, а операция считается
-// выполненной только после подтверждения эквайера. StubAcquiringClient всегда отвечает успехом и
-// FullyPaid — поэтому здесь провайдер это @MockBean и каждый тест сам диктует ответ эквайера.
-//
-// На настоящей PostgreSQL, а не на H2: почти всё, что здесь проверяется, лежит в
-// `provider_response` — колонке типа jsonb. След возврата, метка списания и история операции
-// читаются и пишутся через неё, а у H2 под `@JdbcTypeCode(SqlTypes.JSON)` свой тип со своим
-// поведением. Сюда же суммы: точность BigDecimal при частичном списании — вопрос к настоящему
-// numeric, а не к его эмуляции.
+// Сбой шлюза не должен списать или вернуть деньги дважды. Нужна настоящая PostgreSQL: в H2 jsonb и numeric ведут себя
+// иначе.
 @PostgresIntegrationTest
 class MoneyOperationsIntegrationTest {
 
     private static final int TERMINAL_ID = 123456789;
     private static final BigDecimal AMOUNT = new BigDecimal("100.00");
 
-    // Фикстуры P0-8: авторизовано 1500, снято 500 — пара, на которой раньше возвращалось 1500.
+    // Холд больше списанного: вернуть можно только списанное.
     private static final BigDecimal AUTHORIZED_AMOUNT = new BigDecimal("1500.00");
     private static final BigDecimal CAPTURED_AMOUNT = new BigDecimal("500.00");
 
@@ -137,7 +129,6 @@ class MoneyOperationsIntegrationTest {
     @MockBean
     private AcquiringClient acquiringClient;
 
-    // COMPANY_HEAD владеет test-company, ему разрешены и capture, и refund.
     private String headToken;
 
     @BeforeEach
@@ -158,10 +149,9 @@ class MoneyOperationsIntegrationTest {
                 "head-user", "head-user@test.com", "COMPANY_HEAD", "test-company");
     }
 
-    // --- capture --------------------------------------------------------------------------
+    // --- Списание ---
 
-    // Главный тест против двойного списания: SUCCESS раньше принимался на вход completeDms, и одну
-    // авторизацию можно было снимать снова и снова. Провайдера не должны даже дёрнуть.
+    // Защита от двойного списания: по списанной операции эквайера даже не вызываем.
     @Test
     void completeDms_alreadyCaptured_returns400() throws Exception {
         Transaction captured = transaction("DONE", TransactionStatus.SUCCESS);
@@ -175,8 +165,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(TransactionStatus.SUCCESS, statusOf(captured));
     }
 
-    // PENDING нельзя отвергать сразу: страница плательщика опрашивает эквайера ровно один раз
-    // (P0-2), поэтому холд, поставленный после опроса, у нас всё ещё PENDING. Один опрос решает.
+    // Холд мог появиться после последней проверки, поэтому PENDING сначала уточняем у эквайера.
     @Test
     void completeDms_pendingButAuthorizedAtProvider_succeeds() throws Exception {
         Transaction pending = transaction("LATE-HOLD", TransactionStatus.PENDING);
@@ -192,11 +181,10 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(TransactionStatus.SUCCESS, statusOf(pending));
     }
 
-    // У эквайера всё ещё не авторизовано: отказ, клиринг не отправляем.
     @Test
     void completeDms_stillPendingAtProvider_returns400() throws Exception {
         Transaction pending = transaction("NO-HOLD", TransactionStatus.PENDING);
-        // "Preparing" — заказ есть, но карту так и не ввели.
+        // Preparing — карту ещё не ввели.
         when(acquiringClient.getOrderStatus(anyString(), anyString(), any()))
                 .thenReturn(Map.of("status", "Preparing"));
 
@@ -208,7 +196,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(TransactionStatus.PENDING, statusOf(pending));
     }
 
-    // Оборванный capture мог уже пройти. 502 говорит об этом; 400 позвал бы мерчанта повторить.
+    // После таймаута списание могло пройти: 502, а не 400, чтобы мерчант не повторил его.
     @Test
     void completeDms_providerTimeout_returns502AndKeepsStatus() throws Exception {
         Transaction authorized = transaction("HOLD", TransactionStatus.AUTHORIZED);
@@ -225,10 +213,9 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(PaymentLinkStatus.ACTIVE, linkStatusOf(authorized));
     }
 
-    // --- P0-8: частичный capture -----------------------------------------------------------
+    // --- Частичное списание ---
 
-    // Запрос capture раньше шёл вообще без суммы, поэтому эквайер всегда снимал весь холд, а API
-    // при этом принимал — и возвращал — меньшую цифру.
+    // Без суммы в запросе эквайер спишет весь холд.
     @Test
     void completeDms_partialAmount_isSentToAcquirer() throws Exception {
         Transaction authorized = dmsTransaction("PARTIAL", TransactionStatus.AUTHORIZED, AUTHORIZED_AMOUNT, null);
@@ -244,7 +231,7 @@ class MoneyOperationsIntegrationTest {
                 "the acquirer must receive the requested 500, not the authorized 1500, got: " + sent.getValue());
     }
 
-    // amount хранит авторизованную цифру — это запись о том, что было захолдировано.
+    // В amount остаётся сумма холда.
     @Test
     void completeDms_partialAmount_isStoredAsCapturedAmount() throws Exception {
         Transaction authorized = dmsTransaction("PARTIAL-STORE", TransactionStatus.AUTHORIZED, AUTHORIZED_AMOUNT, null);
@@ -263,7 +250,6 @@ class MoneyOperationsIntegrationTest {
                 "a partial capture still settles the transaction; there is no PARTIALLY_CAPTURED state");
     }
 
-    // Снять больше, чем захолдировано, нельзя; отказываем здесь, а не отдаём это шлюзу.
     @Test
     void completeDms_amountAboveAuthorized_returns400() throws Exception {
         Transaction authorized = dmsTransaction("ABOVE", TransactionStatus.AUTHORIZED, AUTHORIZED_AMOUNT, null);
@@ -277,8 +263,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertNull(reload(authorized).getCapturedAmount());
     }
 
-    // Деньги нельзя молча округлять по дороге к шлюзу, поэтому третий знак отвергается на границе,
-    // а не доезжает до RoundingMode.UNNECESSARY внутри клиента.
+    // Третий знак после точки — отказ: округлять деньги молча нельзя.
     @Test
     void completeDms_amountWithThreeDecimals_returns400() throws Exception {
         Transaction authorized = dmsTransaction("SCALE", TransactionStatus.AUTHORIZED, AUTHORIZED_AMOUNT, null);
@@ -291,7 +276,6 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(TransactionStatus.AUTHORIZED, statusOf(authorized));
     }
 
-    // Регресс-сторож обычного пути: снимаем весь холд, больше ничего не меняется.
     @Test
     void completeDms_fullAmount_stillWorks() throws Exception {
         Transaction authorized = dmsTransaction("FULL", TransactionStatus.AUTHORIZED, AUTHORIZED_AMOUNT, null);
@@ -310,11 +294,9 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(0, AUTHORIZED_AMOUNT.compareTo(captured.getCapturedAmount()));
     }
 
-    // --- refund ---------------------------------------------------------------------------
+    // --- Возврат ---
 
-    // Главный тест против двойного возврата. Мерчанту говорят "исход неизвестен" (502), а не "не
-    // получилось" (400), и локально ничего не сдвинулось — записанная сумма возврата не может
-    // разъехаться с тем, что эквайер реально выплатил.
+    // Защита от двойного возврата: после таймаута исход неизвестен — 502, а сумма возврата у нас не меняется.
     @Test
     void refund_providerTimeout_returns502AndKeepsRefundedAmount() throws Exception {
         Transaction settled = transaction("PAID", TransactionStatus.SUCCESS);
@@ -332,7 +314,7 @@ class MoneyOperationsIntegrationTest {
                 "an unconfirmed refund must not be recorded locally");
     }
 
-    // Определённый отказ шлюза остаётся простым 400: ничего не сдвинулось, повтор безопасен.
+    // Явный отказ шлюза — 400: деньги не двигались, повторять можно.
     @Test
     void refund_providerRejects_returns400() throws Exception {
         Transaction settled = transaction("PAID", TransactionStatus.SUCCESS);
@@ -348,8 +330,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(untouched.getRefundedAmount()));
     }
 
-    // Р-93: к провайдеру ходят с кредами компании терминала. Их нет — отказ 400 до провайдера, а не 502:
-    // деньги не двигались, и «исход неизвестен» здесь был бы неправдой.
+    // Без логина и пароля компании к провайдеру не идём: деньги не двигались, поэтому 400, а не 502.
     @Test
     void refundAndCapture_companyWithoutCredentials_return400BeforeTheProvider() throws Exception {
         Transaction settled = transaction("NO-CREDS-PAID", TransactionStatus.SUCCESS);
@@ -368,7 +349,6 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(reload(settled).getRefundedAmount()));
     }
 
-    // Возврат уходит провайдеру с расшифрованными кредами компании, а не терминала (Р-93).
     @Test
     void refund_isSentWithTheCompanyCredentials() throws Exception {
         Transaction settled = transaction("COMPANY-CREDS", TransactionStatus.SUCCESS);
@@ -382,9 +362,7 @@ class MoneyOperationsIntegrationTest {
                 any());
     }
 
-    // Выдуманный номер возврата, которого нет ни в одной системе, хуже, чем никакого. Эквайер
-    // подтвердил (ridByPmo есть), но tranActionId не прислал: refundId остаётся пустым,
-    // подтверждение несёт acquirerReference.
+    // Если эквайер не прислал номер возврата, выдумывать его нельзя.
     @Test
     void refund_providerReturnsNoTranActionId_responseHasNullRefundId() throws Exception {
         Transaction settled = transaction("PAID", TransactionStatus.SUCCESS);
@@ -403,9 +381,8 @@ class MoneyOperationsIntegrationTest {
                 "refundId must stay empty rather than be fabricated, got: " + refundId);
     }
 
-    // --- P1-8b: подтверждение эквайера сохраняется, его отсутствие останавливает операцию ----
+    // --- Подтверждение эквайера ---
 
-    // Подтверждённый возврат отдаёт ссылку эквайера и оставляет след в providerResponse.
     @Test
     void refund_confirmed_reportsAcquirerReferenceAndRecordsTheRefund() throws Exception {
         Transaction settled = transaction("PAID", TransactionStatus.SUCCESS);
@@ -428,8 +405,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals("40.00", record.get("amount"));
         Assertions.assertNotNull(record.get("at"));
 
-        // Р-89: тот же возврат строкой — по её времени сводка главной вычитает возвраты периода.
-        // Время то же, что в свидетельстве: сводка и история операции не расходятся.
+        // По этой строке сводка вычитает возвраты, поэтому время должно совпадать с историей операции.
         List<TransactionRefund> rows = transactionRefundRepository.findByTransactionIdOrderByRefundedAtAsc(settled.getId());
         Assertions.assertEquals(1, rows.size(), "one confirmed refund, one row: " + rows);
         Assertions.assertEquals(0, new BigDecimal("40.00").compareTo(rows.getFirst().getAmount()));
@@ -437,7 +413,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(Instant.parse((String) record.get("at")), rows.getFirst().getRefundedAt());
     }
 
-    // Частичные возвраты накапливаются: два возврата — две записи, у каждой свои идентификаторы.
+    // Второй возврат не должен затирать запись о первом.
     @Test
     void refund_twoPartialRefunds_recordsBothWithDistinctIdentifiers() throws Exception {
         Transaction settled = transaction("PAID", TransactionStatus.SUCCESS);
@@ -469,9 +445,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(0, new BigDecimal("50.00").compareTo(reloaded.getRefundedAmount()));
     }
 
-    // Эквайер ответил 200, но без tran.match.ridByPmo: клиент превращает это в
-    // PaymentOutcomeUnknownException (Р-23), мерчант видит 502 и локально ничего не двигается —
-    // деньги могли уйти обратно, а могли и нет, и записанный возврат был бы догадкой.
+    // Без подтверждения эквайера возврат не записываем: неизвестно, ушли ли деньги.
     @Test
     void refund_providerAnswersWithoutConfirmation_returns502AndKeepsRefundedAmount() throws Exception {
         Transaction settled = transaction("PAID", TransactionStatus.SUCCESS);
@@ -491,7 +465,7 @@ class MoneyOperationsIntegrationTest {
                 "an unconfirmed refund must not reach the dashboard either");
     }
 
-    // То же для capture: 502, статус остаётся AUTHORIZED, снятое никуда не записывается.
+    // Без подтверждения эквайера списание тоже не записываем.
     @Test
     void completeDms_providerAnswersWithoutConfirmation_returns502AndKeepsStatus() throws Exception {
         Transaction authorized = transaction("HOLD", TransactionStatus.AUTHORIZED);
@@ -511,8 +485,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(PaymentLinkStatus.ACTIVE, linkStatusOf(authorized));
     }
 
-    // Подтверждённый capture оставляет след в mpCapture. Мерчант шлёт голое 500 (scale 0), а в
-    // записи стоит "500.00" — та же цифра, что ушла эквайеру, а не scale из JSON мерчанта.
+    // Записываем ту сумму, что ушла эквайеру: "500.00", а не 500 из запроса.
     @Test
     void completeDms_confirmed_recordsCaptureEvidence() throws Exception {
         Transaction authorized = dmsTransaction("CAP-EVIDENCE", TransactionStatus.AUTHORIZED, AUTHORIZED_AMOUNT, null);
@@ -532,15 +505,13 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals("AC-CAP", record.get("approvalCode"));
         Assertions.assertEquals("500.00", record.get("amount"));
         Assertions.assertNotNull(record.get("at"));
-        // Сырое тело по-прежнему домешивается, как и раньше.
+        // Ответ эквайера тоже сохраняется.
         Assertions.assertTrue(captured.getProviderResponse().containsKey("tran"));
     }
 
-    // --- P0-8: потолок возврата следует за снятой суммой ------------------------------------
+    // --- Сколько можно вернуть ---
 
-    // Главный тест этого изменения. Авторизовано 1500, снято 500, остальная 1000 со счёта не
-    // уходила. С потолком по amount — как было раньше — возврат 501 проходит и выплачивает деньги,
-    // которые никогда не списывались.
+    // Вернуть можно только списанное, а не всю сумму холда: иначе выплатим деньги, которых не брали.
     @Test
     void refund_afterPartialCapture_cannotExceedCapturedAmount() throws Exception {
         Transaction captured = dmsTransaction("PARTIAL-PAID", TransactionStatus.SUCCESS,
@@ -556,7 +527,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(untouched.getRefundedAmount()));
     }
 
-    // Вернуть всё, что реально было списано, — это полный возврат, а не частичный.
+    // Возвращено всё списанное — это полный возврат, даже если холд был больше.
     @Test
     void refund_afterPartialCapture_fullCapturedAmount_marksRefunded() throws Exception {
         Transaction captured = dmsTransaction("PARTIAL-FULLBACK", TransactionStatus.SUCCESS,
@@ -572,8 +543,7 @@ class MoneyOperationsIntegrationTest {
                 "500 refunded out of 500 captured is REFUNDED, not PARTIALLY_REFUNDED");
     }
 
-    // SMS-платежи не проходят стадию capture, capturedAmount у них пуст, и потолок обязан падать
-    // обратно на авторизованную сумму. Их поведение не должно измениться совсем.
+    // У SMS-платежа нет списанной суммы, поэтому предел возврата — сумма платежа.
     @Test
     void refund_smsTransactionWithoutCapture_usesAuthorizedAmount() throws Exception {
         Transaction settled = smsTransaction("SMS-PAID", TransactionStatus.SUCCESS, AUTHORIZED_AMOUNT);
@@ -581,7 +551,6 @@ class MoneyOperationsIntegrationTest {
         when(acquiringClient.refund(anyString(), any(), any()))
                 .thenReturn(confirmed("REF-2"));
 
-        // Копейка сверх авторизованной суммы всё так же отвергается — потолок ровно amount.
         mockMvc.perform(refund(settled, new BigDecimal("1500.01")))
                 .andExpect(status().isBadRequest());
         verify(acquiringClient, never()).refund(anyString(), any(), any());
@@ -593,10 +562,9 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(TransactionStatus.REFUNDED, statusOf(settled));
     }
 
-    // --- DMS, списанный мимо портала (Р-139) ----------------------------------------------
+    // --- Списание мимо портала ---
 
-    // Холд списали мимо портала, и опрос застал заказ оплаченным. Раньше capturedAmount оставался пустым, потолок
-    // возврата брался от авторизации (1500 вместо 500), а полный возврат списанного давал PARTIALLY_REFUNDED.
+    // Холд списали мимо портала: вернуть можно только списанное, а не всю сумму холда.
     @Test
     void aHoldCapturedOutsideThePortal_takesTheCapturedAmountFromTheOrderHistory() throws Exception {
         Transaction held = dmsTransaction("OUTSIDE", TransactionStatus.AUTHORIZED, AUTHORIZED_AMOUNT, null);
@@ -619,9 +587,8 @@ class MoneyOperationsIntegrationTest {
         verify(acquiringClient, times(1)).refund(anyString(), any(), any());
     }
 
-    // Историю заказа прочесть не удалось — возврат закрыт до эквайера, кнопка говорит почему. «Проверить статус»
-    // дописывает сумму, когда история читается, и статус не трогает: Authorized после списания при
-    // мультиклиринге (Р-76) не откатывает SUCCESS в холд.
+    // Пока списанная сумма неизвестна, возврат закрыт. Проверка статуса дописывает её, но не превращает SUCCESS
+    // обратно в холд.
     @Test
     void aSettledDmsPaymentWithAnUnreadableCapture_isNotRefundableUntilAStatusCheckReadsIt() throws Exception {
         Transaction held = dmsTransaction("UNREADABLE", TransactionStatus.AUTHORIZED, AUTHORIZED_AMOUNT, null);
@@ -656,7 +623,7 @@ class MoneyOperationsIntegrationTest {
         verify(acquiringClient, times(3)).getOrderStatus(anyString(), anyString(), any());
     }
 
-    // Ответ эквайера по DMS, списанному мимо портала: холд и списание в order.trans[], итог заказа (§5.8.3, §5.8.8).
+    // Ответ эквайера: холд и списание, сделанное мимо портала.
     private static Map<String, Object> capturedOutsideThePortal(BigDecimal captured) {
         return Map.of(
                 "status", "FullyPaid",
@@ -669,10 +636,9 @@ class MoneyOperationsIntegrationTest {
                 "clearAmount", clearAmount, "phase", phase, "type", "Purchase", "description", "Purchase");
     }
 
-    // --- P0-7: никаких повторов на денежных операциях ---------------------------------------
+    // --- Без автоматических повторов ---
 
-    // Неудавшийся capture уходит ровно один раз. С @Retry это было бы три попытки и до трёх
-    // списаний с держателя карты на один записанный capture.
+    // Списание уходит один раз: автоматический повтор списал бы деньги ещё раз.
     @Test
     void completeDms_providerFails_isNotRetried() throws Exception {
         Transaction authorized = transaction("HOLD", TransactionStatus.AUTHORIZED);
@@ -697,9 +663,7 @@ class MoneyOperationsIntegrationTest {
         verify(acquiringClient, times(1)).refund(anyString(), any(), any());
     }
 
-    // Тесты выше идут против мока, где аспектов resilience4j нет по построению. Этот сторожит
-    // реальный клиент: @Retry допустим только на двух вызовах, повтор которых не превращается в
-    // деньги, — создание заказа (дубль неоплаченного безвреден, ridByMerchant свой) и чтение статуса.
+    // @Retry можно ставить только на создание заказа и чтение статуса: остальные повторы двигают деньги.
     @Test
     void retryIsDeclaredOnlyOnIdempotentProviderCalls() {
         Set<String> retried = Arrays.stream(TxpgAcquiringClient.class.getDeclaredMethods())
@@ -708,19 +672,17 @@ class MoneyOperationsIntegrationTest {
                 .collect(Collectors.toSet());
 
         Assertions.assertEquals(Set.of("createEcomOrder", "getOrderStatus"), retried,
-                "@Retry must never sit on completeDms or refund — they are not idempotent (P0-7)");
-        // @Retry на классе или интерфейсе накрыл бы все методы, списание и возврат тоже.
+                "@Retry must never sit on completeDms or refund — they are not idempotent");
+        // На классе или интерфейсе @Retry накрыл бы и списание с возвратом.
         Assertions.assertFalse(TxpgAcquiringClient.class.isAnnotationPresent(Retry.class),
-                "@Retry on the class would retry completeDms and refund as well (P0-7)");
+                "@Retry on the class would retry completeDms and refund as well");
         Assertions.assertFalse(AcquiringClient.class.isAnnotationPresent(Retry.class),
-                "@Retry on the interface would retry completeDms and refund as well (P0-7)");
+                "@Retry on the interface would retry completeDms and refund as well");
     }
 
-    // --- замок ссылки (Р-85) ----------------------------------------------------------------
+    // --- Замок ссылки ---
 
-    // Ловит удаление findWithLockById из lockLinkAndLoadTransaction: без замка два возврата проходят
-    // потолок на одном снимке, а два списания уходят в шлюз. Замок держит отдельное соединение — как
-    // чужая операция или открытие ссылки. Занятая ссылка — сразу 409, до эквайера запрос не доходит.
+    // Без замка ссылки два одновременных возврата оба пройдут проверку суммы. Занятая ссылка — сразу 409.
     @Test
     void moneyOperationsOnALockedLink_are409_andNeverReachTheAcquirer() throws Exception {
         Transaction settled = transaction("LOCKED-REFUND", TransactionStatus.SUCCESS);
@@ -751,15 +713,14 @@ class MoneyOperationsIntegrationTest {
             other.rollback();
         }
 
-        // Замок снят — те же запросы проходят: 409 был из-за замка, а не из-за данных.
+        // Проверяем, что 409 был из-за замка, а не из-за данных.
         mockMvc.perform(refund(settled, new BigDecimal("40.00"))).andExpect(status().isOk());
         mockMvc.perform(capture(held, AMOUNT)).andExpect(status().isOk());
     }
 
-    // --- охранные условия денежных операций -------------------------------------------------
+    // --- Когда операция запрещена ---
 
-    // Потолок считает уже возвращённое: списано 100, возвращено 60 — ещё 50 не проходит, 40 проходит и
-    // закрывает операцию. Ловит сравнение суммы возврата с базой без учёта refundedAmount.
+    // Предел возврата должен учитывать то, что уже вернули.
     @Test
     void refund_ceilingCountsWhatWasAlreadyRefunded() throws Exception {
         Transaction partly = dmsTransaction("PARTLY-BACK", TransactionStatus.PARTIALLY_REFUNDED, AMOUNT, AMOUNT);
@@ -778,8 +739,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(0, AMOUNT.compareTo(reload(partly).getRefundedAmount()));
     }
 
-    // Возврат — только из SUCCESS и PARTIALLY_REFUNDED: холд и неоплаченный платёж ещё не деньги, у
-    // неуспешного и полностью возвращённого возвращать нечего. Ловит ослабление проверки статуса.
+    // Возвращать можно только полученные деньги: холд и неоплаченный платёж ими не являются.
     @Test
     void refund_fromAnUnsettledOrClosedTransaction_isRefusedBeforeTheAcquirer() throws Exception {
         for (TransactionStatus from : List.of(TransactionStatus.AUTHORIZED, TransactionStatus.PENDING,
@@ -794,8 +754,7 @@ class MoneyOperationsIntegrationTest {
         verify(acquiringClient, never()).getOrderStatus(anyString(), anyString(), any());
     }
 
-    // Списание — только из AUTHORIZED и PENDING (SUCCESS — в completeDms_alreadyCaptured_returns400):
-    // у возвращённого и неуспешного списывать нечего. Ловит ослабление проверки: ни опроса, ни клиринга.
+    // У возвращённого и неуспешного платежа списывать нечего.
     @Test
     void completeDms_fromARefundedOrFailedTransaction_isRefusedBeforeTheAcquirer() throws Exception {
         for (TransactionStatus from : List.of(TransactionStatus.PARTIALLY_REFUNDED, TransactionStatus.REFUNDED,
@@ -811,8 +770,7 @@ class MoneyOperationsIntegrationTest {
         verify(acquiringClient, never()).getOrderStatus(anyString(), anyString(), any());
     }
 
-    // После списания ссылка пересчитывает использования (P2-16): одноразовая закрывается сразу,
-    // многоразовая — на последнем слоте. Ловит потерю пересчёта: оплаченная ссылка осталась бы ACTIVE.
+    // После списания ссылка должна закрыться, если это был последний доступный платёж.
     @Test
     void completeDms_countsTheLinkUsage_andClosesTheLinkWhenFull() throws Exception {
         when(acquiringClient.completeDms(anyString(), any(), any())).thenReturn(confirmed("CAP"));
@@ -833,8 +791,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(2, linkOf(second).getCurrentPaymentsCount());
     }
 
-    // P0-9: пароль в ответе эквайера не попадает в provider_response — ни после списания, ни после
-    // возврата. По контракту в ответе exec-tran пароля нет; тест сторожит withoutSecrets, если он появится.
+    // Пароль из ответа эквайера не должен попасть в базу.
     @Test
     void acquirerPasswordInAMoneyOperationResponse_isNotStored() throws Exception {
         Transaction held = dmsTransaction("SECRET", TransactionStatus.AUTHORIZED, AMOUNT, null);
@@ -852,14 +809,9 @@ class MoneyOperationsIntegrationTest {
                 "the acquirer's password must not be stored anywhere in the payload: " + stored);
     }
 
-    // --- фикстуры ---------------------------------------------------------------------------
+    // --- История операции ---
 
-    // --- история операции -----------------------------------------------------------------
-
-    // Карточка операции показывает историю из того, что записано: заведение, списание холда и
-    // каждый возврат — со своим временем и своей суммой. Блок был пуст, потому что ответ по
-    // операции истории не нёс вовсе, а таблица связанных операций рисовала вместо неё две
-    // выдуманные записи с одним временем.
+    // У каждого события своё время и своя сумма.
     @Test
     void statusHistory_carriesCreationCaptureAndEveryRefund() throws Exception {
         Transaction authorized = dmsTransaction("HIST", TransactionStatus.AUTHORIZED,
@@ -885,8 +837,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals(0, CAPTURED_AMOUNT.compareTo(history.get(1).get("amount").decimalValue()));
         Assertions.assertEquals("RID-CAP", history.get(1).get("acquirerReference").asText());
 
-        // Возврат 200 из снятых 500 — ещё не полный, поэтому PARTIALLY_REFUNDED; следующий
-        // добирает до 500 и закрывает операцию.
+        // Второй возврат добирает всё списанное, поэтому он полный.
         Assertions.assertEquals("REFUNDED", history.get(2).get("type").asText());
         Assertions.assertEquals("PARTIALLY_REFUNDED", history.get(2).get("status").asText());
         Assertions.assertEquals("RID-REF-1", history.get(2).get("acquirerReference").asText());
@@ -895,7 +846,6 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertEquals("REFUNDED", history.get(3).get("status").asText());
         Assertions.assertEquals("RID-REF-2", history.get(3).get("acquirerReference").asText());
 
-        // Порядок — по возрастанию времени, и время у каждого события своё, записанное.
         for (int i = 1; i < history.size(); i++) {
             Assertions.assertTrue(
                     !history.get(i).get("at").asText().isBlank()
@@ -904,8 +854,7 @@ class MoneyOperationsIntegrationTest {
         }
     }
 
-    // Ничего не происходило — ничего и не выдумывается: одно событие, заведение операции.
-    // Статус её при этом PENDING, то есть тем же событием и объяснён.
+    // Лишних событий в истории быть не должно: только создание операции.
     @Test
     void statusHistory_forAnUntouchedTransaction_carriesOnlyItsCreation() throws Exception {
         Transaction pending = transaction("FRESH", TransactionStatus.PENDING);
@@ -917,9 +866,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertTrue(history.get(0).get("amount").isNull(), "creation moves no money");
     }
 
-    // У SMS-платежа стадии списания нет, и отдельной записи о переходе в SUCCESS никто не делал.
-    // Состояние всё равно должно быть на экране: его закрывает событие STATUS со временем
-    // последней записи строки — единственным временем, которое об этом переходе известно.
+    // У SMS-платежа нет записи об оплате, поэтому историю закрывает текущий статус.
     @Test
     void statusHistory_forASettledSmsPayment_closesWithItsCurrentStatus() throws Exception {
         Transaction settled = smsTransaction("SMS-DONE", TransactionStatus.SUCCESS, AMOUNT);
@@ -933,11 +880,9 @@ class MoneyOperationsIntegrationTest {
                 "no acquirer reference is recorded for a transition nobody wrote down");
     }
 
-    // --- опрос статуса под тем же замком (Р-109) --------------------------------------
+    // --- Проверка статуса и замок ссылки ---
 
-    // Списание у эквайера, а /status пришёл в эти секунды. Замок ссылки на время вызова снят (Р-123), и опрос
-    // проходит, — но итог списания пишется по операции, перечитанной под замком, поэтому снимок опроса его не
-    // затирает: списание сохраняется целиком, с capturedAmount и mpCapture.
+    // Проверка статуса во время списания не должна затереть его итог.
     @Test
     void aStatusCheckDuringACapture_doesNotOverwriteTheCapture() throws Exception {
         Transaction held = transaction("RACE-CAPTURE", TransactionStatus.AUTHORIZED);
@@ -975,8 +920,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertTrue(attemptRepository.findById(held.getId()).isEmpty());
     }
 
-    // На запертой ссылке ни один опрос к эквайеру не идёт: /status — 409, страница возврата плательщика рисует
-    // последнее известное состояние, сверка отдаёт строку следующему проходу.
+    // Пока ссылка занята, статус у эквайера не спрашивает никто: ни мерчант, ни страница возврата, ни сверка.
     @Test
     void everyStatusRefreshOnALockedLink_leavesTheAcquirerAlone() throws Exception {
         Transaction pending = transaction("LOCKED-REFRESH", TransactionStatus.PENDING);
@@ -997,16 +941,15 @@ class MoneyOperationsIntegrationTest {
             other.rollback();
         }
 
-        // Замок снят — тот же опрос доходит до эквайера: 409 был из-за замка, а не из-за данных.
+        // Проверяем, что 409 был из-за замка, а не из-за данных.
         mockMvc.perform(statusCheck(pending))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status", is("SUCCESS")));
     }
 
-    // --- неподтверждённый исход (Р-123) ----------------------------------------------------
+    // --- Неизвестный исход ---
 
-    // Главный тест Р-123: после 502 запрет на повтор держит сервер, а не память карточки. Раньше перезагрузка
-    // страницы его снимала, и второй возврат уходил к эквайеру поверх, возможно, прошедшего первого.
+    // После неизвестного исхода повтор запрещает сервер: второй возврат мог бы выплатить деньги дважды.
     @Test
     void afterAnUnknownOutcome_anotherMoneyOperationIs409_andTheCardSaysWhy() throws Exception {
         Transaction settled = transaction("UNKNOWN-REFUND", TransactionStatus.SUCCESS);
@@ -1030,8 +973,7 @@ class MoneyOperationsIntegrationTest {
                 .andExpect(jsonPath("$.actions.unresolved.resolvable", is(true)));
     }
 
-    // Пока возврат у эквайера, замок ссылки снят — вызов идёт без транзакции, — и операцию держит строка
-    // попытки: второй возврат сразу 409 и к эквайеру не идёт. Ловит удаление requireNoOpenAttempt.
+    // Пока первый возврат у эквайера, второй получает 409 и к эквайеру не уходит.
     @Test
     void aSecondOperationWhileTheFirstIsAtTheAcquirer_is409() throws Exception {
         Transaction settled = transaction("IN-FLIGHT", TransactionStatus.SUCCESS);
@@ -1069,7 +1011,7 @@ class MoneyOperationsIntegrationTest {
                 "a recorded outcome releases the transaction");
     }
 
-    // Отказ эквайера — деньги не двигались: строка попытки снимается, и повтор доходит до эквайера.
+    // После отказа эквайера деньги не двигались, поэтому повтор разрешён.
     @Test
     void aDeclinedOperation_releasesTheTransaction() throws Exception {
         Transaction settled = transaction("DECLINED", TransactionStatus.SUCCESS);
@@ -1083,9 +1025,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertTrue(attemptRepository.findById(settled.getId()).isEmpty());
     }
 
-    // Р-134: отказ эквайера оставляет в журнале запись DECLINED под компанией терминала, с суммой и текстом отказа
-    // шлюза. Раньше попытка не оставляла следа: успех пишется событием, неизвестный исход — UNRESOLVED, а отказ
-    // ничем, и мерчант, не заметивший плашку, не находил её и в журнале.
+    // Отказ эквайера тоже должен остаться в журнале, с суммой и причиной.
     @Test
     void aDeclinedRefund_isRecordedInTheJournal() throws Exception {
         Transaction settled = transaction("DECLINED-LOG", TransactionStatus.SUCCESS);
@@ -1109,8 +1049,7 @@ class MoneyOperationsIntegrationTest {
         Assertions.assertTrue(String.valueOf(record.get("details")).contains("Can't reach PMO"), record.toString());
     }
 
-    // Сервис упал посреди вызова, и строка осталась «идёт». Пять минут она держит запрет как идущая операция,
-    // дальше читается как неизвестный исход, и только тогда её может разрешить администратор.
+    // Операция, прерванная падением сервиса, через пять минут считается неизвестным исходом. Раньше закрыть её нельзя.
     @Test
     void anAttemptLeftInProgress_readsAsUnknownAfterFiveMinutes() throws Exception {
         Transaction fresh = transaction("FRESH", TransactionStatus.SUCCESS);
@@ -1134,9 +1073,7 @@ class MoneyOperationsIntegrationTest {
         verify(acquiringClient, never()).refund(anyString(), any(), any());
     }
 
-    // Администратор сверился с провайдером: возврат прошёл. Он записывается, как подтверждённый, — сумма,
-    // статус, строка для статистики (Р-89) и свидетельство с тем, кто разрешил, — но без идентификаторов
-    // эквайера: выдумывать их нельзя.
+    // Возврат, подтверждённый администратором, записывается без номеров эквайера: выдумывать их нельзя.
     @Test
     void resolvingAnUnknownRefundAsExecuted_recordsItWithoutAcquirerReferences() throws Exception {
         Transaction settled = transaction("RESOLVE-YES", TransactionStatus.SUCCESS);
@@ -1167,7 +1104,7 @@ class MoneyOperationsIntegrationTest {
                 String.class, settled.getId().toString()));
     }
 
-    // Списание не прошло: снимается только запрет — холд остаётся холдом, и списание можно повторить.
+    // Холд остаётся холдом, и списание можно повторить.
     @Test
     void resolvingAnUnknownCaptureAsNotExecuted_onlyLiftsTheBan() throws Exception {
         Transaction held = transaction("RESOLVE-NO", TransactionStatus.AUTHORIZED);
@@ -1188,7 +1125,7 @@ class MoneyOperationsIntegrationTest {
         verify(acquiringClient, times(2)).completeDms(anyString(), any(), any());
     }
 
-    // Разрешить исход — только SYSTEM_ADMIN: это запись денег без подтверждения эквайера.
+    // Только SYSTEM_ADMIN: это запись о деньгах без подтверждения эквайера.
     @Test
     void onlyTheSystemAdminResolvesAnUnknownOutcome() throws Exception {
         Transaction settled = transaction("RESOLVE-DENIED", TransactionStatus.SUCCESS);
@@ -1217,7 +1154,7 @@ class MoneyOperationsIntegrationTest {
         return "Bearer " + jwtProvider.generateToken("admin-user", "admin@test.com", "SYSTEM_ADMIN", null);
     }
 
-    // Строка попытки мимо сервиса — как её оставил бы упавший посреди вызова процесс.
+    // Такую запись оставил бы сервис, упавший посреди вызова.
     private void insertAttempt(Transaction tx, String state, Instant startedAt) {
         jdbcTemplate.update("INSERT INTO money_operation_attempts (transaction_id, kind, amount, state, started_by, started_at) "
                         + "VALUES (?, 'REFUND', 40.00, ?, 'head-user@test.com', ?)",
@@ -1236,7 +1173,6 @@ class MoneyOperationsIntegrationTest {
         return get("/api/v1/transactions/{id}/status", tx.getId()).header(HttpHeaders.AUTHORIZATION, headToken);
     }
 
-    // Тот же руководитель, что в headToken, — для вызова сервиса мимо MockMvc.
     private static UserPrincipal head() {
         return new UserPrincipal("head-user", "head-user@test.com", "COMPANY_HEAD", "test-company");
     }
@@ -1260,18 +1196,17 @@ class MoneyOperationsIntegrationTest {
                 .content(objectMapper.writeValueAsString(body));
     }
 
-    // Оплаченный DMS — со списанной суммой, как его оставляет списание: без неё возврат закрыт (Р-139).
+    // У оплаченного DMS нужна списанная сумма: без неё возврат закрыт.
     private Transaction transaction(String key, TransactionStatus status) {
         BigDecimal captured = TransactionStatus.PAID_STATUSES.contains(status) ? AMOUNT : null;
         return transaction(key, status, AMOUNT, captured, PaymentType.DMS);
     }
 
-    // Фикстура DMS с явной парой авторизовано/снято; capturedAmount может быть null.
     private Transaction dmsTransaction(String key, TransactionStatus status, BigDecimal amount, BigDecimal capturedAmount) {
         return transaction(key, status, amount, capturedAmount, PaymentType.DMS);
     }
 
-    // Фикстура SMS: стадии capture нет, поэтому capturedAmount всегда пуст.
+    // У SMS списанной суммы не бывает.
     private Transaction smsTransaction(String key, TransactionStatus status, BigDecimal amount) {
         return transaction(key, status, amount, null, PaymentType.SMS);
     }
@@ -1303,8 +1238,7 @@ class MoneyOperationsIntegrationTest {
                 .build());
     }
 
-    // Подтверждённый ответ exec-tran в форме §5.5–5.7; идентификаторы выводятся из tag, чтобы два
-    // ответа в одном тесте различались.
+    // Номера зависят от tag, чтобы два ответа в одном тесте различались.
     private static MoneyOperationResult confirmed(String tag) {
         String approvalCode = "AC-" + tag;
         String tranActionId = "TA-" + tag;
@@ -1315,7 +1249,6 @@ class MoneyOperationsIntegrationTest {
         return new MoneyOperationResult(approvalCode, tranActionId, ridByPmo, raw);
     }
 
-    // Список mpRefunds перезагруженной транзакции; пустой, если его нет.
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> refundsOf(Transaction tx) {
         Map<String, Object> response = reload(tx).getProviderResponse();
@@ -1325,7 +1258,7 @@ class MoneyOperationsIntegrationTest {
         return (List<Map<String, Object>>) refunds;
     }
 
-    // Держит строку ссылки под FOR UPDATE в чужой транзакции, пока соединение не откатят.
+    // Держит замок ссылки, пока соединение не откатят.
     private void lockLink(Connection connection, Transaction tx) throws SQLException {
         try (PreparedStatement lock = connection.prepareStatement(
                 "SELECT id FROM payment_links WHERE id = ? FOR UPDATE")) {

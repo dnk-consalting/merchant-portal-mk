@@ -15,8 +15,7 @@ import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.DynamicUpdate;
 
-// UPDATE только изменённых колонок: вход пишет счётчик неудач, администратор — статус, пароль,
-// роль. Полной строкой каждый затирал бы то, что другой закоммитил, пока шёл BCrypt.
+// Писать только изменённые колонки: иначе вход и правка администратора затрут друг друга.
 @Entity
 @DynamicUpdate
 @Table(name = "users")
@@ -58,24 +57,23 @@ public class User {
     @Column(name = "lockout_until")
     private Instant lockoutUntil;
 
-    // Пароль задал не владелец — при создании, сбросе или bootstrap: до смены сессии нет (PCI DSS 8.3.5, Р-100).
+    // Пароль задал не владелец: до его смены сессии нет (PCI DSS 8.3.5).
     @Column(name = "password_change_required", nullable = false)
     @Builder.Default
     private boolean passwordChangeRequired = false;
 
-    // Активность — вход, refresh, создание, разблокировка; от неё 90 дней до автоблокировки (Р-101).
-    // Не «последний вход»: у заведённых до Р-101 это момент миграции.
+    // Последняя активность, а не последний вход. Через 90 дней без неё учётка блокируется.
     @Column(name = "last_activity_at", nullable = false)
     @Builder.Default
     private Instant lastActivityAt = Instant.now();
 
-    // Право создавать DMS-ссылки (Р-132): уходит в access-токен. У ролей вне компании всегда true.
+    // Право уходит в access-токен. У ролей вне компании всегда true.
     @Column(name = "dms_links_allowed", nullable = false)
     @Builder.Default
     private boolean dmsLinksAllowed = true;
 
-    // Второй фактор (Р-141): секрет TOTP шифротекстом MfaService, наружу не выходит; подключён — когда
-    // подтверждён первым кодом (mfaEnabledAt). mfaLastStep — шаг последнего принятого кода (PCI DSS 8.5.1).
+    // Секрет зашифрован, наружу не отдавать. Фактор подключён после первого верного кода. mfaLastStep не даёт принять
+    // код дважды (PCI DSS 8.5.1).
     @Column(name = "mfa_secret")
     private String mfaSecret;
 

@@ -2,9 +2,8 @@ package az.millikart.txpg;
 
 import az.millikart.common.exception.BusinessException;
 
-// Шлюз отказал (4xx или errorCode): ничего не выполнено, и это не сбой шлюза. Breaker и retry
-// `acquiring` его пропускают (application.yaml): иначе одна компания с неверным паролем размыкала
-// бы приём платежей всем, а повторы утраивали бы отказ.
+// Шлюз отказал, ничего не выполнено. Breaker и retry такой отказ не считают: иначе неверный пароль одной компании
+// остановил бы платежи всем.
 public class AcquirerDeclinedException extends BusinessException {
 
     public AcquirerDeclinedException(String message) {

@@ -14,8 +14,7 @@ import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-// Строки шлюза → заказы с историей (Р-74), деньги (Р-75) и статус заказа (Р-92). В Java, а не в SQL: правила
-// проверяются тестом на выгрузке стенда, а запрос к Oracle провайдера нам проверить нечем.
+// Правила денег в Java, а не в SQL: так их можно проверить тестом.
 public final class EcomOrderAssembler {
 
     private static final Logger log = LoggerFactory.getLogger(EcomOrderAssembler.class);
@@ -33,7 +32,7 @@ public final class EcomOrderAssembler {
     public record OrderMoney(BigDecimal captured, BigDecimal refunded, EcomStatus status) {
     }
 
-    // Порядок заказов — порядок первых строк; строкам одного заказа идти подряд не обязательно.
+    // Заказы идут в порядке первых строк; строки одного заказа могут быть не подряд.
     public static List<EcomTransactionResponse> assemble(List<TxpgStatementRow> rows) {
         Map<String, List<TxpgStatementRow>> byOrder = new LinkedHashMap<>();
         for (TxpgStatementRow row : rows) {
@@ -51,7 +50,7 @@ public final class EcomOrderAssembler {
         boolean moneyMoved = false;
         boolean dms = false;
         for (TxpgStatementRow row : orderRows) {
-            // Тип заказа — как в фильтре типа оплаты (Р-87): по любой его операции, одобренной или нет.
+            // Тип — по любой операции заказа, даже неодобренной.
             dms |= DMS_SIGNS.contains(new EcomOperationKind.TypePhase(row.tranType(), row.phase()));
             if (!APPROVED.equals(row.resultCode())) {
                 continue;
@@ -60,9 +59,8 @@ public final class EcomOrderAssembler {
             BigDecimal cleared = row.clearAmount() != null ? row.clearAmount() : BigDecimal.ZERO;
             switch (EcomOperationKind.of(row)) {
                 case AUTHORIZATION -> approvedPayment = true;
-                // Реверсал холда (phase Auth) денег не двигает. Реверсал покупки или списания отменяет
-                // её до расчётов: это не возврат, списанное уменьшается — у провайдера такой заказ
-                // Cancelled (Р-77). Модуль — чтобы итог не зависел от знака.
+                // Отмена холда денег не двигает. Отмена покупки — не возврат, она уменьшает списанное. Берём модуль,
+                // чтобы знак не влиял на итог.
                 case REVERSAL -> {
                     if (!"Auth".equals(row.phase())) {
                         captured = captured.subtract(cleared.abs());
@@ -74,7 +72,7 @@ public final class EcomOrderAssembler {
                     refunded = refunded.add(cleared.abs());
                     moneyMoved |= cleared.signum() != 0;
                 }
-                // Отрицательное списание без voidkind по контракту (§5.8.8) — возврат или реверсал.
+                // Отрицательное списание без voidkind — это возврат или отмена.
                 case CAPTURE, PURCHASE -> {
                     approvedPayment = true;
                     moneyMoved |= cleared.signum() != 0;

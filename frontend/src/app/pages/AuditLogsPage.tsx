@@ -42,8 +42,7 @@ import { AUDIT_ACTIONS, AUDIT_ENTITIES, type AuditIntegrityReport } from '../typ
 
 import type { AuditLogDto, CompanyDto } from '../types/dto';
 
-// Неподтверждённая эквайером операция не должна выглядеть обычным успехом (P3-2); отказ эквайера (Р-134) —
-// не отказ портала в доступе.
+// Неподтверждённая операция не должна выглядеть успехом, а отказ эквайера — отказом в доступе.
 const outcomeColor = (outcome?: string): 'success' | 'error' | 'warning' | 'info' | 'default' => {
   switch (outcome) {
     case 'SUCCESS': return 'success';
@@ -79,7 +78,7 @@ export const AuditLogsPage: React.FC = () => {
   const { tObj } = useLanguage();
   const navigate = useNavigate();
   const [auditLogsList, setAuditLogsList] = useState<AuditLogDto[]>([]);
-  // Карточка показывает строку списка целиком (детали в таблице длинные); отдельного запроса нет.
+  // Карточка берёт данные из строки списка, отдельного запроса нет.
   const [selectedLog, setSelectedLog] = useState<AuditLogDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -89,16 +88,16 @@ export const AuditLogsPage: React.FC = () => {
   const [userQuery, setUserQuery] = useState('');
   const [companyFilter, setCompanyFilter] = useState('all');
   const [companies, setCompanies] = useState<CompanyDto[]>([]);
-  // «Требует внимания» (Р-137): неподтверждённое и признаки атаки на вход — набор держит сервер.
+  // Что требует внимания, решает сервер.
   const [attention, setAttention] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
-  // Проверка цепочки (Р-138) — SYSTEM_ADMIN и AUDITOR: цепочка общая для всех компаний.
+  // Проверка только для SYSTEM_ADMIN и AUDITOR: цепочка общая для всех компаний.
   const [integrity, setIntegrity] = useState<AuditIntegrityReport | null>(null);
   const [integrityBusy, setIntegrityBusy] = useState(false);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
-  // Поиск и фильтры — серверные: клиентский фильтр видел бы только загруженную страницу (P3-1).
+  // Ищет и фильтрует сервер: на клиенте есть только одна страница.
   const debouncedSearch = useDebounced(searchQuery, 300);
 
   const [page, setPage] = useState(0);
@@ -112,7 +111,7 @@ export const AuditLogsPage: React.FC = () => {
     DECLINED: tObj.auditLogs.outcomeDeclined,
   };
 
-  // Компанию в фильтре выбирают администратор и аудитор (их скоуп — все компании); список им открыт.
+  // Компанию выбирают только администратор и аудитор.
   const { user } = useAuth();
   const globalReader = user?.role === 'SYSTEM_ADMIN' || user?.role === 'AUDITOR';
   const debouncedUser = useDebounced(userQuery, 300);
@@ -125,7 +124,7 @@ export const AuditLogsPage: React.FC = () => {
     return () => controller.abort();
   }, [globalReader]);
 
-  // Коды словаря — словами; незнакомый код (новый в common, не дошедший сюда) — как есть.
+  // Незнакомый код показываем как есть.
   const actionLabel = (code?: string): string =>
     (code && (tObj.auditLogs.actions as Record<string, string>)[code]) || code || '—';
   const entityLabel = (code?: string): string =>
@@ -136,7 +135,7 @@ export const AuditLogsPage: React.FC = () => {
     return name ? `${name} (${companyId})` : companyId;
   };
 
-  // Своя карточка есть у операции и платёжной ссылки (entityId — UUID) и у заказа выписки (номер у провайдера).
+  // Своя карточка есть только у операции, платёжной ссылки и заказа выписки.
   const selectedTarget = (() => {
     const entityId = selectedLog?.entityId;
     if (!entityId) return null;
@@ -153,7 +152,7 @@ export const AuditLogsPage: React.FC = () => {
     return null;
   })();
 
-  // Фильтры — одни для страницы и для выгрузки (Р-137): файл — ровно то, что отобрано на экране.
+  // Фильтры общие для страницы и выгрузки: в файле то же, что отобрано на экране.
   const filterParams = useCallback((): Record<string, unknown> => {
     const params: Record<string, unknown> = {};
     if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
@@ -162,8 +161,7 @@ export const AuditLogsPage: React.FC = () => {
     if (actionFilter !== 'all') params.action = actionFilter;
     if (debouncedUser.trim()) params.performedBy = debouncedUser.trim();
     if (globalReader && companyFilter !== 'all') params.companyId = companyFilter;
-    // Дата из пикера — локальный день пользователя; границы дня переводятся в instant, чтобы
-    // событие в 01:00 по Баку не выпало из «своего» дня из-за UTC.
+    // День считаем по времени пользователя: в UTC событие в 01:00 по Баку попало бы в другой день.
     if (fromDate) params.from = new Date(`${fromDate}T00:00:00`).toISOString();
     if (toDate) params.to = new Date(`${toDate}T23:59:59.999`).toISOString();
     if (attention) params.attention = true;
@@ -195,7 +193,7 @@ export const AuditLogsPage: React.FC = () => {
     try {
       const res = await apiClient.post<AuditIntegrityReport>('/api/v1/audit-logs/integrity-checks');
       setIntegrity(res.data);
-      // Проверка пишет свою запись — список перечитывается, чтобы её было видно.
+      // Проверка сама пишет запись в журнал, поэтому список перечитываем.
       setReloadKey(k => k + 1);
     } catch (err: unknown) {
       const message = axios.isAxiosError(err) ? err.response?.data?.message : undefined;
@@ -208,7 +206,7 @@ export const AuditLogsPage: React.FC = () => {
   const problemLabel = (kind: string): string =>
     (tObj.auditLogs.integrityProblems as Record<string, string>)[kind] || kind;
 
-  // CSV собирает сервер (Р-137): потолок строк и права — там же; отказ приходит JSON внутри Blob.
+  // CSV собирает сервер. Его отказ приходит как JSON внутри Blob.
   const handleExport = async () => {
     if (exporting) return;
     setExporting(true);
@@ -241,9 +239,7 @@ export const AuditLogsPage: React.FC = () => {
     }
   };
 
-  // Отмена предыдущего запроса при каждом изменении параметров: без неё ответ на «ив» может
-  // прийти позже ответа на «ива» и перезаписать более точный результат. «Обновить» идёт тем же
-  // путём (через `reloadKey`), иначе его ответ без сигнала перекрывал бы ответ на новый фильтр.
+  // Прошлый запрос отменяем, иначе его поздний ответ затрёт более свежий. «Обновить» идёт тем же путём.
   const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -537,7 +533,7 @@ export const AuditLogsPage: React.FC = () => {
               <DetailRow label={tObj.auditLogs.resource}>{entityLabel(selectedLog.entityType)}</DetailRow>
               <DetailRow label={tObj.auditLogs.entityId} mono>{selectedLog.entityId || '—'}</DetailRow>
               <DetailRow label={tObj.auditLogs.recordId} mono>{selectedLog.id ?? '—'}</DetailRow>
-              {/* По traceId — строки логов сервиса за этот запрос или прогон планировщика (этап 2). */}
+              {/* По traceId ищут строки логов сервиса. */}
               <DetailRow label={tObj.auditLogs.traceId} mono>{selectedLog.traceId || '—'}</DetailRow>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 2, mb: 1 }}>
                 {tObj.common.details}

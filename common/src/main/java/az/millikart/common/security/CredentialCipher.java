@@ -9,9 +9,7 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
-// Шифрование пароля компании к провайдеру (Р-93) и секрета второго фактора (Р-141): AES-256-GCM, свой
-// случайный IV у каждого значения, в базе — base64(IV ‖ шифротекст с тегом). Не @Component намеренно: экземпляр
-// со своим ключом объявляет каждый сервис, которому он нужен, — иначе сервис без ключа не стартовал бы.
+// Не @Component: ключ есть не у всех сервисов, и без него они не запустились бы. У каждого значения свой случайный IV.
 public final class CredentialCipher {
 
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
@@ -35,12 +33,12 @@ public final class CredentialCipher {
         this(base64Key, "Credentials encryption key", HOW_TO_FIX);
     }
 
-    // Другой ключ со своей подсказкой, как его задать: keyName и howToFix попадают только в отказ на старте.
+    // keyName и howToFix попадают только в текст отказа на старте.
     public CredentialCipher(String base64Key, String keyName, String howToFix) {
         this.key = new SecretKeySpec(decodeKey(base64Key, keyName, howToFix), "AES");
     }
 
-    // Ключ не логируется и в сообщения не попадает — только его длина.
+    // Ключ не логировать и в сообщения не класть, только его длину.
     private static byte[] decodeKey(String base64Key, String keyName, String howToFix) {
         if (base64Key == null || base64Key.isBlank()) {
             throw new IllegalStateException(
@@ -73,7 +71,7 @@ public final class CredentialCipher {
         }
     }
 
-    // Чужой ключ и испорченное значение не расшифровываются: GCM проверяет тег, мусор наружу не уходит.
+    // Чужой ключ или испорченное значение дают ошибку, а не мусор.
     public String decrypt(String stored) {
         try {
             byte[] bytes = Base64.getDecoder().decode(stored);

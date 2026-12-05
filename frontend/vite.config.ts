@@ -38,8 +38,7 @@ export default defineConfig({
         target: 'http://localhost:8082',
         changeOrigin: true,
       },
-      // Статистика оплат по ссылкам (Р-91). Не /api/v1/transactions/summary: рядом живёт
-      // GET /api/v1/transactions/{id}, и «summary» уехало бы в разбор UUID.
+      // Путь не /transactions/summary: сервер принял бы summary за id операции.
       '/api/v1/dashboard': {
         target: 'http://localhost:8080',
         changeOrigin: true,
@@ -52,7 +51,7 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
-      // Кнопка «Тест» терминала — в pbl, а не в directory: к провайдеру ходит только pbl.
+      // Кнопка «Тест» идёт в pbl, а не в directory: directory к провайдеру не ходит.
       '/api/v1/acquiring': {
         target: 'http://localhost:8080',
         changeOrigin: true,

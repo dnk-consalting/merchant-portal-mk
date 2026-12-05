@@ -10,9 +10,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 
-// Вторая половина флага swagger: при SWAGGER_ENABLED=true документация обязана открываться без
-// токена — так ею пользуются приёмочные тестировщики. Согласиться должны оба слоя: SecurityConfig
-// добавляет матчеры, JwtAuthFilter пропускает пути; чти флаг только один из них, здесь был бы 401.
+// При включённом флаге документация открыта без токена. Флаг должны учитывать и фильтр, и SecurityConfig.
 @SpringBootTest(properties = {
         "springdoc.api-docs.enabled=true",
         "springdoc.swagger-ui.enabled=true"
@@ -25,7 +23,6 @@ class SwaggerEnabledIntegrationTest {
 
     @Test
     void swaggerUi_withFlagOn_isReachable() throws Exception {
-        // springdoc отвечает на /swagger-ui.html редиректом на встроенный UI.
         mockMvc.perform(get("/swagger-ui.html"))
                 .andExpect(status().is3xxRedirection());
 

@@ -9,9 +9,8 @@ import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
-// Терминалы, видимые роли компании: руководителю и менеджеру — все терминалы компании, сотруднику — только
-// назначенные ему (Р-131). Единственное место этого правила в pbl: списки, статистика и ворота validateAccess
-// спрашивают здесь. Назначения читаются из базы на каждом запросе — снятое действует сразу, а не через 15 минут.
+// Единственное место правила, какие терминалы видит роль. Назначения читать из базы на каждом запросе: снятое
+// действует сразу.
 @Component
 public class TerminalScope {
 
@@ -23,7 +22,7 @@ public class TerminalScope {
         this.employeeTerminals = employeeTerminals;
     }
 
-    // Глобальных читателей сюда не приводить: для них скоупа нет вовсе. Без компании — пусто, а не «всё».
+    // Для тех, кто видит все компании, не вызывать. Нет компании — пустой список, а не «все».
     public List<Integer> companyTerminalIds(UserPrincipal principal) {
         String companyId = UserPrincipal.getCompanyId(principal);
         if (companyId == null || companyId.isBlank()) {
@@ -36,8 +35,7 @@ public class TerminalScope {
                 .toList();
     }
 
-    // Терминал своей компании, который сотруднику не назначен, — не его. Остальным ролям — true: компанию
-    // проверяет вызывающий.
+    // Проверяет только назначения сотрудника; компанию проверяет вызывающий.
     public boolean allows(UserPrincipal principal, Terminal terminal) {
         Set<Integer> assigned = assignedOrNull(principal, terminal.getCompanyId());
         return assigned == null || assigned.contains(terminal.getId());

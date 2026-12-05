@@ -8,9 +8,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 
-// Spring-тест на настоящей PostgreSQL. Одна аннотация на все такие классы: контексты кэшируются по
-// конфигурации, и разнобой (без MockMvc, другой порядок импортов) поднимал бы на каждый класс свой контекст
-// с миграциями. Свои @Import, @MockBean и @SpyBean класс добавляет сверху — только если без них никак.
+// Общая аннотация тестов на PostgreSQL: с разными настройками каждый класс поднимал бы свой контекст.
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest

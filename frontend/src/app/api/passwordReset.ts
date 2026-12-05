@@ -5,7 +5,7 @@ import {
   apiClient,
 } from './client';
 
-/** Восстановление пароля по почте и коду второго фактора (Р-144). Сроки — только из ответа сервера. */
+/** Сроки берём только из ответа сервера. */
 export interface PasswordResetConfig {
   enabled: boolean;
   linkTtlMinutes: number;
@@ -14,7 +14,7 @@ export interface PasswordResetConfig {
 
 const DISABLED: PasswordResetConfig = { enabled: false, linkTtlMinutes: 0, resendAfterMinutes: 0 };
 
-/** Ответ не того вида — функции нет (fail-closed): ссылку «Забыли пароль?» не показываем. */
+/** Непонятный ответ — считаем функцию выключенной и ссылку «Забыли пароль?» не показываем. */
 export const parsePasswordResetConfig = (data: unknown): PasswordResetConfig => {
   if (typeof data !== 'object' || data === null) return DISABLED;
   const { enabled, linkTtlMinutes, resendAfterMinutes } = data as Record<string, unknown>;
@@ -29,7 +29,7 @@ export const getPasswordResetConfig = async (): Promise<PasswordResetConfig> => 
   return parsePasswordResetConfig(response.data);
 };
 
-/** Сервер отвечает одинаково на любой логин: экран тоже не различает исходы. */
+/** Ответ одинаков для любого логина, и экран не должен показывать разницу. */
 export const requestPasswordReset = async (username: string): Promise<void> => {
   await apiClient.post(PASSWORD_RESET_REQUEST_PATH, { username });
 };

@@ -3,7 +3,7 @@ package az.millikart.common.dto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 
-// code — устойчивый код отказа для перевода на экране (Р-145); у отказа без кода поля в ответе нет.
+// code — для перевода на экране; у отказа без кода поля в ответе нет.
 public record ErrorResponse(
         Instant timestamp,
         int status,

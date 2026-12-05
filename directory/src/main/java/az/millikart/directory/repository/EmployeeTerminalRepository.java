@@ -7,8 +7,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-// Терминалы сотрудника (Р-131). Строки пишет auth; запросы, а не сущность — таблица общая. Соединение —
-// транзакции вызывающего (§10, Р-85).
+// Строки пишет auth, таблица общая, поэтому запросы, а не сущность. Соединение — из транзакции вызывающего.
 @Repository
 public class EmployeeTerminalRepository {
 
@@ -18,8 +17,8 @@ public class EmployeeTerminalRepository {
         this.jdbc = jdbc;
     }
 
-    // Только терминалы, ещё принадлежащие компании сотрудника: перенесённый в другую компанию из скоупа
-    // выпадает сам, даже если назначение не сняли. userId не UUID — назначений нет: скоуп пуст, а не «всё».
+    // Только терминалы компании сотрудника: перенесённый в другую выпадает сам. Если userId не UUID, список пуст, а не
+    // «все терминалы».
     public Set<Integer> assignedTerminalIds(String userId, String companyId) {
         UUID id = parse(userId);
         if (id == null || companyId == null) {
@@ -32,7 +31,7 @@ public class EmployeeTerminalRepository {
                 Integer.class));
     }
 
-    // Терминал ушёл в другую компанию — сотрудникам прежней он больше не принадлежит.
+    // Терминал ушёл в другую компанию: у сотрудников прежней его забираем.
     public int dropAssignmentsOf(Integer terminalId) {
         return jdbc.update("DELETE FROM user_terminals WHERE terminal_id = :terminalId",
                 new MapSqlParameterSource("terminalId", terminalId));

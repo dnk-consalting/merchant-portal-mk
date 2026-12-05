@@ -32,9 +32,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 
-// Что уходит в Oracle провайдера. Сам SQL здесь не исполняется — их схему с пакетом RDX_Action
-// не поднять ни в каком контейнере. Проверяется то, чья цена — чужие платежи на экране или
-// упавшая выписка: скоуп и Р-71 в каждом запросе, пояс дат, колонки только из запроса провайдера.
+// SQL здесь не исполняется. Ловит то, что покажет чужие платежи или уронит выписку: права, пояс дат, лишние колонки.
 @SuppressWarnings("unchecked")
 class TxpgTransactionRepositoryTest {
 
@@ -51,8 +49,7 @@ class TxpgTransactionRepositoryTest {
         repository = new TxpgTransactionRepository(jdbc, new TxpgProperties(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
-    // Скоуп — мерчанты логинов компаний (Р-97), и операция того же мерчанта, что и заказ: условие по
-    // m.rid, а m стоит в join и на заказе, и на операции. Логинов терминалов в запросах больше нет.
+    // Операция должна быть того же мерчанта, что и заказ.
     @Test
     void everyQueryCarriesTheMerchantScopeAndTheFinishedOrdersRule() {
         EcomTransactionFilter filter = filter(Instant.parse("2026-09-01T00:00:00Z"), NOW);
@@ -68,16 +65,14 @@ class TxpgTransactionRepositoryTest {
             Assertions.assertTrue(sql.contains("and m.rid in (:merchant_rids)"), sql);
             Assertions.assertTrue(sql.contains("join TXPG.merchant m on m.id = o.merchantid and m.id = tr.merchantid"), sql);
             Assertions.assertFalse(sql.contains("login"), sql);
-            // Пустой статус — незнакомый (Р-71): без is null NULL not in (…) прятал заказ из страницы, итогов и
-            // карточки (ECOM-NULL-STATUS).
+            // Без is null заказ с пустым статусом пропадал из выписки.
             Assertions.assertTrue(sql.contains("and (o.status is null or o.status not in (:unfinished_statuses))"), sql);
             Assertions.assertEquals(MERCHANTS, query.params().getValue("merchant_rids"));
             Assertions.assertEquals(List.of("Preparing", "Expired"), query.params().getValue("unfinished_statuses"));
         }
     }
 
-    // Фильтр по терминалу сервис уже сложил со скоупом: в запрос уходит то, что пришло, и только оно. Условие
-    // стоит при каждом join мерчанта — в итогах их два, внешний запрос и выбор заказов периода.
+    // В запрос уходят только переданные мерчанты, и условие стоит при каждом join.
     @Test
     void theNarrowedMerchantsAreTheOnlyScopeOfTheQuery() {
         Instant from = Instant.parse("2026-09-01T00:00:00Z");
@@ -98,8 +93,7 @@ class TxpgTransactionRepositoryTest {
         }
     }
 
-    // Р-87: тип оплаты — по операциям заказа, из тех же пар, что вид операции в Java. Условие стоит в
-    // выборе заказов, поэтому одно и то же и на странице, и в итогах периода.
+    // Фильтр типа оплаты одинаков на странице и в итогах.
     @Test
     void thePaymentTypeFilterLooksAtTheOperationsOfTheOrder_onThePageAndInTheTotals() {
         Instant from = Instant.parse("2026-09-01T00:00:00Z");
@@ -134,8 +128,7 @@ class TxpgTransactionRepositoryTest {
         Assertions.assertFalse(queries.get(1).sql().contains("TXPG.tran pt"), queries.get(1).sql());
     }
 
-    // Одна отсутствующая в схеме колонка роняет всю выписку (ORA-00904). Каждая ссылка alias.колонка во всех
-    // ветках запросов сверяется с белым списком TxpgColumns; пароль заказа не выбирается никогда.
+    // Несуществующая колонка роняет всю выписку. Пароль заказа не выбирается никогда.
     @Test
     void onlyColumnsFromTheProviderQueryAreRead() {
         EcomTransactionFilter filter = filter(Instant.parse("2026-09-01T00:00:00Z"), NOW);
@@ -156,7 +149,7 @@ class TxpgTransactionRepositoryTest {
         }
     }
 
-    // Сам белый список: опечатка в колонке, чужая колонка и чужая функция — отказ, а не молчание.
+    // Проверка самого списка: опечатка, чужая колонка и чужая функция дают отказ.
     @Test
     void theColumnWhitelistCatchesATypo() {
         TxpgColumns.assertOnlyProviderColumns("select tr.ridbyacq from TXPG.tran tr");
@@ -168,8 +161,7 @@ class TxpgTransactionRepositoryTest {
         }
     }
 
-    // Р-97: операция того же мерчанта, что и заказ, — в каждом join мерчанта, а не хотя бы в одном. В итогах
-    // их два: без условия во внешнем запросе операция чужого мерчанта попала бы в итоги своего заказа.
+    // Условие на мерчанта нужно в каждом join: иначе чужая операция попадёт в итоги.
     @Test
     void everyMerchantJoinTiesTheOperationToTheOrdersMerchant() {
         EcomTransactionFilter filter = filter(Instant.parse("2026-09-01T00:00:00Z"), NOW);
@@ -185,8 +177,7 @@ class TxpgTransactionRepositoryTest {
         }
     }
 
-    // Итоги считаются по потоку: аккумулятор закрывает заказ, когда номер сменился. Без order by o.id строки
-    // одного заказа пришли бы вразбивку, и заказ посчитался бы несколько раз.
+    // Без order by o.id заказ посчитался бы в итогах несколько раз.
     @Test
     void thePeriodStreamKeepsTheRowsOfAnOrderTogether() {
         repository.streamPeriodRows(filter(Instant.parse("2026-09-01T00:00:00Z"), NOW), row -> { });
@@ -195,8 +186,7 @@ class TxpgTransactionRepositoryTest {
         Assertions.assertTrue(sql.endsWith("order by o.id desc, tr.origtime, tr.ridbyacq"), sql);
     }
 
-    // Р-147: холд без списания виден в странице, итогах и карточке — иначе его нечем списать из карточки
-    // заказа (Р-125). Ловит возврат Authorized в незавершённые или условие «только со списанием».
+    // Холд без списания должен быть виден: иначе его нечем списать. Ловит возврат Authorized в незавершённые.
     @Test
     void anAuthorizedOrderIsShownBeforeAnythingIsCaptured() {
         EcomTransactionFilter filter = filter(Instant.parse("2026-09-01T00:00:00Z"), NOW);
@@ -213,7 +203,7 @@ class TxpgTransactionRepositoryTest {
         }
     }
 
-    // Даты шлюза — местное время Баку без пояса: полночь по Баку — это 20:00 UTC накануне.
+    // Даты шлюза — время Баку: полночь там — это 20:00 UTC накануне.
     @Test
     void periodBoundsAreSentAsLocalTimeOfTheGatewayZone() {
         repository.findOrderIds(filter(Instant.parse("2026-08-31T20:00:00Z"), Instant.parse("2026-09-01T20:00:00Z")),
@@ -241,8 +231,7 @@ class TxpgTransactionRepositoryTest {
         Assertions.assertNull(rows.get(0).orderCreatedAt());
     }
 
-    // Р-149: маска провайдера несёт BIN, из ecom уходят только последние 4 цифры — на экран, в API и в Excel.
-    // Ловит возврат rs.getString("card_mask") без обрезки.
+    // Наружу уходят только последние 4 цифры карты. Ловит чтение маски без обрезки.
     @Test
     void theCardMaskIsCutToTheLastFourDigitsWhenARowIsRead() throws Exception {
         ResultSet rs = mock(ResultSet.class);
@@ -259,7 +248,7 @@ class TxpgTransactionRepositoryTest {
         Assertions.assertEquals("*7742", rows.get(0).cardMask());
     }
 
-    // Маска не той формы — «нет», а не кусок маски: на экран не попадает ничего, кроме четырёх цифр.
+    // Маска незнакомой формы — null, а не её кусок.
     @Test
     void anOddCardMaskGivesNothing() {
         Assertions.assertEquals("*3689", TxpgTransactionRepository.lastFourOnly("426863******3689"));
@@ -269,8 +258,7 @@ class TxpgTransactionRepositoryTest {
         Assertions.assertNull(TxpgTransactionRepository.lastFourOnly("4268 63** **** 3689 "));
     }
 
-    // У прошедшего периода скан по tran.id ограничен сверху; у текущего — нет: там граница упёрлась
-    // бы в часы базы и отрезала платежи последних минут.
+    // Поиск ограничен сверху только у прошедших периодов: у текущего пропали бы платежи последних минут.
     @Test
     void aPastPeriodIsBoundedFromAbove_theCurrentOneIsNot() {
         repository.findOrderIds(filter(Instant.parse("2026-07-01T00:00:00Z"), Instant.parse("2026-08-01T00:00:00Z")),
@@ -283,8 +271,7 @@ class TxpgTransactionRepositoryTest {
         Assertions.assertFalse(queries.get(1).sql().contains(":scan_to"));
     }
 
-    // На будущем времени getLowIdForTime не работает (провайдер, 14.09.2026). Ни в одном запросе
-    // функция не получает время мимо часов самой базы — даже когда весь период в будущем.
+    // getLowIdForTime не работает с будущим временем, поэтому оно всегда ограничено часами базы.
     @Test
     void theIdWindowFunctionNeverGetsTimeBeyondTheDatabaseClock() {
         EcomTransactionFilter future = filter(NOW.plus(1, ChronoUnit.DAYS), NOW.plus(2, ChronoUnit.DAYS));
@@ -316,7 +303,7 @@ class TxpgTransactionRepositoryTest {
         Assertions.assertTrue(query.sql().contains("order by o.id desc"));
     }
 
-    // Карточка открывается по номеру без периода: окна по операциям у неё нет, история полная.
+    // Карточка открывается без периода, с полной историей.
     @Test
     void theOrderCardReadsTheWholeHistory() {
         repository.findRows(List.of(175533L), MERCHANTS, null);

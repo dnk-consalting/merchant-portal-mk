@@ -36,16 +36,15 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Журнал пишут все сервисы через common, читает только этот (Р-41).
+// Журнал пишут все сервисы, читает только этот.
 @Service
 public class AuditLogQueryService {
 
-    // Потолок выгрузки (Р-137): больше — отказ с просьбой сузить фильтры, а не молча обрезанный файл.
+    // Потолок выгрузки: если строк больше, отказываем, а не обрезаем файл молча.
     public static final int MAX_EXPORT_ROWS = 100_000;
     private static final int EXPORT_PAGE = 1_000;
 
-    // «Требует внимания» (Р-137): неподтверждённое (деньги с неизвестным исходом, перерыв журнала) и признаки атаки
-    // на вход — кража refresh-токена, блокировка учётки, лимит попыток по адресу.
+    // Требует внимания: неизвестный исход, перерыв журнала и признаки атаки на вход.
     private static final Set<String> ATTENTION_ACTIONS =
             Set.of(AuditAction.TOKEN_REUSE, AuditAction.LOCKOUT, AuditAction.RATE_LIMIT);
 
@@ -54,7 +53,7 @@ public class AuditLogQueryService {
 
     private final AuditLogQueryRepository auditLogQueryRepository;
     private final AuditLogService auditLogService;
-    // Страницы выгрузки — запросом без подсчёта: у репозитория один метод, и он считает строки на каждой (Р-42).
+    // Страницы выгрузки читаем без подсчёта строк: репозиторий считает их на каждой странице.
     private final EntityManager entityManager;
 
     public AuditLogQueryService(AuditLogQueryRepository auditLogQueryRepository,
@@ -65,15 +64,14 @@ public class AuditLogQueryService {
         this.entityManager = entityManager;
     }
 
-    // Фильтры и страницы — в базе: журнал неограничен (P2-2). entityType — точное равенство в верхнем
-    // регистре (писатели хранят константы AuditEntity): IgnoreCase убьёт индекс idx_audit_logs_entity.
+    // Фильтры и страницы — в базе: журнал не ограничен. entityType сравнивать точно: IgnoreCase отключит индекс.
     @Transactional(readOnly = true)
     public PagedResponse<AuditLogResponse> listAuditLogs(AuditLogFilter request, Pageable pageable,
                                                          UserPrincipal principal) {
         String companyScope = companyScopeOf(request, principal, AuditAction.LIST, "list audit logs");
 
-        // id обязателен: без него записи с равным временем прыгают между страницами (P3-1). Индекс
-        // idx_audit_logs_created намеренно только по created_at: менять лишь по замеру медленного запроса.
+        // Сортировка по id обязательна: иначе записи с равным временем прыгают между страницами. В индекс id нарочно
+        // не добавлен.
         Pageable newestFirst = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
 
@@ -81,8 +79,8 @@ public class AuditLogQueryService {
         return PagedResponse.of(page, page.getContent().stream().map(AuditLogQueryService::mapToResponse).toList());
     }
 
-    // Выгрузка (Р-137) — те же права и фильтры, что у списка. Верхняя граница прижата к моменту запроса: записи,
-    // появившиеся во время выгрузки, не сдвигают её страницы. Сама выгрузка — запись в журнале (PCI DSS 10.2.1.3).
+    // Права и фильтры — как у списка. Граница — момент запроса, чтобы новые записи не сдвинули страницы. Выгрузка
+    // пишется в журнал (PCI DSS 10.2.1.3).
     public ExportPlan planExport(AuditLogFilter request, UserPrincipal principal) {
         String companyScope = companyScopeOf(request, principal, AuditAction.EXPORT, "export audit logs");
         Instant now = Instant.now();
@@ -99,7 +97,7 @@ public class AuditLogQueryService {
         return new ExportPlan(spec, total);
     }
 
-    // Старые раньше: новые записи ложатся в конец и не сдвигают уже прочитанные страницы.
+    // Сначала старые: новые записи ложатся в конец и не сдвигают прочитанные страницы.
     public void writeCsv(ExportPlan plan, Writer out) throws IOException {
         out.write(CSV_HEADER);
         out.write("\r\n");
@@ -124,8 +122,8 @@ public class AuditLogQueryService {
     public record ExportPlan(Specification<AuditLog> spec, long total) {
     }
 
-    // Фильтр компании выбирают только глобальные читатели; у руководителя и менеджера скоуп — своя
-    // компания, присланный companyId его не меняет. null — все компании.
+    // Компанию выбирают только SYSTEM_ADMIN и AUDITOR. Руководитель и менеджер видят свою, что бы ни прислали. null —
+    // все компании.
     private String companyScopeOf(AuditLogFilter request, UserPrincipal principal, String action, String attempt) {
         Role actorRole = UserPrincipal.getRole(principal);
         String actorCompanyId = UserPrincipal.getCompanyId(principal);
@@ -147,15 +145,14 @@ public class AuditLogQueryService {
     }
 
     private static Specification<AuditLog> specOf(AuditLogFilter request, String companyScope, Instant to) {
-        // action — тоже константы AuditAction в верхнем регистре, точное равенство.
+        // action тоже сравниваем точно, в верхнем регистре.
         String entityId = request.entityId() != null && !request.entityId().isBlank() ? request.entityId().trim() : null;
         return filter(companyScope, upperOrNull(request.entityType()), entityId,
                 SearchTerms.toLikePattern(request.search()), request.outcome(), request.from(), to,
                 upperOrNull(request.action()), SearchTerms.toLikePattern(request.performedBy()), request.attention());
     }
 
-    // Specification, а не JPQL с :param IS NULL: на связывании типизированных null запросы к PostgreSQL
-    // ломаются, а так отсутствующий фильтр вообще не попадает в SQL.
+    // Specification, а не JPQL с «:param IS NULL»: на таких null запросы к PostgreSQL ломаются.
     private static Specification<AuditLog> filter(String companyId, String entityType,
                                                   String entityId, String searchPattern,
                                                   AuditOutcome outcome, Instant from, Instant to,
@@ -192,7 +189,7 @@ public class AuditLogQueryService {
                 where.add(cb.lessThanOrEqualTo(root.get("createdAt"), to));
             }
             if (searchPattern != null) {
-                // Обе стороны понижает база, как во всех поисках (SearchTerms.toLikePattern).
+                // Регистр с обеих сторон понижает база.
                 Expression<String> pattern = cb.lower(cb.literal(searchPattern));
                 where.add(cb.or(
                         cb.like(cb.lower(root.get("performedBy")), pattern, SearchTerms.LIKE_ESCAPE),
@@ -205,7 +202,7 @@ public class AuditLogQueryService {
         };
     }
 
-    // Фильтры выгрузки — в запись журнала: проверяющий видит, что именно унесли.
+    // Фильтры пишем в журнал, чтобы было видно, что именно выгрузили.
     private static String describe(AuditLogFilter request, String companyScope) {
         StringBuilder filters = new StringBuilder();
         append(filters, "companyId", companyScope);
@@ -247,8 +244,8 @@ public class AuditLogQueryService {
                 cell(log.getId() != null ? log.getId().toString() : null)) + "\r\n";
     }
 
-    // Разделитель — точка с запятой: так файл открывает Excel с русской и азербайджанской локалью. Значение, с
-    // которого Excel начал бы формулу (=, +, -, @), — с апострофом: логин неудачного входа — чужой ввод (CSV-инъекция).
+    // Точка с запятой — для Excel с русской и азербайджанской локалью. Апостроф перед =, +, -, @ — чтобы чужой ввод не
+    // стал формулой.
     static String cell(String value) {
         if (value == null) {
             return "";

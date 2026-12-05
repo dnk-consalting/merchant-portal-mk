@@ -29,9 +29,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
-// Р-138: цепочка журнала на настоящей базе. Запись через приложение получает звено; правка, удаление записи или
-// звена и вставка мимо приложения находятся проверкой, а одновременные записи из многих потоков дают цепочку без
-// дыр — блокировка головы пускает звенья по одному. Проверка — SYSTEM_ADMIN и AUDITOR, разрыв — UNRESOLVED.
+// Проверка цепочки журнала находит правку, удаление и вставку мимо приложения.
 @PostgresIntegrationTest
 class AuditChainIntegrityTest {
 
@@ -63,7 +61,7 @@ class AuditChainIntegrityTest {
         assertThat(report.get("headSeq").asLong()).isEqualTo(5);
         assertThat(report.get("notCovered").asLong()).isZero();
 
-        // Запись VERIFY первой проверки — тоже звено.
+        // Запись о первой проверке тоже входит в цепочку.
         assertThat(check(adminToken).get("checkedRecords").asLong()).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE action = 'VERIFY' "
                 + "AND outcome = 'SUCCESS'", Integer.class)).isEqualTo(2);
@@ -108,7 +106,7 @@ class AuditChainIntegrityTest {
         assertThat(report.problems()).extracting(AuditIntegrityReport.Problem::kind).containsExactly("RECORDS_OUTSIDE_CHAIN");
     }
 
-    // Звенья пишутся по одному: восемь потоков по десять записей — восемьдесят звеньев подряд, без дыр и разрывов.
+    // Одновременные записи не оставляют в цепочке дыр.
     @Test
     void concurrentWriters_produceAGaplessIntactChain() throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(8);

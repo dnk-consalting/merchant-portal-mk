@@ -47,17 +47,17 @@ import type { CompanyDto, ProviderLoginOption, ProviderTerminalSyncOutcome } fro
 
 type CompanyStatus = 'ACTIVE' | 'INACTIVE';
 
-// VÖEN — ровно 10 цифр, зеркало проверки CreateCompanyRequest/UpdateCompanyRequest (Р-129).
+// Ровно 10 цифр, как проверяет бэкенд.
 const TAX_ID = /^\d{10}$/;
 
-// Статус без значения — активный: так его читают и список, и форма правки.
+// Нет статуса — считаем компанию активной.
 const statusOf = (company: CompanyDto): CompanyStatus =>
   (company.status === 'ACTIVE' || !company.status ? 'ACTIVE' : 'INACTIVE');
 
 export const CompaniesPage: React.FC = () => {
   const { user } = useAuth();
   const { tObj } = useLanguage();
-  // isAdmin только прячет кнопки, которые вернут 403: права проверяет бэкенд, страницу — RoleRoute.
+  // Только прячет кнопки, права проверяет бэкенд.
   const isAdmin = user?.role === 'SYSTEM_ADMIN';
 
   const [companies, setCompanies] = useState<CompanyDto[]>([]);
@@ -66,27 +66,25 @@ export const CompaniesPage: React.FC = () => {
   const [form, setForm] = useState({ id: '', name: '', providerLogin: '', providerPassword: '', taxId: '' });
   const [error, setError] = useState('');
   const [snackbar, setSnackbar] = useState('');
-  // Удаление необратимо из портала: удалённую компанию API не находит, вернуть её нечем.
+  // Удалённую компанию через портал не вернуть.
   const [pendingDelete, setPendingDelete] = useState<CompanyDto | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
-  // Пароль в форме правки пуст: прочитать его нельзя, только заменить (Р-93).
+  // Пароль прочитать нельзя, только заменить, поэтому поле пустое.
   const [editCompany, setEditCompany] = useState<CompanyDto | null>(null);
   const [editForm, setEditForm] = useState<{ name: string; providerLogin: string; providerPassword: string; taxId: string; status: CompanyStatus }>(
     { name: '', providerLogin: '', providerPassword: '', taxId: '', status: 'ACTIVE' });
   const [editError, setEditError] = useState('');
   const [editConfirm, setEditConfirm] = useState<string[] | null>(null);
   const [editBusy, setEditBusy] = useState(false);
-  // Логин сверяется со справочником (Р-94); новый логин провайдера попадёт туда по расписанию
-  // или сразу по кнопке синхронизации.
+  // Нового логина может ещё не быть в справочнике: его обновляют по расписанию или кнопкой.
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<ProviderTerminalSyncOutcome | null>(null);
   const [syncError, setSyncError] = useState('');
-  // Логин выбирается из свободных логинов справочника (Р-95); серверная проверка остаётся —
-  // логин могут занять или выключить.
+  // Показываем свободные логины, но сервер проверит ещё раз: логин могли занять или выключить.
   const [loginOptions, setLoginOptions] = useState<ProviderLoginOption[]>([]);
   const [loginOptionsState, setLoginOptionsState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   const [searchQuery, setSearchQuery] = useState('');
-  // Поиск — серверный: клиентский фильтр видел бы только текущую страницу (P3-1).
+  // Ищет сервер: на клиенте есть только одна страница.
   const debouncedSearch = useDebounced(searchQuery, 300);
 
   const [page, setPage] = useState(0);
@@ -111,15 +109,14 @@ export const CompaniesPage: React.FC = () => {
     }
   }, [page, rowsPerPage, debouncedSearch]);
 
-  // Отмена предыдущего запроса при каждом изменении параметров: без неё ответ на «ив» может
-  // прийти позже ответа на «ива» и перезаписать более точный результат.
+  // Прошлый запрос отменяем, иначе его поздний ответ затрёт более свежий.
   useEffect(() => {
     const controller = new AbortController();
     fetchCompanies(controller.signal);
     return () => controller.abort();
   }, [fetchCompanies]);
 
-  // Креды к провайдеру обязательны (Р-93); VÖEN — нет, но если задан, то как проверит бэкенд (Р-129).
+  // Доступ к провайдеру обязателен, VÖEN — нет.
   const handleCreate = async () => {
     if (!form.id.trim() || !form.name.trim() || !form.providerLogin.trim() || !form.providerPassword.trim()) {
       setError(tObj.companies.formIncomplete);
@@ -138,7 +135,7 @@ export const CompaniesPage: React.FC = () => {
         providerPassword: form.providerPassword.trim(),
         taxId: form.taxId.trim() || null,
       });
-      // Перечитываем, а не дописываем: новая компания может оказаться на другой странице.
+      // Перечитываем список: новая компания может быть на другой странице.
       fetchCompanies();
       setCreateOpen(false);
       setForm({ id: '', name: '', providerLogin: '', providerPassword: '', taxId: '' });
@@ -196,7 +193,7 @@ export const CompaniesPage: React.FC = () => {
     }
   };
 
-  // current — логин самой компании: среди свободных его нет, но остаться на нём можно.
+  // Свой логин компании среди свободных не значится, добавляем его отдельно.
   const loginPicker = (value: string, onChange: (login: string) => void, current?: string | null) => {
     const options = current && !loginOptions.some(option => option.login === current)
       ? [{ login: current, merchants: [] }, ...loginOptions]
@@ -248,7 +245,7 @@ export const CompaniesPage: React.FC = () => {
     </Box>
   );
 
-  // Только изменившиеся поля; пустой пароль бэкенд читает как «не менять».
+  // Только изменённые поля; пустой пароль значит «не менять».
   const editPayload = (): Record<string, string> => {
     if (!editCompany) return {};
     const payload: Record<string, string> = {};
@@ -280,14 +277,14 @@ export const CompaniesPage: React.FC = () => {
     return changes;
   };
 
-  // Без изменений PATCH не уходит: он всё равно оставил бы запись в журнале аудита.
+  // Без изменений запрос не шлём: он всё равно оставит запись в журнале.
   const askEdit = () => {
     if (!editCompany) return;
     if (!editForm.name.trim() || (!editForm.providerLogin.trim() && editCompany.providerLogin)) {
       setEditError(tObj.companies.formIncomplete);
       return;
     }
-    // Стереть VÖEN бэкенд не даёт (пустое — «не менять»), поэтому пустое поле у заданного — тоже ошибка.
+    // Стереть VÖEN нельзя: пустое поле сервер прочтёт как «не менять», поэтому это ошибка.
     const taxId = editForm.taxId.trim();
     if (taxId ? !TAX_ID.test(taxId) : Boolean(editCompany.taxId)) {
       setEditError(tObj.companies.taxIdInvalid);
@@ -325,7 +322,7 @@ export const CompaniesPage: React.FC = () => {
   const applyDelete = async (company: CompanyDto) => {
     try {
       await apiClient.delete(`/api/v1/companies/${company.id}`);
-      // Перечитываем страницу: после удаления на неё поднимается строка со следующей.
+      // Перечитываем: на страницу поднимется строка со следующей.
       fetchCompanies();
       setSnackbar('Company deleted successfully');
     } catch (err: any) {
@@ -333,7 +330,7 @@ export const CompaniesPage: React.FC = () => {
     }
   };
 
-  // Единственный путь DELETE на сервер; confirmBusy не пускает второй клик вторым запросом.
+  // Удаление отправляем только отсюда; confirmBusy не даёт второму клику отправить второй запрос.
   const runDelete = async () => {
     if (!pendingDelete || confirmBusy) return;
     setConfirmBusy(true);

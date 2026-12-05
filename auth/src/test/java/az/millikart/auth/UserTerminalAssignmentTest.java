@@ -36,10 +36,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-// Р-131: сотрудник видит только назначенные терминалы, поэтому заводится только с ними, и только своей
-// компании; другим ролям терминалы не назначаются. Правка заменяет список целиком и пишется в журнал;
-// смена роли и компании подчиняется тем же правилам, а сотрудника, заведённого до назначений, можно
-// править, не раздавая ему терминалы. Токены — подписанные напрямую: вход здесь не предмет теста.
+// Сотруднику нужны терминалы своей компании, другим ролям их не назначают.
 @SpringBootTest
 @AutoConfigureMockMvc
 class UserTerminalAssignmentTest {
@@ -81,8 +78,7 @@ class UserTerminalAssignmentTest {
         TerminalFixture.clean(jdbcTemplate);
     }
 
-    // Сотрудник без терминала видел бы пустой портал, с чужим — данные чужой компании; менеджеру
-    // назначение ничего бы не дало и только путало. Ни один из отказов не заводит учётку.
+    // Сотрудник без терминала или с чужим и менеджер с терминалом — отказ, учётка не создаётся.
     @Test
     void employee_needsAtLeastOneTerminalOfItsCompany_andOnlyEmployeesGetTerminals() throws Exception {
         create(headToken, "noterm@comp01.com", "COMPANY_EMPLOYEE", "comp-01", null)
@@ -100,9 +96,7 @@ class UserTerminalAssignmentTest {
         Assertions.assertEquals(0, userRepository.count());
     }
 
-    // Список без повторов и по возрастанию — в ответе, в одиночном чтении и в списке пользователей; правка
-    // заменяет его целиком, пишет «с чего на что» и пустым списком сотрудника не оставит. Правка без
-    // терминалов их не трогает.
+    // Правка заменяет список терминалов целиком, пустым его не оставить. Правка без терминалов их не трогает.
     @Test
     void head_createsAnEmployee_andReplacesItsTerminals() throws Exception {
         UUID id = idOf(create(headToken, "clerk@comp01.com", "COMPANY_EMPLOYEE", "comp-01", List.of(second, first, first))
@@ -130,9 +124,7 @@ class UserTerminalAssignmentTest {
                 .andExpect(jsonPath("$.terminalIds", contains(second)));
     }
 
-    // Сотрудники, заведённые до назначений, при выкладке терминалов не получают; руководитель обязан
-    // мочь их переименовать и заблокировать, не раздавая терминалы, — иначе правка любого поля упиралась
-    // бы в отказ.
+    // Сотрудника без терминалов можно переименовать и заблокировать, не назначая терминалы.
     @Test
     void employeeWithoutTerminals_canStillBeRenamedAndBlocked() throws Exception {
         User legacy = userRepository.save(User.builder()
@@ -149,8 +141,7 @@ class UserTerminalAssignmentTest {
                 .andExpect(jsonPath("$.terminalIds", empty()));
     }
 
-    // Ставший менеджером назначения теряет; ставший сотрудником — только с терминалами; перевод сотрудника в
-    // другую компанию — только с её терминалами: прежние ей не принадлежат.
+    // Став менеджером, сотрудник теряет терминалы; при переводе в другую компанию нужны её терминалы.
     @Test
     void roleAndCompanyChanges_followTheTerminalRules() throws Exception {
         UUID id = idOf(create(adminToken, "clerk@comp01.com", "COMPANY_EMPLOYEE", "comp-01", List.of(first))
@@ -179,7 +170,7 @@ class UserTerminalAssignmentTest {
                 .andExpect(jsonPath("$.terminalIds", contains(foreign)));
     }
 
-    // Живой access-токен удалённого сотрудника доживает свои 15 минут — без назначений он не видит ничего.
+    // Удалённый сотрудник с живым токеном не видит ничего: назначения сняты.
     @Test
     void deletingAnEmployee_dropsItsTerminals() throws Exception {
         UUID id = idOf(create(headToken, "clerk@comp01.com", "COMPANY_EMPLOYEE", "comp-01", List.of(first))

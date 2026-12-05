@@ -10,7 +10,7 @@ import java.util.UUID;
 public record PaymentLinkSummaryResponse(
         UUID id,
         PaymentLinkStatus status,
-        // Только номер: подпись терминала фронтенд берёт из /terminals/options.
+        // Подпись терминала фронтенд берёт из /terminals/options.
         Integer terminal,
         BigDecimal amount,
         String currency,
@@ -22,7 +22,7 @@ public record PaymentLinkSummaryResponse(
         UsageType usageType,
         Integer maxPayments,
         Instant expiresAt,
-        // Как в PaymentLinkResponse; на страницу — один запрос, а не запрос на строку (P2-15).
+        // Считать одним запросом на страницу, а не на каждую строку.
         Instant lastPaidAt,
         Instant createdAt
 ) {

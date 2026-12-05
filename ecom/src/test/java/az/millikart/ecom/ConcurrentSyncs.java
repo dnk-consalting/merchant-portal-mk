@@ -10,8 +10,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-// Кнопка и расписание разом (ECOM-SYNC-RACE): первый проход стоит в выборке из шлюза, второй стартует, пока
-// он там, и не должен дойти до шлюза, пока первый не закончит. Ответ мока шлюза обязан звать enterTheGateway.
+// Два прохода сразу: второй не должен дойти до шлюза, пока не закончит первый. Мок шлюза обязан звать enterTheGateway.
 final class ConcurrentSyncs {
 
     private static final long TIMEOUT_SECONDS = 10;
@@ -44,7 +43,7 @@ final class ConcurrentSyncs {
         return outcomes;
     }
 
-    // Без замка второй проход не встанет, а дойдёт до конца — тогда счётчик выше покажет два вызова.
+    // Без замка второй проход не остановится, и счётчик выше покажет два вызова.
     private static void awaitParkedOrDone(Thread thread) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
         while (thread.isAlive() && System.nanoTime() < deadline) {

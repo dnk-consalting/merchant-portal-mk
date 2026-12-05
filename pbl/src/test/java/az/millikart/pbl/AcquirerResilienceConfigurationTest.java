@@ -21,14 +21,10 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
-// Устойчивость к эквайеру без Spring. Тестовый application.yaml заменяет боевой и resilience4j не содержит,
-// а клиент в тестах — мок без аспектов, поэтому ни один прогон не видит ни ignoreExceptions, ни того, на
-// каких вызовах висит breaker. @Retry сторожит MoneyOperationsIntegrationTest.
+// Проверяем боевые настройки и аннотации напрямую: в тестах с Spring их нет, эквайер там подменён моком.
 class AcquirerResilienceConfigurationTest {
 
-    // Отказ шлюза терминалу — не сбой шлюза: засчитай его breaker, и один терминал с неверными кредами
-    // закроет приём платежей всем; повтор отказа даёт тот же отказ. Класс назван в yaml строкой —
-    // переименование без правки yaml сломало бы только боевой старт.
+    // Отказ по одному терминалу — не сбой шлюза: иначе он закрыл бы приём платежей всем. Повторять отказ тоже незачем.
     @Test
     void acquirerDeclines_neitherTripTheBreakerNorAreRetried() throws IOException {
         Map<String, Object> yaml = productionYaml();
@@ -38,8 +34,7 @@ class AcquirerResilienceConfigurationTest {
         assertEquals(declined, value(yaml, "resilience4j.retry.instances.acquiring.ignoreExceptions"));
     }
 
-    // Breaker — на четырёх боевых вызовах, все под одним именем, чьи настройки выше. На «Тесте» его нет (Р-70):
-    // проверки администратора по терминалам с неверными кредами разомкнули бы общий breaker для всех платежей.
+    // На кнопке «Тест» breaker не нужен: проверки с неверным паролем закрыли бы приём платежей всем.
     @Test
     void theBreakerGuardsThePaymentCalls_andNotTheTerminalCheck() {
         Map<String, String> guarded = Arrays.stream(TxpgAcquiringClient.class.getDeclaredMethods())
@@ -48,12 +43,12 @@ class AcquirerResilienceConfigurationTest {
 
         assertEquals(Set.of("createEcomOrder", "completeDms", "refund", "getOrderStatus"), guarded.keySet());
         assertTrue(guarded.values().stream().allMatch("acquiring"::equals), String.valueOf(guarded));
-        // На классе или интерфейсе breaker накрыл бы и checkOrderCreation.
+        // На классе или интерфейсе breaker накрыл бы и кнопку «Тест».
         assertFalse(TxpgAcquiringClient.class.isAnnotationPresent(CircuitBreaker.class));
         assertFalse(AcquiringClient.class.isAnnotationPresent(CircuitBreaker.class));
     }
 
-    // С файловой системы, а не с classpath: там одноимённый тестовый yaml (см. ConfigurationExternalizationTest).
+    // Читаем файл с диска: в classpath лежит одноимённый тестовый yaml.
     private static Map<String, Object> productionYaml() throws IOException {
         return new Yaml().load(Files.readString(Path.of("src", "main", "resources", "application.yaml"), StandardCharsets.UTF_8));
     }

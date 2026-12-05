@@ -13,8 +13,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-// Терминалы сотрудника (Р-131). Запросы, а не сущность: terminals — таблица directory и pbl, auth её только
-// читает, чтобы проверить компанию терминала. Соединение — транзакции вызывающего (§10, Р-85).
+// Таблица terminals чужая, её только читать. Соединение брать из текущей транзакции, а не новое из пула.
 @Repository
 public class UserTerminalRepository {
 
@@ -30,7 +29,7 @@ public class UserTerminalRepository {
                 new MapSqlParameterSource("userId", userId), Integer.class);
     }
 
-    // Одним запросом на страницу списка, а не на строку. С пустой коллекцией не вызывать — IN () невалиден.
+    // Один запрос на страницу. С пустой коллекцией не вызывать: IN () — ошибка SQL.
     public Map<UUID, List<Integer>> terminalIdsOf(Collection<UUID> userIds) {
         Map<UUID, List<Integer>> result = new HashMap<>();
         jdbc.query("SELECT user_id, terminal_id FROM user_terminals WHERE user_id IN (:userIds) "
@@ -56,7 +55,7 @@ public class UserTerminalRepository {
         }
     }
 
-    // Те из terminalIds, что принадлежат компании. Заблокированные тоже: по ним остаётся история платежей.
+    // Заблокированные терминалы тоже: по ним остаётся история платежей.
     public Set<Integer> ownedByCompany(String companyId, Collection<Integer> terminalIds) {
         if (companyId == null || terminalIds.isEmpty()) {
             return Set.of();

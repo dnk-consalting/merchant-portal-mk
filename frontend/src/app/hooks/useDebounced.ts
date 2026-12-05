@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 
-/**
- * Строка поиска уходит в запрос после паузы в наборе, а не на каждую букву (P3-1). Устаревшие
- * ответы отменяет не он, а AbortController в эффекте загрузки страницы.
- */
+/** Ждём паузу в наборе, чтобы не слать запрос на каждую букву. Устаревшие ответы отменяет сама страница. */
 export function useDebounced<T>(value: T, delayMs = 300): T {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {

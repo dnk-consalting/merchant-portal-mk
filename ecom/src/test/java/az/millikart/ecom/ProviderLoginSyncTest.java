@@ -29,8 +29,7 @@ import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.transaction.PlatformTransactionManager;
 
-// Слепок логинов мультимерчантов (Р-94): по нему directory проверяет логин компании при сохранении.
-// Сбой или пустой ответ шлюза не должны стереть слепок — иначе ни одну компанию нельзя было бы завести.
+// Сбой или пустой ответ шлюза не должен стереть слепок: иначе компанию будет не завести.
 class ProviderLoginSyncTest {
 
     private ProviderLoginSource source;
@@ -55,8 +54,7 @@ class ProviderLoginSyncTest {
         serviceLogger.detachAppender(events);
     }
 
-    // Запрос дошёл, но таблицы нет (локальная схема без LOGIN2MERCHANT, 24.09.2026): причина — ошибка базы,
-    // а не «шлюз недоступен», иначе администратор ищет обрыв связи там, где его нет.
+    // Нет таблицы — это ошибка базы, а не «шлюз недоступен»: иначе будут искать обрыв связи.
     @Test
     void aFailedQueryKeepsThePreviousSnapshot_andNamesTheDatabaseError() {
         when(source.fetchMultiMerchantLogins()).thenThrow(new BadSqlGrammarException("fetch logins", "select …",
@@ -79,8 +77,7 @@ class ProviderLoginSyncTest {
         verify(repository, never()).deleteAllInBatch();
     }
 
-    // Выгрузка BazarStore со стенда 24.09.2026: один логин, четыре мерчанта. Слепок заменяется целиком;
-    // логин без связей остаётся строкой с пустым мерчантом — проверка скажет «нет мерчантов», а не «нет логина».
+    // Слепок заменяется целиком. Логин без связей остаётся, чтобы отказ был «нет мерчантов», а не «нет логина».
     @Test
     @SuppressWarnings("unchecked")
     void theSnapshotIsReplacedWithEveryLinkAndLoginsWithoutLinks() {
@@ -105,8 +102,7 @@ class ProviderLoginSyncTest {
         Assertions.assertNotNull(lonely.getSyncedAt());
     }
 
-    // Статусы логина и связи ложатся в слепок как пришли, без фильтра: по ним directory отличает «логин
-    // выключен» от «логина нет» (Р-94), а скоуп берёт только активные связи (Р-97).
+    // Статусы сохраняются без фильтра: по ним отличают «логин выключен» от «логина нет».
     @Test
     @SuppressWarnings("unchecked")
     void theStatusesOfTheLoginAndTheLink_areStoredAsSent() {
@@ -133,8 +129,7 @@ class ProviderLoginSyncTest {
         verify(repository, never()).saveAll(any());
     }
 
-    // Второй проход идёт к шлюзу только после коммита первого: без замка его удаление не видело ещё не
-    // закоммиченных строк первого, и связи задваивались до следующего прохода (ECOM-SYNC-RACE, Р-119).
+    // Без замка до коммита два прохода сразу задваивали связи.
     @Test
     void aSecondSync_waitsUntilTheFirstHasCommitted() throws Exception {
         ConcurrentSyncs syncs = new ConcurrentSyncs();
@@ -153,8 +148,8 @@ class ProviderLoginSyncTest {
         order.verify(transactionManager).commit(any());
     }
 
-    // Шлюз лёг на ночь: один ERROR со стектрейсом, а не каждые 15 минут, и строка, когда он вернулся
-    // (ECOM-SYNC-LOG, Р-98). Текст ошибки Oracle у каждой попытки свой — по нему не сравнивать.
+    // Шлюз недоступен всю ночь — одна ошибка в логе, а не каждые 15 минут. Текст не сравнивать: у Oracle он каждый раз
+    // другой.
     @Test
     void aGatewayOutage_isLoggedOnceAndWhenItEnds() {
         when(source.fetchMultiMerchantLogins())

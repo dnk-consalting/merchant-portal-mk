@@ -16,9 +16,9 @@ import {
   type EcomTerminal,
 } from '../types/ecom';
 
-// Разбор ответов выписки — только здесь: страницы получают уже типизированные заказы.
+// Ответы выписки разбираем только здесь.
 
-/** `ecom.txpg.max-window` по умолчанию; проверка здесь — чтобы не слать заведомый отказ. */
+/** Сервер принимает период не длиннее; проверяем, чтобы не слать заведомый отказ. */
 export const ECOM_MAX_WINDOW_DAYS = 92;
 
 export type PeriodProblem = 'invalid' | 'tooLong';
@@ -77,7 +77,7 @@ export const mapEcomOrder = (raw: any): EcomOrder => ({
   amount: amount(raw?.amount),
   capturedAmount: amount(raw?.capturedAmount) ?? 0,
   refundedAmount: amount(raw?.refundedAmount) ?? 0,
-  // Валюта заказа — сырая колонка провайдера, бывает пустой; подставлять AZN нельзя (Р-48).
+  // Валюта бывает пустой, AZN не подставлять.
   currency: text(raw?.currency),
   description: text(raw?.description),
   createdAt: date(raw?.createdAt),
@@ -104,8 +104,7 @@ const mapStats = (raw: any): EcomStats => {
   return { orderCount: amount(raw?.orderCount) ?? 0, statusCounts, totals };
 };
 
-// `merchantRids` — повторяющимся ключом: `merchantRids[]=a` от axios контроллер не узнает, и выписка
-// молча пришла бы по всем терминалам.
+// Ключ повторяем без []: иначе сервер его не узнает и молча отдаст выписку по всем терминалам.
 const periodParams = (query: Pick<EcomQuery, 'dateFrom' | 'dateTo' | 'merchantRids' | 'paymentType'>): URLSearchParams => {
   const params = new URLSearchParams();
   params.set('dateFrom', query.dateFrom.toISOString());
@@ -135,7 +134,7 @@ export const fetchEcomPage = async (
   };
 };
 
-/** Сумма, поиск и статус на итоги не влияют (`project_docs/modules/ecom.md` §2.5). */
+/** Сумма, поиск и статус на итоги не влияют. */
 export const fetchEcomStats = async (
   query: Pick<EcomQuery, 'dateFrom' | 'dateTo' | 'merchantRids' | 'paymentType'>,
   signal?: AbortSignal
@@ -213,17 +212,16 @@ export const fetchEcomOrder = async (orderId: string, signal?: AbortSignal): Pro
   return mapEcomOrder(res.data);
 };
 
-/** Слово провайдера — `Approved` (`EcomOrderAssembler.APPROVED`); `null` — «неизвестно», а не отказ. */
+/** null — результат неизвестен, а не отказ. */
 export const operationApproved = (operation: Pick<EcomOperation, 'resultCode'>): boolean | null =>
   operation.resultCode === null ? null : operation.resultCode === 'Approved';
 
-/** Порядок как у `terminalLabel` (Р-96), последним — код мерчанта. */
+/** Порядок как у terminalLabel, последним — код мерчанта. */
 export const ecomTerminalName = (
   terminal: Pick<EcomTerminal, 'terminalRid' | 'login' | 'title'> & { merchantRid: string | null }
 ): string => terminal.terminalRid ?? terminal.login ?? terminal.title ?? terminal.merchantRid ?? '—';
 
-// Номера и логина в заказе нет — они из списка терминалов скоупа; без них — название мерчанта
-// из заказа, затем его код.
+// Номер и логин берём из списка терминалов; нет их — название мерчанта, затем его код.
 export const ecomTerminalLabel = (
   order: Pick<EcomOrder, 'merchantRid' | 'merchantTitle'>,
   terminals: ReadonlyMap<string, EcomTerminal>

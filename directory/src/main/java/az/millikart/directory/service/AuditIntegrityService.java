@@ -23,21 +23,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-// Проверка цепочки журнала (Р-138, PCI DSS 10.3.4): звенья по порядку, у каждого — запись, HMAC от звена перед ним
-// и время записи рядом с моментом звена. Разрыв — ERROR с маркером для мониторинга и запись UNRESOLVED: она
-// попадает в «Требует внимания» (Р-137). Цепочка общая для всех компаний — проверяют SYSTEM_ADMIN и AUDITOR.
+// Проверка, не правили ли журнал мимо приложения (PCI DSS 10.3.4). Цепочка общая для всех компаний, поэтому доступна
+// только SYSTEM_ADMIN и AUDITOR.
 @Service
 public class AuditIntegrityService {
 
     private static final Logger log = LoggerFactory.getLogger(AuditIntegrityService.class);
 
-    // Маркер для мониторинга: цепочка журнала разорвана — журнал правили мимо приложения.
+    // По этой метке мониторинг узнаёт, что журнал правили мимо приложения.
     public static final String AUDIT_CHAIN_BROKEN_MARKER = "AUDIT_CHAIN_BROKEN";
 
     private static final int PAGE = 1_000;
     private static final int MAX_PROBLEMS = 20;
-    // created_at ставит Hibernate при вставке, момент звена — AuditChain в той же транзакции: расходятся на
-    // миллисекунды. Пять минут — запас на долгую транзакцию, а не на правку времени записи.
+    // Обычно время записи и звена расходится на миллисекунды. Пять минут — запас на долгую транзакцию.
     private static final Duration SEAL_TOLERANCE = Duration.ofMinutes(5);
 
     private final EntityManager entityManager;
@@ -61,15 +59,15 @@ public class AuditIntegrityService {
         return verifyAndRecord(UserPrincipal.getUsername(principal));
     }
 
-    // Ночная проверка — от system.
+    // Ночная проверка — от имени system.
     public AuditIntegrityReport verifyScheduled() {
         return verifyAndRecord(null);
     }
 
     private AuditIntegrityReport verifyAndRecord(String actor) {
         AuditIntegrityReport report = check();
-        // Голова — в лог при каждой проверке: лог живёт отдельно от базы, и усечение хвоста цепочки вместе с
-        // откатом головы видно по уменьшившемуся номеру.
+        // Номер последнего звена пишем в лог: он хранится отдельно от базы, и по уменьшившемуся номеру видно, что
+        // конец журнала удалили.
         log.info("Audit chain head seq={} after checking {} records, intact={}", report.headSeq(),
                 report.checkedRecords(), report.intact());
         if (report.intact()) {
@@ -142,7 +140,7 @@ public class AuditIntegrityService {
                         chainStart = record.getCreatedAt();
                     }
                 }
-                // Дальше — от сохранённого хеша: одна правка даёт одну находку, а не разрыв до конца цепочки.
+                // Дальше — от сохранённого хеша: так одна правка даёт одну находку, а не разрыв до конца цепочки.
                 previous = stored;
                 expected = seq + 1;
                 checked++;
@@ -179,7 +177,7 @@ public class AuditIntegrityService {
         return records;
     }
 
-    // since == null — все записи; sinceOrAfter — с начала цепочки (true) или до него (false).
+    // since == null — все записи; sinceOrAfter: true — с начала цепочки, false — до него.
     private long count(Instant since, boolean sinceOrAfter) {
         if (since == null) {
             return entityManager.createQuery("SELECT COUNT(a) FROM AuditLog a", Long.class).getSingleResult();

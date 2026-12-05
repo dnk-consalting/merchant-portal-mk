@@ -9,9 +9,8 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-// Справочник терминалов провайдера (Р-79, Р-96): терминалы с активным логином TerminalSys и активным
-// терминалом, terminalpmo — только соединение, без фильтра. Выключенный у провайдера пропадает из
-// выгрузки, и через три опроса гаснет наш терминал со ссылками (Р-66).
+// Только активные логины и терминалы: пропавший отсюда через три опроса гаснет у нас вместе со ссылками. По
+// terminalpmo не фильтруем.
 @Repository
 public class TxpgProviderTerminalSource implements ProviderTerminalSource {
 
@@ -24,8 +23,8 @@ public class TxpgProviderTerminalSource implements ProviderTerminalSource {
         this.properties = properties;
     }
 
-    // Ключ — merchant.rid: по нему выписка находит заказы (Р-79); название — мерчанта, как в выписке.
-    // Только TerminalSys: логин TerminalUser того же терминала сделал бы мерчанта неоднозначным (Р-96).
+    // Ключ — merchant.rid, по нему выписка находит заказы. Только TerminalSys: с логином TerminalUser мерчант стал бы
+    // неоднозначным.
     @Override
     public List<ProviderTerminalRow> fetchActive() {
         String sql = """

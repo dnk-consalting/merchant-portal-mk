@@ -6,8 +6,7 @@ import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Repository;
 
-// companies — чужая таблица: нативный запрос, а не сущность, иначе старт ecom зависел бы от неё
-// (Р-97). Пользователь с токеном значит, что auth стартовал и таблица есть.
+// Таблица чужая: нативный запрос, а не сущность, иначе старт ecom зависел бы от неё.
 @Repository
 public class CompanyLoginRepository {
 
@@ -21,7 +20,7 @@ public class CompanyLoginRepository {
                 .getResultList());
     }
 
-    // Все компании, и удалённые тоже: у их мерчантов остаётся история.
+    // Удалённые компании тоже: история их мерчантов остаётся.
     public List<String> allProviderLogins() {
         return logins(entityManager
                 .createNativeQuery("SELECT provider_login FROM companies WHERE provider_login IS NOT NULL")

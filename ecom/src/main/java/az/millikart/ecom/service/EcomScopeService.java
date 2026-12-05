@@ -14,14 +14,11 @@ import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Чьи платежи видит пользователь: компания → её логин мультимерчанта → его мерчанты в слепке
-// provider_logins (Р-97); сотрудник — только мерчанты назначенных ему терминалов из них (Р-131). Пустой
-// список — пустая выписка; ветки «мерчантов нет, значит показать всё» быть не должно: так выглядит показ
-// мерчанту А оборотов мерчанта Б.
+// Нет мерчантов — пустая выписка. «Нет мерчантов — показать всё» делать нельзя: компания увидит чужие обороты.
 @Service
 public class EcomScopeService {
 
-    // Логин компании хранится с префиксом (Р-93), в слепке — без него, как в login.login шлюза.
+    // В нашей базе логин компании с этим префиксом, в слепке — без него.
     static final String MULTI_MERCHANT_PREFIX = "MultiMerchantSys/";
 
     private final CompanyLoginRepository companies;
@@ -48,8 +45,7 @@ public class EcomScopeService {
             throw new InvalidStateException("Access denied");
         }
 
-        // SYSTEM_ADMIN и AUDITOR читают глобально — но и они видят только мерчантов наших компаний:
-        // мерчант провайдера, за которым не стоит логин нашей компании, к порталу отношения не имеет.
+        // SYSTEM_ADMIN и AUDITOR видят мерчантов всех наших компаний, но не остальных мерчантов провайдера.
         if (role == Role.SYSTEM_ADMIN || role == Role.AUDITOR) {
             return scopeOf(companies.allProviderLogins());
         }
@@ -62,8 +58,8 @@ public class EcomScopeService {
             throw new InvalidStateException("Access denied: User not assigned to a company");
         }
         if (role == Role.COMPANY_EMPLOYEE) {
-            // Пересечение, а не замена: назначение не расширяет скоуп компании — мерчант, отвязанный от её
-            // логина, уходит и у сотрудника. Без назначений — пусто без похода в слепок логинов.
+            // Пересечение, а не замена: назначенный терминал не открывает сотруднику мерчанта, которого нет у
+            // компании.
             List<String> assigned = employeeMerchants.assignedMerchantRids(UserPrincipal.getUserId(principal), companyId);
             if (assigned.isEmpty()) {
                 return new EcomScope(List.of());
@@ -84,7 +80,7 @@ public class EcomScopeService {
         return new EcomScope(logins.isEmpty() ? List.of() : providerLogins.findLinkedMerchantRids(logins));
     }
 
-    // Логин без префикса — не логин мультимерчанта: его мерчантов в слепке нет, и искать их не по чему.
+    // У логина без префикса мерчантов в слепке нет.
     static String snapshotLogin(String login) {
         if (login == null || !login.startsWith(MULTI_MERCHANT_PREFIX)) {
             return null;

@@ -38,11 +38,11 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, onDesktopDrawerTogg
   const { user, logout } = useAuth();
   const { language, setLanguage, tObj } = useLanguage();
 
-  // Имени бэкенд не отдаёт (эндпоинта `/me` нет) — показывается email.
+  // Имени бэкенд не отдаёт, показываем email.
   const displayEmail = user?.email || '—';
   const avatarLetter = (user?.email || '?').charAt(0).toUpperCase();
   const displayRole = roleLabel(tObj, user?.role);
-  // У администратора и аудитора своей компании в шапке нет: они работают со всеми компаниями.
+  // Администратор и аудитор работают со всеми компаниями, своей у них нет.
   const globalRole = user?.role === 'SYSTEM_ADMIN' || user?.role === 'AUDITOR';
   const { name: companyName } = useCompanyName(user?.companyId, !globalRole);
 
@@ -67,7 +67,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, onDesktopDrawerTogg
           <MenuIcon />
         </IconButton>
 
-        {/* Знак сине-серый и на синей шапке теряется — подложка белая. */}
+        {/* Логотип на синей шапке теряется, поэтому подложка белая. */}
         <Box
           sx={{
             display: 'flex',
@@ -85,7 +85,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, onDesktopDrawerTogg
           {tObj.header.title}
         </Typography>
 
-        {/* Кто вошёл: компания и роль, у администратора и аудитора — только роль. На узком экране — в меню. */}
+        {/* Компания и роль, у администратора и аудитора только роль. На узком экране — в меню. */}
         {user && (
           <Box
             sx={{
@@ -183,7 +183,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, onDesktopDrawerTogg
         </MenuItem>
       </Menu>
 
-      {/* Выход — через подтверждение (P3-5b): Enter по инерции не выходит из системы. */}
+      {/* Выход через подтверждение, чтобы не выйти случайным Enter. */}
       <ConfirmDialog
         open={logoutDialogOpen}
         maxWidth="xs"
@@ -194,7 +194,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, onDesktopDrawerTogg
         confirmIcon={<LogoutIcon />}
         onConfirm={() => {
           setLogoutDialogOpen(false);
-          // logout гасит сессию сразу и не бросает; refresh-токен на сервере гасится вдогонку.
+          // Сессия гаснет сразу, refresh-токен на сервере — следом.
           void logout();
           navigate('/login', { replace: true });
         }}

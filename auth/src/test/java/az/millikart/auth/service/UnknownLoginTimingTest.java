@@ -25,21 +25,17 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-// Неизвестный логин обязан тратить на проверку пароля столько же, сколько известный, иначе аккаунты
-// перечисляются по часам. Одинаковость ответа сторожит AuthIntegrationTest; здесь — что сравнение с
-// заглушкой действительно считает BCrypt. Кривой хэш BCryptPasswordEncoder отвергает сразу, без хэширования,
-// а хэш другой стоимости считается быстрее или медленнее — и то и другое снаружи не видно, только по часам.
+// Неизвестный логин проверяется так же долго, как известный, иначе логины найдут по времени ответа.
 class UnknownLoginTimingTest {
 
-    // Тот же шаблон, которым BCryptPasswordEncoder решает, считать ли хэш вообще.
+    // По такому же шаблону BCryptPasswordEncoder решает, считать ли хэш.
     private static final Pattern BCRYPT = Pattern.compile("\\A\\$2(a|y|b)?\\$(\\d\\d)\\$[./0-9A-Za-z]{53}");
 
-    // Заглушку считает тот же кодировщик при старте: при любой стоимости (4 в тестах, 10 в проде) она та же, что
-    // у настоящих хэшей.
+    // У хэша-заглушки та же стоимость, что у настоящих.
     @ParameterizedTest
     @ValueSource(ints = {4, 10})
     void anUnknownUsername_isComparedWithAFullStrengthHash(int strength) {
-        // Кодировщик — ровно тот, что объявляет приложение.
+        // Тот же кодировщик, что в приложении.
         PasswordEncoder encoder = spy(new SecurityConfig(null, null, null, false).passwordEncoder(strength));
         UserRepository users = mock(UserRepository.class);
         when(users.findForLoginByUsername("nobody@millikart.az")).thenReturn(Optional.empty());

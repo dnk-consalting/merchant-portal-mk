@@ -20,8 +20,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// Таблица переходов — project_docs/modules/directory.md §3.2 (Р-66). Ручную блокировку (BLOCKED +
-// MANUAL) не снимать никогда: это решение клиента. Нет строки в слепке — «не знаем», не трогать.
+// Ручную блокировку (BLOCKED + MANUAL) не снимать никогда. Нет строки в слепке — «не знаем», терминал не трогать.
 @Service
 public class TerminalStatusReconciliationService {
 
@@ -29,8 +28,8 @@ public class TerminalStatusReconciliationService {
 
     private static final String SYSTEM_ACTOR = "system";
 
-    // Ширина terminals.name; у провайдера название до 256 (ecom/001). Длиннее — режем, и сравниваем
-    // уже обрезанное: иначе каждый проход видел бы «новое» название и падал на записи (RECON-AUDIT-ROLLBACK).
+    // Ширина колонки. У провайдера название бывает длиннее: сравнивать уже обрезанное, иначе каждый проход видел бы
+    // новое название.
     static final int NAME_MAX_LENGTH = 255;
 
     private final TerminalRepository terminalRepository;
@@ -48,7 +47,7 @@ public class TerminalStatusReconciliationService {
         this.snapshot = snapshot;
         this.paymentLinkStatusRepository = paymentLinkStatusRepository;
         this.eventPublisher = eventPublisher;
-        // REQUIRES_NEW: позванная внутри чужой транзакции, сверка иначе снова стала бы одной на все терминалы.
+        // REQUIRES_NEW: внутри чужой транзакции сверка иначе стала бы одной на все терминалы.
         this.perTerminal = new TransactionTemplate(transactionManager);
         this.perTerminal.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -58,14 +57,12 @@ public class TerminalStatusReconciliationService {
 
     private enum Change { BLOCKED, UNBLOCKED, NONE }
 
-    // Транзакция на терминал, а не на проход: сбой или конфликт одного не откатывает остальные, а записи
-    // журнала ложатся после коммита своей — откат не оставляет в журнале несостоявшихся блокировок
-    // (RECON-AUDIT-ROLLBACK). Терминал, который правят руками во время прохода, — до следующего (@Version).
+    // Транзакция на каждый терминал: сбой одного не откатывает остальные и не оставляет в журнале блокировок, которых
+    // не было.
     public ReconcileOutcome reconcile() {
         Map<String, Boolean> activity = snapshot.activityByRid();
         if (activity.isEmpty()) {
-            // Пустой слепок — «ещё не синхронизировались» или «ecom не развёрнут», а не «у провайдера
-            // нет терминалов»: иначе выключится всё сразу.
+            // Пустой слепок — не «терминалов нет», а «данных ещё нет»: иначе выключится всё сразу.
             log.info("Terminal reconciliation skipped: the provider snapshot is empty");
             return new ReconcileOutcome(0, 0, 0);
         }
@@ -81,7 +78,7 @@ public class TerminalStatusReconciliationService {
             try {
                 change = perTerminal.execute(status -> reconcileOne(terminal, activity, identity));
             } catch (OptimisticLockingFailureException e) {
-                // Терминал правят руками прямо сейчас: его решение свежее нашего снимка.
+                // Терминал сейчас правят руками: его данные свежее наших.
                 log.info("Terminal {} was changed while the reconciliation ran; leaving it to the next pass",
                         terminal.getId());
                 change = Change.NONE;
@@ -132,8 +129,7 @@ public class TerminalStatusReconciliationService {
         return Change.NONE;
     }
 
-    // Название, логин и номер — провайдера (Р-67): старый номер отправил бы заказ pbl не на тот
-    // терминал (Р-96).
+    // Название, логин и номер — от провайдера: со старым номером заказ ушёл бы не на тот терминал.
     private void alignIdentity(Terminal terminal, ProviderTerminalStatusRepository.ProviderTerminalRow row) {
         String login = row.gatewayLogin();
         String title = row.title() != null && !row.title().isBlank() ? fitName(row.title()) : null;
@@ -169,7 +165,7 @@ public class TerminalStatusReconciliationService {
         return title.length() <= NAME_MAX_LENGTH ? title : title.substring(0, NAME_MAX_LENGTH);
     }
 
-    // Ссылки — в той же транзакции, как у ручной блокировки (Р-39, Р-40).
+    // Ссылки — в той же транзакции, как при ручной блокировке.
     private void apply(Terminal terminal, TerminalStatus target, String rid) {
         Integer terminalId = terminal.getId();
         terminal.setStatus(target);

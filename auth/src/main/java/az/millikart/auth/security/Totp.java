@@ -10,8 +10,7 @@ import java.util.OptionalLong;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-// TOTP по RFC 6238 — HMAC-SHA1, 6 цифр, шаг 30 с: то, что читают Google Authenticator и совместимые (Р-141).
-// Своя реализация, а не библиотека: десятки строк по RFC, проверенные его тестовыми векторами (TotpTest).
+// TOTP по RFC 6238, как в Google Authenticator. Сверен с примерами из RFC (TotpTest).
 public final class Totp {
 
     public static final int DIGITS = 6;
@@ -42,8 +41,8 @@ public final class Totp {
         }
     }
 
-    // Шаг, которому принадлежит код: текущий ±1 — часы телефона и сервера расходятся. Шаг не позже lastStep не
-    // принимается: код дважды не проходит (PCI DSS 8.5.1). Сравнение постоянного времени.
+    // Соседние шаги тоже подходят: часы расходятся. Один код дважды не принимать (PCI DSS 8.5.1), сравнивать за
+    // постоянное время.
     public static OptionalLong matchingStep(byte[] secret, String code, long currentStep, Long lastStep) {
         if (code == null || code.length() != DIGITS || !code.chars().allMatch(c -> c >= '0' && c <= '9')) {
             return OptionalLong.empty();
@@ -60,7 +59,7 @@ public final class Totp {
         return OptionalLong.empty();
     }
 
-    // RFC 4648 без выравнивания '=': так секрет вводят руками и так его ждут приложения.
+    // Без «=» в конце: такой секрет ждут приложения.
     public static String base32(byte[] bytes) {
         StringBuilder out = new StringBuilder((bytes.length * 8 + 4) / 5);
         int buffer = 0;

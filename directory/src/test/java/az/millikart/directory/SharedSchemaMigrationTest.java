@@ -30,18 +30,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 
-// P1-2: общий объект вправе создать любой из владеющих им сервисов — terminals.status (P2-8) и
-// audit_logs (P2-14). Иначе стартовавший первым построит таблицу без него и либо не пройдёт свой
-// ddl-auto: validate, либо будет писать в несуществующую таблицу. Только здесь changelog-и разных
-// сервисов встречаются.
-//
-// Идёт на **настоящей PostgreSQL** в контейнере, и это здесь не формальность: тест проверяет
-// идемпотентность миграций, а «повторный ADD COLUMN падает» — свойство PostgreSQL, не H2. На
-// эмуляции он проверял бы, что предусловия не мешают, но не что они спасают.
-//
-// Каждому методу — своя схема в общей базе: миграции должны видеть пустоту, как при первом
-// развёртывании, а поднимать контейнер на метод значило бы платить за это минутами.
-@DisplayName("shared tables survive any service starting first (P2-8, P2-14)")
+// Общие таблицы создаёт любой сервис, стартовавший первым. Нужна PostgreSQL: H2 не ловит повторный ADD COLUMN.
+@DisplayName("shared tables survive any service starting first")
 public class SharedSchemaMigrationTest {
 
     private static final String CHANGELOG = "db/changelog/db.changelog-master.xml";
@@ -53,7 +43,7 @@ public class SharedSchemaMigrationTest {
     @BeforeEach
     void openDatabase(TestInfo testInfo) throws Exception {
         PostgreSQLContainer<?> container = PostgresTestContainer.instance();
-        // Имя схемы из имени метода: в отчёте сразу видно, чья схема осталась, если тест упал.
+        // Имя схемы — из имени теста, чтобы найти её после падения.
         schema = ("s_" + testInfo.getTestMethod().orElseThrow().getName()).toLowerCase(Locale.ROOT);
         if (schema.length() > 60) {
             schema = schema.substring(0, 60);
@@ -80,8 +70,7 @@ public class SharedSchemaMigrationTest {
         }
     }
 
-    // pbl создаёт terminals, companies и audit_logs сам; directory, пришедший вторым, их дополняет:
-    // колонки аудита у companies, уникальный логин (Р-93), индексы журнала (P2-14).
+    // pbl создал таблицы первым, directory их дополняет.
     @Test
     @DisplayName("pbl starts first on an empty database, directory and auth follow")
     void pblFirst_thenDirectory_bothMigrate() throws Exception {
@@ -103,8 +92,7 @@ public class SharedSchemaMigrationTest {
         assertAuditIndexesAreComplete();
     }
 
-    // Колонки и индексы добавляются один раз, кто бы ни успел первым: повторный ADD COLUMN на PostgreSQL
-    // падает, и только precondition превращает его в пропуск. Креды компании pbl находит на месте (Р-93).
+    // Колонки и индексы добавляются один раз: повторный ADD COLUMN на PostgreSQL падает.
     @Test
     @DisplayName("directory starts first, pbl follows, both run again: nothing is added twice")
     void directoryFirst_thenPbl_bothMigrate() throws Exception {
@@ -124,8 +112,7 @@ public class SharedSchemaMigrationTest {
         assertTrue(statusColumnIsSingle(), "status must exist exactly once on terminals");
     }
 
-    // Дамп восстановлен без DATABASECHANGELOG: Liquibase не знает ничего, а на месте уже всё. Оба
-    // changeset-а обязаны уйти в ветку «уже существует», а не добавлять имеющуюся колонку.
+    // База восстановлена без DATABASECHANGELOG: миграции должны понять, что всё уже есть.
     @Test
     @DisplayName("database restored without DATABASECHANGELOG: the status changesets skip cleanly")
     void migrations_onDatabaseWithoutChangelogTable_skipCleanly() throws Exception {
@@ -139,12 +126,7 @@ public class SharedSchemaMigrationTest {
         assertTrue(columnExists("terminals", "status"));
     }
 
-    // --- P2-14: audit_logs создаёт тот пишущий сервис, который стартовал первым ---
-
-    // Журнал пишут все три сервиса, значит создать таблицу должен уметь каждый (P2-14). auth
-    // создаёт её сразу в том виде, который directory собрал бы двумя changelog-ами, и собственные
-    // changeset-ы directory находят все колонки и индексы на месте и отмечаются выполненными —
-    // ради этого 004 и разбит на один changeset на объект.
+    // Журнал создаёт любой сервис, стартовавший первым; миграции directory потом находят всё на месте.
     @Test
     @DisplayName("auth starts first on an empty database, directory follows: one audit_logs")
     void authFirst_thenDirectory_shareOneAuditTable() throws Exception {
@@ -153,7 +135,7 @@ public class SharedSchemaMigrationTest {
         assertTrue(columnExists("audit_logs", "client_ip"), "and in its final shape, not the 2026-07 one");
         assertTrue(columnExists("audit_logs", "outcome"));
         assertTrue(columnExists("audit_logs", "trace_id"), "auth adds the trace id like the other two creators");
-        assertTrue(tableExists("audit_chain") && tableExists("audit_chain_head"), "auth creates the audit chain too (Р-138)");
+        assertTrue(tableExists("audit_chain") && tableExists("audit_chain_head"), "auth creates the audit chain too");
 
         assertDoesNotThrow(this::runDirectoryChangelog,
                 "directory must migrate onto an audit_logs table auth created");
@@ -173,7 +155,7 @@ public class SharedSchemaMigrationTest {
         assertAuditIndexesAreComplete();
     }
 
-    // Обновление живой базы: таблица осталась с времён до P2-8, а колонки в ней нет.
+    // Старая база: таблица есть, колонки ещё нет.
     @Test
     @DisplayName("existing terminals table without status: the column is added by whoever runs")
     void existingTerminalsTable_getsTheColumn() throws Exception {
@@ -192,7 +174,7 @@ public class SharedSchemaMigrationTest {
         runPblChangelog();
 
         assertTrue(columnExists("terminals", "status"));
-        // Строки старше колонки остаются рабочими: их заполняет значение по умолчанию.
+        // Старые строки получают значение по умолчанию.
         try (Statement statement = keepAlive.createStatement();
              ResultSet rs = statement.executeQuery("SELECT status FROM terminals WHERE id = 1")) {
             assertTrue(rs.next());
@@ -201,8 +183,7 @@ public class SharedSchemaMigrationTest {
         }
     }
 
-    // Р-81: номер терминала выдаёт последовательность. На живой базе терминалы уже есть, и она
-    // обязана продолжить с наибольшего номера — иначе первое же заведение упадёт на занятом ключе.
+    // Номера продолжаются с наибольшего, иначе первый новый терминал упадёт на занятом номере.
     @Test
     @DisplayName("existing terminals: numbering continues after the largest id")
     void existingTerminals_numberingContinuesAfterTheLargestId() throws Exception {
@@ -224,8 +205,7 @@ public class SharedSchemaMigrationTest {
             assertTrue(rs.next());
             org.junit.jupiter.api.Assertions.assertEquals(42L, rs.getLong(1));
         }
-        // Запись мимо сервиса тоже получает номер из той же последовательности. Пароля у терминала после
-        // миграции 008 нет (Р-93).
+        // Номер выдаётся и при вставке в обход сервиса.
         execute("INSERT INTO terminals (name, login) VALUES ('C', 'c')");
         try (Statement statement = keepAlive.createStatement();
              ResultSet rs = statement.executeQuery("SELECT id FROM terminals WHERE name = 'C'")) {
@@ -234,9 +214,7 @@ public class SharedSchemaMigrationTest {
         }
     }
 
-    // --- ecom: свои слепки и колонки сверки в общей terminals ---
-
-    // ecom стартует после directory или pbl (AGENTS §4): terminals он дополняет, но не создаёт.
+    // ecom дополняет terminals, но не создаёт, поэтому стартует после directory или pbl.
     @Test
     @DisplayName("directory first, then ecom: the snapshots are created, the terminal columns are found in place")
     void directoryFirst_thenEcom_bothMigrate() throws Exception {
@@ -251,7 +229,7 @@ public class SharedSchemaMigrationTest {
         assertDoesNotThrow(this::runDirectoryChangelog, "directory after ecom must change nothing");
     }
 
-    // pbl создаёт terminals сам; колонки сверки добавляет тот из ecom и directory, кто пришёл первым.
+    // Колонки сверки добавляет тот из ecom и directory, кто стартовал первым.
     @Test
     @DisplayName("pbl first, then ecom, then directory and auth: the reconciliation columns are added once")
     void pblFirst_thenEcom_thenDirectory_allMigrate() throws Exception {
@@ -265,8 +243,6 @@ public class SharedSchemaMigrationTest {
         assertTrue(indexExists("terminals", "uk_terminals_merchant_rid"));
         assertTrue(tableExists("audit_logs"));
     }
-
-    // --- вспомогательное ---
 
     private void runDirectoryChangelog() throws Exception {
         runChangelog("directory/src/main/resources");
@@ -333,9 +309,7 @@ public class SharedSchemaMigrationTest {
         return false;
     }
 
-    // Индексы журнала — по метаданным схемы, а не по DATABASECHANGELOG: changeset, тихо пропущенный
-    // предусловием, отмечен выполненным и оставил бы таблицу без индекса. Кто бы ни создал audit_logs,
-    // колонки и порядок те же: по компании и по времени — от новых к старым.
+    // Смотрим сами индексы, а не DATABASECHANGELOG: пропущенная миграция там тоже отмечена выполненной.
     private void assertAuditIndexesAreComplete() throws Exception {
         Map<String, List<String>> columns = new HashMap<>();
         Map<String, List<String>> ordering = new HashMap<>();
@@ -371,8 +345,7 @@ public class SharedSchemaMigrationTest {
         return count == 1;
     }
 
-    // PostgreSQL складывает некавыченные идентификаторы в нижнем регистре, а JDBC-метаданные
-    // сравнивают их буквально. С H2 здесь было ровно наоборот — верхний регистр.
+    // PostgreSQL хранит имена в нижнем регистре, а метаданные сравнивают их буквально.
     private static String upper(String identifier) {
         return identifier.toLowerCase(Locale.ROOT);
     }

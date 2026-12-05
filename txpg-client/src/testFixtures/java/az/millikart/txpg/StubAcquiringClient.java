@@ -14,10 +14,8 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-// Тестовый дублёр эквайера: любой вызов успешен, любой заказ читается как полностью оплаченный.
-// Только testFixtures, не main: до 20.08.2026 это был продовый бин по pbl.provider.stub, и работающий
-// сервис можно было уговорить отвечать «оплачено», ни разу не спросив эквайера. Существует ради
-// одного: прогон не должен зависеть от того, поднят ли тестовый стенд и в каком он состоянии.
+// Всегда отвечает успехом. Держать только в testFixtures: в боевой сборке он отвечал бы «оплачено», не спросив
+// эквайера.
 public class StubAcquiringClient implements AcquiringClient {
 
     private static final Logger log = LoggerFactory.getLogger(StubAcquiringClient.class);
@@ -26,7 +24,7 @@ public class StubAcquiringClient implements AcquiringClient {
     public EcomCreateOrderResponse createEcomOrder(NewOrder order, ProviderCredentials credentials, String terminalRid,
                                                    UUID ridByMerchant, String hppRedirectUrl) {
         long orderId = (long) (Math.random() * 1000000000L);
-        // Как в контракте (§5.1): адрес страницы оплаты без query — id и пароль добавляет сервис.
+        // Без параметров: номер заказа и пароль добавляет сервис.
         String hppUrl = "https://gateway.txpg.example.com/pay";
         log.info("[STUB PROVIDER] createEcomOrder for ridByMerchant: {}, amount: {}, generated orderId: {}", ridByMerchant, order.amount(), orderId);
         return new EcomCreateOrderResponse(
@@ -55,18 +53,14 @@ public class StubAcquiringClient implements AcquiringClient {
         return response;
     }
 
-    // Заглушка принимает любые учётные данные: тесты, которым нужен другой исход проверки,
-    // подменяют клиента моком и диктуют ответ сами.
+    // Нужен другой исход — подмените клиента моком.
     @Override
     public TerminalCheckResult checkOrderCreation(ProviderCredentials credentials, String terminalRid) {
         log.info("[STUB PROVIDER] checkOrderCreation for login: {}", credentials.login());
         return TerminalCheckResult.ok();
     }
 
-    // P1-8b: та же форма, которой настоящий шлюз отвечает на exec-tran (контракт §5.5–5.7), и
-    // ничего сверх контракта — выдуманного refundId больше нет. Все идентификаторы на месте, чтобы
-    // стаб проходил ту самую проверку TxpgAcquiringClient: непустой tran.match.ridByPmo. Значения
-    // различаются от вызова к вызову, чтобы два частичных возврата не получили одну ссылку.
+    // Ответ как у настоящего шлюза. Номера каждый раз разные, чтобы не совпали у двух частичных возвратов.
     private static MoneyOperationResult confirmedOperation() {
         ThreadLocalRandom random = ThreadLocalRandom.current();
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyMMdd"));

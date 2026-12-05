@@ -28,25 +28,23 @@ public class Terminal {
     @Column(name = "name", nullable = false)
     private String name;
 
-    // К провайдеру ходят с кредами компании, а не с логином терминала (Р-93).
+    // К провайдеру ходим с логином компании, а не с этим.
     @Column(name = "login", nullable = false)
     private String login;
 
     @Column(name = "company_id", nullable = true)
     private String companyId;
 
-    // Номер терминала у провайдера: с ним создаётся заказ (POST /order?terminalRid=…, Р-96). Пишет
-    // directory; пусто у терминалов, заведённых до Р-96 без справочника, — платежи по ним 400.
+    // Номер терминала у провайдера. Без него платежи не принимаются.
     @Column(name = "terminal_rid")
     private String terminalRid;
 
-    // Пустым не бывает: колонка not null default 'ACTIVE' (005-terminal-status.xml).
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 16)
     @Builder.Default
     private TerminalStatus status = TerminalStatus.ACTIVE;
 
-    // Разрешены ли DMS-ссылки (Р-132). Пишет directory; запрет касается только создания новых ссылок.
+    // Запрет DMS касается только новых ссылок.
     @Column(name = "dms_allowed", nullable = false)
     @Builder.Default
     private boolean dmsAllowed = true;

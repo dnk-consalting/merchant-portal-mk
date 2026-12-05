@@ -11,10 +11,8 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Component;
 
-// Таблицы чужих модулей (payment_links, provider_*) бывают ещё не созданы. Проверка — в соединении текущей
-// транзакции: своё соединение из пула на каждый вызов при десяти одновременных транзакциях ждало бы
-// connectionTimeout (TABLE-CHECK-POOL, как журнал до Р-85). Ответ не кэшируется: таблица появляется с
-// выкатом своего модуля.
+// Чужой таблицы может ещё не быть. Проверять в соединении транзакции: второе из пула повесит сервис под нагрузкой.
+// Ответ не кэшировать.
 @Component
 public class SharedTables {
 
@@ -26,8 +24,7 @@ public class SharedTables {
         this.dataSource = dataSource;
     }
 
-    // true — таблицы точно нет. Проверить не удалось — false: «неизвестно», и запрос сам упадёт, если база
-    // правда недоступна.
+    // true — таблицы точно нет. Не удалось проверить — false: запрос сам упадёт, если база недоступна.
     public boolean missing(String table) {
         Connection connection;
         try {

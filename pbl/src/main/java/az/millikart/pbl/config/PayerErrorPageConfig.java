@@ -15,8 +15,7 @@ public class PayerErrorPageConfig implements WebMvcConfigurer {
         this.templateEngine = templateEngine;
     }
 
-    // В конец списка, после Jackson: при Accept */* (Postman, curl, MockMvc) отказ остаётся JSON. Браузер просит
-    // text/html весом 1.0, а */* — 0.8, поэтому ему достаётся страница (Р-143).
+    // Ставить после Jackson: иначе Postman и тесты получат HTML вместо JSON.
     @Override
     public void extendMessageConverters(List<HttpMessageConverter<?>> converters) {
         converters.add(new PayerErrorPageConverter(templateEngine));

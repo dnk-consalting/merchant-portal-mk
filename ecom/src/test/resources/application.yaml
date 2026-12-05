@@ -1,4 +1,4 @@
-# Заменяет боевой application.yaml целиком (AGENTS §11), поэтому повторяет его значимые места.
+# Полностью заменяет боевой файл, поэтому повторяет нужные настройки.
 spring:
   datasource:
     url: jdbc:h2:mem:ecom;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
@@ -12,8 +12,7 @@ spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.xml
 
-# Общие таблицы (companies, terminals, audit_logs) создаёт changelog directory — до старта контекста,
-# как в проде, где ecom стартует после directory (AGENTS §4).
+# Общие таблицы создаёт directory, как в проде.
 context:
   initializer:
     classes: az.millikart.ecom.DirectorySchemaInitializer
@@ -21,7 +20,7 @@ context:
 ecom:
   txpg:
     datasource:
-      # Вместо Oracle шлюза — своя пустая H2: тесты проверяют, что туда не уходит ничего нашего.
+      # Пустая H2 вместо базы шлюза.
       url: jdbc:h2:mem:txpg;DB_CLOSE_DELAY=-1
       driver-class-name: org.h2.Driver
       username: sa
@@ -40,19 +39,18 @@ pbl:
   security:
     api-token-enabled: false
     jwt:
-      # Test-only key, identical in auth/directory/pbl/ecom test configs. Never used by a running service.
+      # Тестовый ключ, один во всех модулях.
       secret: test-only-jwt-secret-not-used-anywhere-else-0123456789
 
 mp:
   audit:
-    # Тот же ключ во всех модулях, как ключ подписи токенов; нигде больше не используется.
+    # Тестовый ключ, один во всех модулях.
     chain-key: test-only-audit-chain-key-not-used-anywhere-else-0123456789
-    # Запуск и остановка сервиса в журнале (Р-136) — не в тестах: контекст живёт весь прогон, и его записи
-    # попадали бы в счёт журнала чужих тестов. Слушатель проверяет ServiceLifecycleAuditTest в common.
+    # Выключено: лишние записи сбили бы счёт журнала в тестах.
     lifecycle:
       enabled: false
   credentials:
-    # Тот же тестовый ключ, что в directory и pbl (AGENTS §11).
+    # Тестовый ключ, один во всех модулях.
     encryption-key: dGVzdC1vbmx5LWNyZWRlbnRpYWxzLWtleS0wMTIzNDU=
 
 management:

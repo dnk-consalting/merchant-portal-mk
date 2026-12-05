@@ -1,7 +1,4 @@
-/**
- * Словари журнала аудита — зеркало `AuditAction` и `AuditEntity` в `common` (P3-2). Новое значение там —
- * сюда и в подписи словаря `auditLogs`; незнакомый код экран показывает как есть.
- */
+/** Копия AuditAction и AuditEntity из common. Новое значение добавить сюда и в переводы auditLogs. */
 export const AUDIT_ACTIONS = [
   'CREATE', 'READ', 'UPDATE', 'DELETE', 'LIST', 'BLOCK', 'UNBLOCK', 'LOGIN', 'LOGOUT', 'LOCKOUT',
   'RATE_LIMIT', 'TOKEN_REUSE', 'PASSWORD_CHANGE', 'CAPTURE', 'REFUND', 'CANCEL', 'RESOLVE', 'STATUS_CHANGE',
@@ -17,14 +14,13 @@ export const AUDIT_ENTITIES = [
 
 export type AuditEntityCode = (typeof AUDIT_ENTITIES)[number];
 
-/** Виды находок проверки цепочки журнала (Р-138) — зеркало `AuditIntegrityReport.Problem.kind`. */
+/** Копия AuditIntegrityReport.Problem.kind с бэкенда. */
 export const INTEGRITY_PROBLEM_KINDS = [
   'RECORD_CHANGED', 'RECORD_DELETED', 'LINKS_MISSING', 'TIME_CHANGED', 'HEAD_MISMATCH', 'RECORDS_OUTSIDE_CHAIN',
 ] as const;
 
 export type IntegrityProblemKind = (typeof INTEGRITY_PROBLEM_KINDS)[number];
 
-/** `POST /api/v1/audit-logs/integrity-checks` (Р-138). */
 export interface AuditIntegrityReport {
   intact: boolean;
   checkedRecords: number;

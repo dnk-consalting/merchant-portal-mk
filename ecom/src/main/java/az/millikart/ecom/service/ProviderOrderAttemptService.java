@@ -20,8 +20,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Строка попытки заказа выписки (Р-124, Р-125): замок на время вызова провайдера и след неизвестного исхода.
-// Каждая запись — своя короткая транзакция: вызов провайдера идёт вне транзакции, соединение пула его не ждёт.
+// Строка — замок на время вызова провайдера и след неизвестного исхода. Транзакции короткие: вызов провайдера не
+// держит соединение с базой.
 @Service
 public class ProviderOrderAttemptService {
 
@@ -29,10 +29,10 @@ public class ProviderOrderAttemptService {
 
     static final String IN_PROGRESS_MESSAGE = "Another money operation on this order is in progress";
 
-    // Как в EcomOrderAssembler: одобренная операция шлюза.
+    // Так шлюз помечает одобренную операцию.
     private static final String APPROVED = "Approved";
 
-    // Часы шлюза и наши расходятся: операция, записанная шлюзом чуть «раньше» отправки, — всё равно эта.
+    // Запас на расхождение часов: у шлюза операция может оказаться чуть раньше отправки.
     private static final Duration CLOCK_SKEW = Duration.ofMinutes(1);
 
     private final ProviderOrderAttemptRepository repository;
@@ -43,8 +43,8 @@ public class ProviderOrderAttemptService {
         this.events = events;
     }
 
-    // Неизвестный исход снимается сам, когда выписка показывает одобренную операцию того же вида и суммы после
-    // отправки (решение 6 к MONEY-ACTIONS-ALL): деньги сдвинулись, и шлюз это записал. Иначе строка остаётся.
+    // Неизвестный исход снимается сам, когда в выписке есть одобренная операция того же вида и суммы после отправки.
+    // Иначе строка остаётся.
     @Transactional
     public Optional<ProviderOrderAttempt> open(EcomTransactionResponse order) {
         Optional<ProviderOrderAttempt> attempt = repository.findById(order.orderId());
@@ -78,7 +78,7 @@ public class ProviderOrderAttemptService {
         return repository.findById(orderId);
     }
 
-    // Строка — вставкой: вторая одновременная попытка падает на ключе и получает 409, а к провайдеру не идёт.
+    // Только вставка: вторая одновременная попытка упадёт на ключе, получит 409 и к провайдеру не уйдёт.
     @Transactional
     public void begin(String orderId, ProviderOrderAttempt.Kind kind, BigDecimal amount, String actor) {
         try {
@@ -101,20 +101,20 @@ public class ProviderOrderAttemptService {
         repository.findById(orderId).ifPresent(attempt -> attempt.setState(ProviderOrderAttempt.State.UNKNOWN));
     }
 
-    // Отказ провайдера или разомкнутый breaker: деньги не двигались, заказ свободен.
+    // Провайдер отказал или вызов не ушёл: деньги не двигались, заказ свободен.
     @Transactional
     public void release(String orderId) {
         repository.deleteById(orderId);
     }
 
-    // Подтверждённая операция: строка снимается, запись журнала ляжет после коммита.
+    // Операция подтверждена: строка удаляется, запись в журнал ляжет после коммита.
     @Transactional
     public void finish(String orderId, AuditEvent confirmed) {
         repository.deleteById(orderId);
         events.publishEvent(confirmed);
     }
 
-    // Итог сверки администратора с провайдером (Р-125). Денег у нас не пишется: они видны в выписке.
+    // Итог сверки администратора. Деньги у нас не пишутся, они видны в выписке.
     @Transactional
     public void resolve(ProviderOrderAttempt attempt, boolean executed, String admin, String companyId) {
         repository.delete(attempt);

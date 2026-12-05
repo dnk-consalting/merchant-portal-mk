@@ -14,8 +14,7 @@ const STORAGE_KEY = 'mp_app_language';
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Хранилище бывает недоступно (приватный режим, политика браузера): без try/catch приложение
-  // упало бы на старте, ещё до формы входа.
+  // Хранилище бывает недоступно: без try/catch приложение упадёт на старте.
   const [language, setLanguageState] = useState<Language>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -23,7 +22,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return saved as Language;
       }
     } catch {
-      // недоступное хранилище — язык по умолчанию
+      // Хранилище недоступно — язык по умолчанию.
     }
     return 'en';
   });
@@ -33,7 +32,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     try {
       localStorage.setItem(STORAGE_KEY, lang);
     } catch {
-      // недоступное хранилище — выбор не переживёт перезагрузку
+      // Хранилище недоступно — выбор не переживёт перезагрузку.
     }
   };
 

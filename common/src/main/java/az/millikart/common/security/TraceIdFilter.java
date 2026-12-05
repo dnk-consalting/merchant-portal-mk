@@ -18,8 +18,7 @@ public class TraceIdFilter extends OncePerRequestFilter {
     public static final String CORRELATION_ID_HEADER = "X-Correlation-Id";
     public static final String MDC_TRACE_ID_KEY = "traceId";
 
-    // Значение клиента ложится в каждую строку лога, а поля там позиционные: «x] [10.0.0.1] [admin@…»
-    // подделало бы адрес и пользователя. Всё, что не короткий id, заменяется своим.
+    // Значение клиента попадает в каждую строку лога: со скобками оно подделало бы адрес и пользователя.
     private static final Pattern ACCEPTED_TRACE_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
 
     @Override

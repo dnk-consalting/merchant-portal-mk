@@ -53,15 +53,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// PCI DSS 8.4.2, 8.5.1 (Р-141): после верного пароля сессии нет без кода второго фактора. Цена ошибки — вход по
-// одному утёкшему паролю, перебор кодов или повтор подсмотренного кода. Свой контекст: в остальных тестах фактор
-// выключен (тестовый yaml). Запросы — со своего адреса, общий лимит 127.0.0.1 другим тестам нужен целым.
+// Без кода второго фактора сессии нет (PCI DSS 8.4.2, 8.5.1): ловит вход по одному паролю, перебор и повтор кодов.
 @SpringBootTest(properties = "auth.mfa.enabled=true")
 @AutoConfigureMockMvc
 class MfaIntegrationTest {
 
-    // Свой адрес на тест (TEST-NET-1, с .120; .100 и .101 заняты другими классами): неудачи одного теста не
-    // упираются в лимит адреса у другого.
+    // Свой адрес на тест: неудачи одного не исчерпывают лимит другого. Адреса .100 и .101 заняты другими классами.
     private static final AtomicInteger NEXT_ADDRESS = new AtomicInteger(120);
     private static final String ADMIN = "admin@millikart.az";
     private static final String HEAD = "head@comp01.com";
@@ -118,7 +115,7 @@ class MfaIntegrationTest {
         saveUser(MANAGER, "COMPANY_MANAGER", "comp-01");
     }
 
-    // Главный путь: первый вход после выкладки подключает фактор, сессия — только после первого верного кода.
+    // Первый вход подключает второй фактор; сессия — только после верного кода.
     @Test
     void theFirstSignIn_setsTheSecondFactorUp_andOnlyAnAcceptedCodeOpensTheSession() throws Exception {
         JsonNode step = body(login(MANAGER, PASSWORD).andExpect(status().isOk())
@@ -145,7 +142,7 @@ class MfaIntegrationTest {
                 .andExpect(jsonPath("$.refreshToken").isNotEmpty())
                 .andExpect(jsonPath("$.mfaRequired", is(false)))
                 .andExpect(jsonPath("$.backupCodes", hasSize(10))));
-        // Р-142: резервные коды выдаются вместе с подключением, один раз и только хэшами в базе.
+        // Резервные коды показываются один раз, в базе только хэши.
         session.get("backupCodes").forEach(code -> assertTrue(code.asText().matches("[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}"),
                 "XXXX-XXXX without look-alike characters: " + code));
         assertEquals(10, backupCodeRows(MANAGER));
@@ -155,7 +152,7 @@ class MfaIntegrationTest {
         assertTrue(records("AUTH", "LOGIN").stream()
                 .anyMatch(r -> r.getOutcome() == AuditOutcome.SUCCESS && r.getDetails().contains("second factor verified")));
 
-        // Шаг входа одноразовый, а подключённый фактор заново не выдаётся — знающий пароль не подменит телефон.
+        // Шаг входа одноразовый, а подключённый фактор не выдаётся заново: иначе знающий пароль подменит телефон.
         verify(mfaToken, codeOf(secret)).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message", is(INVALID_STEP)))
                 .andExpect(jsonPath("$.code", is("INVALID_SIGN_IN_STEP")));
@@ -164,7 +161,7 @@ class MfaIntegrationTest {
         setup(next).andExpect(status().isConflict());
     }
 
-    // PCI DSS 8.5.1: подсмотренный код второй раз не входит, даже в своём же шаге времени.
+    // Использованный код второй раз не подходит (PCI DSS 8.5.1).
     @Test
     void anAcceptedCode_isNeverAcceptedAgain() throws Exception {
         String secret = enroll(MANAGER).secret();
@@ -180,8 +177,7 @@ class MfaIntegrationTest {
         assertEquals(enrolledAt + 1, user(MANAGER).getMfaLastStep());
     }
 
-    // Неверный код — неудача входа: шесть подряд запирают учётку, как пароль. Верный пароль между ними счётчик не
-    // обнуляет — иначе пароль, введённый каждые пять кодов, давал бы перебирать коды без конца.
+    // Шесть неверных кодов блокируют учётку. Верный пароль счёт не обнуляет, иначе коды можно перебирать бесконечно.
     @Test
     void wrongCodes_lockTheAccount_andACorrectPasswordBetweenThemDoesNotResetTheCount() throws Exception {
         String secret = enroll(MANAGER).secret();
@@ -210,7 +206,7 @@ class MfaIntegrationTest {
                 .filter(r -> "Login refused: wrong second-factor code".equals(r.getDetails())).count());
     }
 
-    // Принятый код снимает накопленные неудачи — как верный пароль без второго фактора.
+    // Верный код обнуляет счёт неудач.
     @Test
     void anAcceptedCode_clearsTheFailures() throws Exception {
         String secret = enroll(MANAGER).secret();
@@ -235,7 +231,7 @@ class MfaIntegrationTest {
         verify(mfaToken, "123456").andExpect(status().isUnauthorized());
     }
 
-    // Обязательная смена пароля (Р-100) ведёт не к сессии, а к тому же шагу второго фактора.
+    // После обязательной смены пароля тоже нужен код второго фактора.
     @Test
     void anIssuedPassword_isChangedFirst_thenTheSecondFactorIsAsked() throws Exception {
         User manager = user(MANAGER);
@@ -258,7 +254,7 @@ class MfaIntegrationTest {
         verify(mfaToken, codeOf(secret)).andExpect(status().isOk()).andExpect(jsonPath("$.token").isNotEmpty());
     }
 
-    // Пароль сбросили, пока шаг ждал кода: этот вход начат старым паролем и сессии не даёт.
+    // Вход, начатый до сброса пароля, сессии не даёт.
     @Test
     void aPasswordResetAfterThePasswordStep_voidsTheStep() throws Exception {
         String secret = enroll(MANAGER).secret();
@@ -274,7 +270,7 @@ class MfaIntegrationTest {
         verify(mfaToken, nextCodeOf(secret)).andExpect(status().isUnauthorized());
     }
 
-    // Потерянный телефон: администратор сбрасывает фактор, сессии гаснут, при входе — подключение заново.
+    // Сброс фактора администратором гасит сессии, при входе фактор подключают заново.
     @Test
     void aReset_endsTheSessions_andTheFactorIsSetUpAgainAtTheNextSignIn() throws Exception {
         String refreshToken = enroll(MANAGER).session().get("refreshToken").asText();
@@ -295,8 +291,7 @@ class MfaIntegrationTest {
         assertEquals(ADMIN, resets.get(0).getPerformedBy());
     }
 
-    // Сбрасывают по правилам правки пользователя (Р-90), себе — никто: иначе знающий пароль и захвативший
-    // сессию снял бы фактор с себя сам.
+    // Сбросить фактор себе нельзя: иначе его снял бы тот, кто знает пароль и захватил сессию.
     @Test
     void aResetFollowsTheUserEditRules_andNobodyResetsTheirOwn() throws Exception {
         UUID adminId = user(ADMIN).getId();
@@ -315,8 +310,8 @@ class MfaIntegrationTest {
                 .anyMatch(r -> r.getDetails().contains("its own second factor")));
     }
 
-    // Р-142: потерян телефон — вход резервным кодом. Код входит один раз, как его ни набрать (регистр, дефис),
-    // и сообщает остаток; израсходованный и неверный — неудача входа, как неверный код из приложения.
+    // Резервный код действует один раз, регистр и дефис не важны. Использованный или неверный считается неудачей
+    // входа.
     @Test
     void aBackupCode_signsInOnce_andTellsHowManyAreLeft() throws Exception {
         List<String> codes = enroll(MANAGER).backupCodes();
@@ -341,8 +336,8 @@ class MfaIntegrationTest {
         assertEquals(0, user(MANAGER).getFailedLoginAttempts());
     }
 
-    // Новый набор — только по свежему коду из приложения: завладевший сессией без телефона кодов не получит.
-    // Старый набор гаснет целиком; неверный код считается неудачей входа.
+    // Новые резервные коды — только по коду из приложения: иначе их получит захвативший сессию. Старые при этом
+    // гаснут.
     @Test
     void newBackupCodes_needACodeFromTheApp_andVoidTheOldOnes() throws Exception {
         Enrolled enrolled = enroll(MANAGER);
@@ -372,7 +367,7 @@ class MfaIntegrationTest {
                 .filter(r -> r.getOutcome() == AuditOutcome.SUCCESS).count());
     }
 
-    // Без подключённого фактора кодов нет; сброс фактора гасит и их — новый набор даст повторное подключение.
+    // Без подключённого фактора резервных кодов нет, сброс фактора гасит и их.
     @Test
     void backupCodes_belongToASetUpFactor_andAResetVoidsThem() throws Exception {
         mockMvc.perform(get("/api/v1/users/me/mfa-backup-codes").header(HttpHeaders.AUTHORIZATION, tokenOf(MANAGER)))
@@ -386,11 +381,11 @@ class MfaIntegrationTest {
         resetBy(ADMIN, user(MANAGER).getId()).andExpect(status().isOk());
         assertEquals(0, backupCodeRows(MANAGER));
 
-        // После сброса фактор подключают заново — резервный код старого фактора шаг входа не завершит.
+        // Резервный код сброшенного фактора не подходит.
         verify(stepOf(MANAGER), code).andExpect(status().isBadRequest());
     }
 
-    // Вход с подключением фактора до конца: секрет — для следующих кодов, сессия — для её отзыва.
+    // Полный вход с подключением фактора.
     private Enrolled enroll(String username) throws Exception {
         String mfaToken = body(login(username, PASSWORD)).get("mfaToken").asText();
         String secret = body(setup(mfaToken).andExpect(status().isOk())).get("secret").asText();
@@ -429,7 +424,7 @@ class MfaIntegrationTest {
         return userRepository.findByUsername(username).orElseThrow();
     }
 
-    // Пары токенов через вход здесь не получить без кода — токен выписывается напрямую, как в тестах других модулей.
+    // Вход без кода не даст токен, поэтому выписываем его напрямую.
     private String tokenOf(String username) {
         User user = user(username);
         return "Bearer " + jwtProvider.generateToken(user.getId().toString(), username, user.getRole(), user.getCompanyId());
@@ -450,7 +445,7 @@ class MfaIntegrationTest {
         return codeAt(secret, Totp.stepAt(Instant.now()));
     }
 
-    // Код следующего шага: принимается (окно ±1), даже если текущий только что израсходован.
+    // Код следующего шага принимается, даже если текущий уже использован.
     private static String nextCodeOf(String secret) {
         return codeAt(secret, Totp.stepAt(Instant.now()) + 1);
     }
@@ -459,7 +454,7 @@ class MfaIntegrationTest {
         return Totp.code(Totp.fromBase32(secret), step);
     }
 
-    // Не совпадает ни с одним кодом окна сервера — и при переходе на следующий шаг посреди теста.
+    // Код, который не подойдёт, даже если во время теста сменится шаг.
     private static String wrongCodeFor(String secret) {
         long now = Totp.stepAt(Instant.now());
         Set<String> window = Set.of(codeAt(secret, now - 1), codeAt(secret, now), codeAt(secret, now + 1),

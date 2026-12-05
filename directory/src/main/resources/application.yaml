@@ -8,7 +8,7 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/postgres}
     driver-class-name: org.postgresql.Driver
     username: ${DB_USERNAME:postgres}
-    # No default on purpose: the service must not start with a guessable database password.
+    # Без значения по умолчанию: сервис не должен стартовать с известным паролем базы.
     password: ${DB_PASSWORD}
   jpa:
     hibernate:
@@ -22,40 +22,35 @@ spring:
 
 directory:
   terminal-reconciliation:
-    # Сверка статусов терминалов со слепком ecom (Р-66): здесь, потому что смена статуса в directory
-    # ведёт и платёжные ссылки.
+    # Сверка статусов терминалов с провайдером.
     enabled: ${DIRECTORY_TERMINAL_RECONCILIATION_ENABLED:true}
     cron: "${DIRECTORY_TERMINAL_RECONCILIATION_CRON:0 */15 * * * *}"
 
 pbl:
   security:
-    # Must be byte-for-byte the same value as in auth, pbl and ecom, otherwise tokens issued by auth
-    # fail verification here. No default on purpose.
+    # То же значение, что в auth, pbl и ecom, иначе токены не пройдут проверку. Без значения по умолчанию.
     jwt:
       secret: ${JWT_SECRET}
-      # Lifetime is stamped by auth; kept in step with it to keep the four configurations identical (P1-13).
+      # Срок задаёт auth, здесь то же значение.
       expiration-ms: ${JWT_EXPIRATION_MS:900000} # 15 minutes
 
 mp:
   audit:
-    # Ключ HMAC цепочки журнала аудита (Р-138): одно значение во всех четырёх сервисах, не короче 32 байт.
-    # Без значения по умолчанию намеренно: с известным ключом цепочку после правки журнала пересчитал бы любой.
+    # Ключ журнала аудита, один у всех сервисов. Без значения по умолчанию: с известным ключом журнал можно подделать.
     chain-key: ${AUDIT_CHAIN_KEY}
     integrity:
-      # Ночная проверка цепочки журнала (Р-138): разрыв — ERROR с маркером AUDIT_CHAIN_BROKEN и запись UNRESOLVED.
+      # Ночная проверка журнала: о разрыве сообщает ошибка AUDIT_CHAIN_BROKEN.
       enabled: ${AUDIT_INTEGRITY_ENABLED:true}
       cron: "${AUDIT_INTEGRITY_CRON:0 30 3 * * *}"
-  # Whose X-Real-IP / X-Forwarded-For we trust; the same line as in auth, pbl and ecom (Р-103).
+  # Заголовкам с адресом клиента верим только от этих прокси.
   trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1,::1}
   credentials:
-    # Ключ AES-256 для паролей компаний к провайдеру (Р-93): 32 байта в base64, одно значение в directory
-    # и pbl — directory шифрует, pbl расшифровывает. Без значения по умолчанию намеренно (CredentialCipher).
+    # Ключ паролей компаний, один у directory, pbl и ecom. Значения по умолчанию быть не должно.
     encryption-key: ${CREDENTIALS_ENCRYPTION_KEY}
 
 management:
   server:
-    # Loopback-only port instead of a token: probes have none to present.
-    # Ports: auth 9081, directory 9082, pbl 9080, ecom 9083.
+    # Порт доступен только с самой машины, поэтому без токена.
     port: ${MANAGEMENT_PORT:9082}
     address: 127.0.0.1
   endpoints:
@@ -64,12 +59,11 @@ management:
         include: health,info,metrics
   endpoint:
     health:
-      # Safe only because of the loopback binding above.
+      # Безопасно: порт виден только с самой машины.
       show-details: always
 
 springdoc:
-  # Off by default: /v3/api-docs maps the whole API. SWAGGER_ENABLED=true only for acceptance testing
-  # (project_docs/guides/deployment_guide.md).
+  # Полная карта API: включать только на время приёмки.
   api-docs:
     enabled: ${SWAGGER_ENABLED:false}
     path: /v3/api-docs

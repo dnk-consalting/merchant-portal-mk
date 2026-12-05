@@ -5,8 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-// Шифр паролей компаний к провайдеру (Р-93): ecom расшифровывает пароль компании терминала для возврата и
-// списания заказа выписки (Р-124). Без ключа сервис не стартует.
+// Нужен, чтобы расшифровать пароль компании для возврата и списания. Без ключа сервис не стартует.
 @Configuration
 public class CredentialCipherConfig {
 

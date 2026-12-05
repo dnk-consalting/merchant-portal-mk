@@ -15,12 +15,10 @@ import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
 
-// companies, terminals и audit_logs ecom не создаёт — в проде он стартует после directory (AGENTS §4).
-// Тесты повторяют это настоящим changelog directory, а не рукописной копией DDL. Повторный прогон на
-// той же базе ничего не делает: Liquibase помнит применённое.
+// Общие таблицы создаёт directory, как в проде. Берём его настоящие миграции, а не копию схемы.
 public class DirectorySchemaInitializer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
-    // Тесты идут из каталога модуля ecom, directory — соседний модуль.
+    // Тесты идут из каталога модуля ecom.
     private static final Path DIRECTORY_RESOURCES = Path.of("..", "directory", "src", "main", "resources");
 
     @Override

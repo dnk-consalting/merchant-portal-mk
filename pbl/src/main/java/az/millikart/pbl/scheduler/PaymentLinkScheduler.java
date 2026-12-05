@@ -16,8 +16,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-// Уборка статусов: открытие просроченной ссылки отказывает и без неё. В тестах выключен — иначе раз в
-// пять минут он переводил бы в EXPIRED фикстуры чужих тестов.
+// Просроченную ссылку не открыть и без него. В тестах выключен, чтобы не менять чужие данные.
 @Component
 @ConditionalOnProperty(name = "pbl.link-expiry.enabled", havingValue = "true", matchIfMissing = true)
 public class PaymentLinkScheduler {
@@ -32,8 +31,7 @@ public class PaymentLinkScheduler {
         this.statusChanges = statusChanges;
     }
 
-    // Каждая истёкшая ссылка — запись журнала от system (журнал аудита, этап 2): пишется только то, что UPDATE
-    // действительно перевёл, а не все кандидаты выборки.
+    // В журнал — только ссылки, которые UPDATE действительно перевёл.
     @Scheduled(cron = "0 */5 * * * *")
     @Transactional
     public void cleanupExpiredLinksAndSessions() {

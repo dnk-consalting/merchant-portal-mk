@@ -14,15 +14,15 @@ public class UserPrincipal implements UserDetails, Principal {
     @Getter
     private final String userId;
     private final String username;
-    // Роль ровно как пришла в токене — только для логов и сообщений, не для решений о доступе.
+    // Только для логов и сообщений, права по ней не решать.
     @Getter
     private final String rawRole;
-    // null означает, что токен принёс нераспознанное значение: вызывающий обязан отказать (P0-4).
+    // null — роль незнакома, нужно отказать.
     @Getter
     private final Role role;
     @Getter
     private final String companyId;
-    // Право создавать DMS-ссылки (Р-132); у SYSTEM_ADMIN не проверяется.
+    // Право создавать DMS-ссылки; у SYSTEM_ADMIN не проверяется.
     @Getter
     private final boolean dmsLinksAllowed;
     private final Collection<? extends GrantedAuthority> authorities;
@@ -94,7 +94,7 @@ public class UserPrincipal implements UserDetails, Principal {
         return principal != null ? principal.getUsername() : "system";
     }
 
-    // null — либо principal'а нет, либо его роль нераспознана; в обоих случаях доступ закрыт.
+    // null — нет пользователя или роль незнакома: доступ закрыт.
     public static Role getRole(UserPrincipal principal) {
         return principal != null ? principal.getRole() : null;
     }

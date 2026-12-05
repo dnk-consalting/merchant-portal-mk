@@ -62,9 +62,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// Восстановление пароля по почте и коду второго фактора (Р-144). Цена ошибки — захват учётки по одному ящику, ссылка,
-// которая работает дважды, или ответ, по которому перебором находят логины портала. Свой контекст: в остальных тестах
-// сброс и второй фактор выключены. Почта — GreenMail на динамическом порту; повтор письма — через 2 с, а не 5 минут.
+// Сброс пароля по почте: ловит захват учётки по одной почте, повторное использование ссылки и подбор логинов по
+// ответу.
 @SpringBootTest(properties = {
         "auth.mfa.enabled=true",
         "auth.password-reset.enabled=true",
@@ -89,7 +88,7 @@ class PasswordResetIntegrationTest {
         registry.add("spring.mail.port", () -> SMTP.getSmtp().getPort());
     }
 
-    // Счётчики частоты живут в памяти контекста весь прогон: у каждого теста свои логины и свой адрес.
+    // Счётчики лимита живут весь прогон, поэтому у каждого теста свой логин и адрес.
     private static final AtomicInteger NEXT = new AtomicInteger(200);
     private static final String PASSWORD = "Password123!";
     private static final String NEW_PASSWORD = "BrandNewPassword456!";
@@ -144,8 +143,7 @@ class PasswordResetIntegrationTest {
         companyRepository.save(Company.builder().id("comp-01").name("MilliKart LLC").status("ACTIVE").build());
     }
 
-    // Главный путь: письмо со ссылкой, новый пароль и код из приложения. Пароль сменён, сессии закрыты, ссылка
-    // израсходована, владельцу ушло уведомление; ни токен ссылки, ни пароль не попали в лог.
+    // Полный сброс: пароль сменён, сессии закрыты, ссылка погашена; ни токена, ни пароля в логе нет.
     @Test
     void theEmailedLinkAndTheCode_changeThePassword_endEverySession_andNotifyTheOwner(CapturedOutput output)
             throws Exception {
@@ -181,8 +179,7 @@ class PasswordResetIntegrationTest {
         assertFalse(output.getAll().contains(NEW_PASSWORD), "the password must never reach the log");
     }
 
-    // Письмо — HTML с той же ссылкой, что в простом тексте, и логотипом внутри письма: data:-картинку Gmail не
-    // показывает, внешняя зависит от портала, а письмо без текстовой части хуже проходит спам-фильтры.
+    // Ссылка в HTML и в тексте письма одна. Логотип вложен в письмо: data:-картинки Gmail не показывает.
     @Test
     void theEmail_isHtmlBesideThePlainText_withTheSameLink_andTheLogoInside() throws Exception {
         Account account = enrolled("COMPANY_MANAGER");
@@ -199,8 +196,7 @@ class PasswordResetIntegrationTest {
         assertTrue(hasInlineImage(email, "<millikart-logo>"), "the logo travels inside the email");
     }
 
-    // Один и тот же 202 без тела на любой логин: нет такого, без второго фактора, заблокирован, администратор.
-    // Письма и ссылки нет, причина — только в журнале, который запрашивающему не виден.
+    // Ответ одинаков для любого логина, чтобы по нему не искали учётки. Причина отказа — только в журнале.
     @Test
     void everyIneligibleLogin_getsTheSameAnswer_andNoLink() throws Exception {
         Account noFactor = plain("COMPANY_MANAGER", "ACTIVE");
@@ -222,7 +218,7 @@ class PasswordResetIntegrationTest {
         assertTrue(detailsOf(denied, nobody).contains("no such account"));
     }
 
-    // Одно письмо на логин за resend-after; следующее гасит прежнюю ссылку — живой остаётся только последняя.
+    // Повторное письмо — не раньше resend-after, и оно гасит прежнюю ссылку.
     @Test
     void aSecondEmail_waitsTheResendInterval_andVoidsThePreviousLink() throws Exception {
         Account account = enrolled("COMPANY_MANAGER");
@@ -243,7 +239,7 @@ class PasswordResetIntegrationTest {
         confirm(second, NEW_PASSWORD, codeOf(account.secret())).andExpect(status().isNoContent());
     }
 
-    // Неверный код — неудача входа: ссылка остаётся, шесть неудач запирают учётку, как на входе (Р-28, Р-141).
+    // Неверный код не тратит ссылку, но шесть неудач блокируют учётку.
     @Test
     void wrongCodes_countAsFailedSignIns_andLockTheAccount() throws Exception {
         Account account = enrolled("COMPANY_MANAGER");
@@ -267,7 +263,7 @@ class PasswordResetIntegrationTest {
         assertEquals(1, records("AUTH", "LOCKOUT", AuditOutcome.DENIED).size());
     }
 
-    // Резервный код вместо приложения — для того, кто потерял телефон, но сохранил коды (Р-142); код гаснет.
+    // Без телефона подойдёт резервный код, один раз.
     @Test
     void aBackupCode_isAccepted_andUsedUp() throws Exception {
         Account account = enrolled("COMPANY_EMPLOYEE");
@@ -280,8 +276,7 @@ class PasswordResetIntegrationTest {
         assertTrue(records("USER", "PASSWORD_RESET", AuditOutcome.SUCCESS).get(0).getDetails().contains("backup code"));
     }
 
-    // Недавний пароль отвергается после кода и не тратит ссылку: держатель ссылки без телефона не узнаёт, был ли
-    // пароль среди прежних, а владелец повторяет со следующим кодом.
+    // Код проверяется раньше истории паролей: иначе по одной ссылке можно узнать прежние. Отказ ссылку не тратит.
     @Test
     void aRecentPassword_isRefusedAfterTheCode_andKeepsTheLink() throws Exception {
         Account account = enrolled("COMPANY_MANAGER");
@@ -298,7 +293,7 @@ class PasswordResetIntegrationTest {
         confirm(token, NEW_PASSWORD, nextCodeOf(account.secret())).andExpect(status().isNoContent());
     }
 
-    // Мусор, истёкшая ссылка и учётка, ставшая администратором после письма, — один и тот же отказ.
+    // Неверная ссылка, истёкшая и ссылка ставшего администратором дают один и тот же отказ.
     @Test
     void aForeignExpiredOrNoLongerEligibleLink_isRefusedTheSameWay() throws Exception {
         Account expired = enrolled("COMPANY_MANAGER");
@@ -323,8 +318,7 @@ class PasswordResetIntegrationTest {
                 .contains("only by another administrator"));
     }
 
-    // Почтовый сервер не принял письмо: ответ тот же, ссылка из неотправленного письма погашена, а сигнал —
-    // одна запись UNRESOLVED на окно, сколько бы писем ни упало.
+    // Сбой почты не меняет ответ, гасит ссылку и даёт одну запись в журнале за окно.
     @Test
     void anUnreachableMailServer_voidsTheLink_andSignalsOncePerWindow() throws Exception {
         doThrow(new MailSendException("connection refused")).when(mailSender).send(any(MimeMessage.class));
@@ -340,7 +334,7 @@ class PasswordResetIntegrationTest {
         assertEquals(1, records("AUTH", "PASSWORD_RESET_REQUEST", AuditOutcome.UNRESOLVED).size());
     }
 
-    // Лимит запросов с адреса: сверх него запрос молча не обрабатывается — ответ тот же, журнал один раз за окно.
+    // Сверх лимита запросы молча пропускаются; в журнале одна запись за окно.
     @Test
     void requestsOverTheAddressLimit_areIgnoredSilently_andLoggedOnce() throws Exception {
         for (int i = 0; i < 10; i++) {
@@ -355,15 +349,13 @@ class PasswordResetIntegrationTest {
         assertEquals(1, records("AUTH", "RATE_LIMIT", AuditOutcome.DENIED).size());
     }
 
-    // Форма входа берёт признак и сроки отсюда: ссылки «Забыли пароль?» без включённого сброса нет (Р-48).
+    // По этому ответу форма входа решает, показывать ли «Забыли пароль?».
     @Test
     void theConfig_tellsTheFormThatTheResetIsOn_andItsLinkLifetime() throws Exception {
         mockMvc.perform(get("/api/v1/auth/password-reset/config")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.enabled", is(true)))
                 .andExpect(jsonPath("$.linkTtlMinutes", is(30)));
     }
-
-    // Хелперы
 
     private String requestLink(Account account) throws Exception {
         int before = SMTP.getReceivedMessages().length;
@@ -502,7 +494,7 @@ class PasswordResetIntegrationTest {
         return Totp.code(Totp.fromBase32(secret), Totp.stepAt(Instant.now()) + 1);
     }
 
-    // Не совпадает ни с одним кодом окна сервера — и при переходе на следующий шаг посреди теста.
+    // Код, который не подойдёт, даже если во время теста сменится шаг.
     private static String wrongCodeFor(String secret) {
         long now = Totp.stepAt(Instant.now());
         Set<String> window = Set.of(Totp.code(Totp.fromBase32(secret), now - 1), Totp.code(Totp.fromBase32(secret), now),

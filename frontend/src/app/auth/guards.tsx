@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import type { Role } from '../types/role';
 import { ForbiddenPage } from '../pages/ForbiddenPage';
 
-// Адрес запоминается: открыл ссылку на карточку, вошёл — попал на карточку, а не на главную.
+// Запоминаем адрес, чтобы после входа вернуть на ту же страницу.
 export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated } = useAuth();
   const location = useLocation();
@@ -23,22 +23,19 @@ export const PublicOnlyRoute = ({ children }: { children: React.ReactNode }) => 
   return <>{children}</>;
 };
 
-/** Только свой относительный путь: чужой origin сюда не попадёт. */
+/** Только свой относительный путь: на чужой сайт после входа уводить нельзя. */
 export const returnPathFrom = (state: unknown): string => {
   const from = (state as { from?: unknown } | null)?.from;
   return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && from !== '/login' ? from : '/';
 };
 
 interface RoleRouteProps {
-  /** Из `auth/routeAccess.ts`, не литералами на месте. */
+  /** Роли брать из auth/routeAccess.ts, не писать на месте. */
   allow: readonly Role[];
   children: React.ReactNode;
 }
 
-/**
- * Роль не подходит — страница «нет доступа», а не белый экран и не редирект на вход: пользователь
- * вошёл, просто прав нет. Это UX, а не безопасность — права проверяет бэкенд.
- */
+/** Нет прав — страница «нет доступа», а не форма входа. Это только удобство: права проверяет бэкенд. */
 export const RoleRoute = ({ allow, children }: RoleRouteProps) => {
   const { user } = useAuth();
   if (!user || !allow.includes(user.role)) {

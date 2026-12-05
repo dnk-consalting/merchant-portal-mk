@@ -15,10 +15,8 @@ import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
-// Запуск и остановка журналирования (PCI DSS 10.2.1.6) — это запуск и остановка сервиса (Р-136): START — когда
-// сервис готов к запросам, STOP — при штатной остановке (SIGTERM, systemd stop). START после START без STOP того
-// же экземпляра — падение или kill -9, журнал прерывался: такой START пишется исходом UNRESOLVED. Экземпляр —
-// сервис и хост (entityId «pbl@host»), чтобы второй экземпляр на другом хосте не считался падением первого.
+// START после START без STOP — сервис упал, и журнал прерывался: пишем UNRESOLVED. Хост в имени, чтобы второй
+// экземпляр не считался падением первого.
 @Component
 @ConditionalOnProperty(name = "mp.audit.lifecycle.enabled", havingValue = "true", matchIfMissing = true)
 public class ServiceLifecycleAudit {
@@ -26,7 +24,7 @@ public class ServiceLifecycleAudit {
     private static final Logger log = LoggerFactory.getLogger(ServiceLifecycleAudit.class);
 
     private final AuditLogService auditLogService;
-    // Не JdbcTemplate: у ecom свой NamedParameterJdbcTemplate к базе шлюза, а EntityManager — всегда наша база.
+    // Не JdbcTemplate: у ecom есть свой к базе шлюза, а EntityManager — всегда наша база.
     private final EntityManager entityManager;
     private final ApplicationContext context;
     private final String service;
@@ -42,7 +40,7 @@ public class ServiceLifecycleAudit {
         this.instance = service + "@" + hostName();
     }
 
-    // Событие дочернего контекста (management-порт) доходит и сюда — пишется только свой.
+    // Событие приходит и от контекста management-порта, берём только своё.
     @EventListener
     public void started(ApplicationReadyEvent event) {
         if (event.getApplicationContext() != context) {
@@ -69,12 +67,12 @@ public class ServiceLifecycleAudit {
             auditLogService.recordSuccess(AuditEvent.of(AuditEntity.SERVICE, instance, AuditAction.STOP, null, null,
                     "Service " + service + " stopping on " + instance + " (pid " + ProcessHandle.current().pid() + ")"));
         } catch (RuntimeException e) {
-            // Остановку журнал не задерживает: следующий START пометит этот запуск как незавершённый.
+            // Сбой журнала не мешает остановке: следующий START отметит этот запуск как незавершённый.
             log.error("{}: stop record lost for {}: {}", AuditLogService.AUDIT_WRITE_FAILED_MARKER, instance, e.getMessage());
         }
     }
 
-    // Момент последнего START, если после него не было STOP; null — прошлый запуск закончился штатно или его не было.
+    // null — прошлый запуск закончился штатно или его не было.
     private Instant unfinishedPreviousRun() {
         try {
             List<Object[]> last = entityManager.createQuery(

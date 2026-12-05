@@ -13,9 +13,7 @@ import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-// Единственное опасное свойство фильтра — уборка: потоки сервлетов переиспользуются, и holder
-// или запись MDC, пережившие запрос, достанутся следующему запросу на том же потоке. Поэтому
-// каждый тест здесь проверяет состояние после цепочки, а не только во время неё.
+// Адрес клиента убирается после запроса, иначе достанется следующему в том же потоке.
 class ClientIpFilterTest {
 
     private final ClientIpFilter filter = new ClientIpFilter(new TrustedProxies("127.0.0.1,::1"));

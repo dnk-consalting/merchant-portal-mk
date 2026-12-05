@@ -3,7 +3,7 @@ import { formatDateTime } from './format';
 import type { EcomOrder } from '../types/ecom';
 import { translations } from '../i18n/translations';
 
-// Только строки, уже загруженные на экран: выписка курсорная, всего периода у страницы нет.
+// Только загруженные строки: всего периода у страницы нет.
 export function exportEcomOrdersToExcel(
   orders: EcomOrder[],
   terminalOf: (order: EcomOrder) => string,

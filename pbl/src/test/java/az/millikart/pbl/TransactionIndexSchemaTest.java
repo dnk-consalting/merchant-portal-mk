@@ -16,14 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 
-// Индексы pbl обязаны существовать после миграции; проверяем по метаданным самой
-// схемы, а не по учёту Liquibase: changeset, помеченный как выполненный, но тихо пропущенный
-// предусловием, удовлетворил бы DATABASECHANGELOG и оставил таблицу без индексов. Та же логика,
-// что у индексов журнала в SharedSchemaMigrationTest (directory).
-//
-// На настоящей PostgreSQL, а не на H2: смысл теста в том, что миграция создаёт индексы там, где
-// они будут в проде. H2 в режиме совместимости — эмуляция, и её метаданные отвечают за свою схему,
-// а не за нашу.
+// Смотрим саму схему: Liquibase может отметить пропущенную миграцию как выполненную. В H2 схема другая, нужна
+// PostgreSQL.
 @PostgresIntegrationTest
 @Import(StubAcquirerConfig.class)
 public class TransactionIndexSchemaTest {
@@ -55,8 +49,7 @@ public class TransactionIndexSchemaTest {
                 .isEqualTo("A");
     }
 
-    // Индексы 002, 008 и 010 — тоже под preConditions с MARK_RAN. Без них листинг ссылок, истечение,
-    // поиск по заказу провайдера и сводка с возвратами идут полным перебором — на тестовых объёмах незаметно.
+    // Без этих индексов запросы читают всю таблицу, а на тестовых данных это незаметно.
     @Test
     public void linkDashboardAndRefundIndexes_existAfterMigration() throws Exception {
         Map<String, List<String>> columnsByIndex = new HashMap<>();
@@ -72,8 +65,8 @@ public class TransactionIndexSchemaTest {
         assertThat(columnsByIndex.get("idx_transaction_refunds_transaction")).containsExactly("transaction_id");
     }
 
-    // Публичная страница возврата ищет по rid_by_merchant: без индекса — полный просмотр transactions на
-    // каждый анонимный заход. Уникальный: поиск ждёт ровно одну строку (013).
+    // Без индекса каждый вход на публичную страницу читал бы всю таблицу. Уникальный, потому что строка должна быть
+    // одна.
     @Test
     public void ridByMerchantIndex_existsAndIsUnique() throws Exception {
         Map<String, List<String>> uniqueIndexes = new HashMap<>();
@@ -92,8 +85,7 @@ public class TransactionIndexSchemaTest {
         assertThat(uniqueIndexes.get("idx_transactions_rid_by_merchant")).containsExactly("rid_by_merchant");
     }
 
-    // JDBC отдаёт строки по имени индекса и порядковой позиции, поэтому списки колонок идут в порядке
-    // определения индекса. Имя таблицы — в нижнем регистре: так PostgreSQL складывает неэкранированные имена.
+    // Колонки приходят в порядке индекса. Имя таблицы — строчными буквами, как его хранит PostgreSQL.
     private void readIndexes(String table, Map<String, List<String>> columnsByIndex,
                              Map<String, List<String>> orderingByIndex) throws Exception {
         try (Connection connection = dataSource.getConnection();

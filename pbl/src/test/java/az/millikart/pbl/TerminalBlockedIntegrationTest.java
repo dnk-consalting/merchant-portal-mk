@@ -56,13 +56,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// P2-8 глазами pbl: заблокированный терминал не принимает новых платежей, а всё уже начатое
-// продолжает работать (Р-38). Вторая половина — суть решения и то, что легче всего сломать
-// «наведением порядка»: проверка блокировки в capture, refund или опросе статуса заперла бы
-// деньги плательщика на карте, задержала возврат или оставила платёж PENDING навсегда.
-//
-// Обратная сторона блокировки терминала, со стороны платёжного пути. Диалект тот же и так же
-// существенный: проверяется поведение запросов, а не только код вокруг них.
+// Блокировка терминала запрещает только новые платежи. Списание, возврат и проверка статуса должны работать.
 @PostgresIntegrationTest
 class TerminalBlockedIntegrationTest {
 
@@ -119,24 +113,20 @@ class TerminalBlockedIntegrationTest {
                 "head-user", "head-user@test.com", "COMPANY_HEAD", "test-company");
     }
 
-    // 11. Плательщик не может открыть приостановленную ссылку, эквайер о ней не узнаёт
-
     @Test
     void openingSuspendedLink_isRefused_andNoOrderIsRegistered() {
         UUID linkId = link(BLOCKED_TERMINAL, PaymentLinkStatus.SUSPENDED).getId();
 
         assertThatThrownBy(() -> openLinkService.openAndBuildRedirect(linkId, "203.0.113.9", "curl"))
                 .isInstanceOf(InvalidStateException.class)
-                // Плательщику сообщают, что ссылка недоступна, и ничего про терминал.
+                // Плательщику не сообщаем о терминале.
                 .hasMessageNotContainingAny("terminal", "BLOCKED", String.valueOf(BLOCKED_TERMINAL));
 
         verify(acquiringClient, never()).createEcomOrder(any(), any(), any(), any(), anyString());
         assertThat(transactionRepository.count()).isZero();
     }
 
-    // Ссылка, оставшаяся ACTIVE на заблокированном терминале (след неудавшейся или частичной
-    // блокировки), всё равно получает отказ: терминал проверяется сам по себе, а не через веру
-    // в то, что все ссылки уже приостановлены.
+    // Терминал проверяется отдельно: после неполной блокировки ссылка могла остаться активной.
     @Test
     void openingActiveLinkOnBlockedTerminal_isRefused() {
         UUID linkId = link(BLOCKED_TERMINAL, PaymentLinkStatus.ACTIVE).getId();
@@ -147,14 +137,9 @@ class TerminalBlockedIntegrationTest {
         verify(acquiringClient, never()).createEcomOrder(any(), any(), any(), any(), anyString());
     }
 
-    // 12. Блокировка приходит, пока замок ссылки держит чужая транзакция
-
-    // Замок берётся с NOWAIT: пока чужая транзакция держит строку ссылки, открытие сразу получает
-    // отказ, а не ждёт в очереди, держа соединение пула. Когда замок отдан, повторное открытие
-    // обязано увидеть блокировку, случившуюся под ним, — поэтому терминал читается после замка.
+    // Занятая ссылка — сразу отказ. Терминал читается после замка, иначе открытие не заметит его блокировку.
     @Test
     void terminalBlockedWhileTheOpenWaitsForTheLock_stopsThePayment() throws Exception {
-        // Ссылка и терминал изначально вполне платёжеспособны.
         terminalRepository.save(terminal(ACTIVE_TERMINAL, TerminalStatus.ACTIVE));
         UUID linkId = link(ACTIVE_TERMINAL, PaymentLinkStatus.ACTIVE).getId();
 
@@ -166,8 +151,7 @@ class TerminalBlockedIntegrationTest {
                     .execute(status -> {
                         paymentLinkRepository.findWithLockById(linkId);
                         lockHeld.countDown();
-                        // Терминал блокируется под замком и только после отказа открытию: для открытия,
-                        // пришедшего раньше, он был ещё ACTIVE.
+                        // Блокируем терминал только после отказа открытию: до этого он должен быть активен.
                         await(openRefused);
                         terminalRepository.save(terminal(ACTIVE_TERMINAL, TerminalStatus.BLOCKED));
                         return null;
@@ -206,8 +190,6 @@ class TerminalBlockedIntegrationTest {
         }
     }
 
-    // 13. На заблокированном терминале нельзя создать новую ссылку
-
     @Test
     void creatingLinkOnBlockedTerminal_returns400() throws Exception {
         mockMvc.perform(post("/api/v1/payment-links")
@@ -229,7 +211,7 @@ class TerminalBlockedIntegrationTest {
                 .andExpect(status().isCreated());
     }
 
-    // 15-16. SUSPENDED мерчант не ставит и не снимает
+    // --- Мерчант не ставит и не снимает SUSPENDED ---
 
     @Test
     void merchantCannotSuspendALinkByHand() throws Exception {
@@ -255,7 +237,7 @@ class TerminalBlockedIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"ACTIVE\"}"))
                 .andExpect(status().isBadRequest())
-                // Сообщение обязано указывать на терминал: сама ссылка ни при чём.
+                // В ответе должна быть причина: заблокирован терминал, а не ссылка.
                 .andExpect(jsonPath("$.message", containsString("terminal")));
 
         assertThat(paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus())
@@ -273,7 +255,6 @@ class TerminalBlockedIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
-    // Приостановленная ссылка остаётся ссылкой мерчанта: видна вместе со своим статусом.
     @Test
     void suspendedLinksRemainVisibleToTheMerchant() throws Exception {
         link(BLOCKED_TERMINAL, PaymentLinkStatus.SUSPENDED);
@@ -286,10 +267,9 @@ class TerminalBlockedIntegrationTest {
                 .andExpect(jsonPath("$.content[0].status", is("SUSPENDED")));
     }
 
-    // 17-19. Чего блокировка трогать НЕ должна (Р-38)
+    // --- Что работает при блокировке ---
 
-    // Ключевая проверка Р-38: возврат отдаёт деньги за уже случившийся платёж, и выведенный из
-    // строя терминал не должен держать их в заложниках.
+    // Блокировка терминала не должна мешать вернуть деньги.
     @Test
     void refundOnBlockedTerminal_goesThrough() throws Exception {
         Transaction paid = transaction(BLOCKED_TERMINAL, TransactionStatus.SUCCESS, PaymentType.SMS, null);
@@ -306,8 +286,7 @@ class TerminalBlockedIntegrationTest {
                 .isEqualTo(TransactionStatus.REFUNDED);
     }
 
-    // Вторая половина Р-38: холд, взятый до блокировки, обязан оставаться захватываемым. Отказ
-    // заморозил бы деньги держателя карты до тех пор, пока их не отпустит эмитент: Void у нас нет.
+    // Холд, взятый до блокировки, должен списываться: иначе деньги останутся замороженными, снять его мы не можем.
     @Test
     void captureOnBlockedTerminal_goesThrough() throws Exception {
         Transaction held = transaction(BLOCKED_TERMINAL, TransactionStatus.AUTHORIZED, PaymentType.DMS, null);
@@ -324,9 +303,7 @@ class TerminalBlockedIntegrationTest {
                 .isEqualTo(TransactionStatus.SUCCESS);
     }
 
-    // И третье: платёж, уже ушедший к эквайеру к моменту блокировки, обязан дойти до финального
-    // статуса. Ответ за него никто больше не заберёт — строка PENDING на заблокированном
-    // терминале осталась бы PENDING навсегда.
+    // Начатый до блокировки платёж должен получить итог, иначе он навсегда останется PENDING.
     @Test
     void statusPollOnBlockedTerminal_reachesAFinalStatus() throws Exception {
         Transaction pending = transaction(BLOCKED_TERMINAL, TransactionStatus.PENDING, PaymentType.SMS, "ORD-POLL");
@@ -341,8 +318,6 @@ class TerminalBlockedIntegrationTest {
         assertThat(transactionRepository.findById(pending.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransactionStatus.SUCCESS);
     }
-
-    // Фикстуры
 
     private static Terminal terminal(int id, TerminalStatus status) {
         return Terminal.builder()

@@ -8,14 +8,12 @@ import org.springframework.cache.caffeine.CaffeineCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-// Не вешать @Cacheable на метод с проверкой доступа внутри: при попадании в кэш тело, а с ним и
-// проверка, не выполняется (P0-3). Кэшировать можно лишь не зависящее от актора.
+// @Cacheable не вешать на методы с проверкой прав: при ответе из кэша проверка не выполнится.
 @Configuration
 @EnableCaching
 public class CacheConfig {
 
-    // Ни одного @Cacheable нет (P0-3, Р-9); бин оставлен намеренно — кандидат pbl, где validateAccess
-    // ходит в findById на каждой операции.
+    // Кэш нигде не используется, бин оставлен намеренно.
     @Bean
     public CacheManager cacheManager() {
         CaffeineCacheManager cacheManager = new CaffeineCacheManager("terminals", "companies");

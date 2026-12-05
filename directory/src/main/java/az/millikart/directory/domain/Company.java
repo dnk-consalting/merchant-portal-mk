@@ -33,15 +33,14 @@ public class Company {
     @Builder.Default
     private String status = "ACTIVE";
 
-    // Креды компании к провайдеру (Р-93). Логин — с префиксом «MultiMerchantSys/» (Р-94); пароль —
-    // только шифротекст CredentialCipher. Пусто у компаний, заведённых до Р-93.
+    // Логин — с префиксом «MultiMerchantSys/», пароль — только зашифрованный. У старых компаний бывает пусто.
     @Column(name = "provider_login")
     private String providerLogin;
 
     @Column(name = "provider_password")
     private String providerPassword;
 
-    // VÖEN — реквизит продавца на чеке плательщика (Р-129); 10 цифр или пусто.
+    // VÖEN продавца для чека: 10 цифр или пусто.
     @Column(name = "tax_id")
     private String taxId;
 

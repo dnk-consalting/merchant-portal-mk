@@ -43,22 +43,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.dao.PessimisticLockingFailureException;
 
-// P1-5: два одновременных открытия одной ссылки обязаны дать одну попытку платежа, а не две.
-// Старый openAndBuildRedirect проверял ссылку в одной транзакции, звал эквайера вне транзакций
-// и вставлял попытку в третьей: оба вызова вместе проходили проверку «ещё не оплачено», оба
-// регистрировали заказ, и одноразовая ссылка получала два живых заказа — платили по ней дважды.
-// На настоящей PostgreSQL, а не на H2, и это здесь главное: тест держит ссылку под
-// `SELECT ... FOR UPDATE`, а семантика блокировок у H2 своя. На эмуляции он подтверждал бы,
-// что код не виснет, но не что гонка закрыта той СУБД, которая стоит в проде.
+// Два одновременных открытия не должны дать два заказа: за ссылку заплатят дважды. В H2 блокировки другие, нужна
+// PostgreSQL.
 @PostgresIntegrationTest
 class OpenLinkConcurrencyTest {
 
     private static final int TERMINAL_ID = 123456789;
     private static final BigDecimal AMOUNT = new BigDecimal("100.00");
 
-    // Ответ провайдера намеренно тормозит: окно гонки шире, и сломанная реализация проигрывает его
-    // каждый раз, а не раз в сотню прогонов. Каждый вызов мока отдаёт свой providerOrderId, чтобы
-    // вторая регистрация не спряталась за идентификаторами первой.
+    // Ответ провайдера замедлен, чтобы гонка проявлялась каждый раз, а не изредка.
     private static final long PROVIDER_DELAY_MILLIS = 200;
 
     @Autowired
@@ -113,9 +106,7 @@ class OpenLinkConcurrencyTest {
                 });
     }
 
-    // Несущий тест P1-5: два потока открывают одну одноразовую ссылку в один момент; до эквайера
-    // имеет право дойти ровно один, и в базе обязана остаться ровно одна попытка. На старой
-    // четырёхфазной реализации проходили оба вызова и появлялись две строки.
+    // Из двух одновременных открытий до эквайера доходит только одно.
     @Test
     void concurrentOpens_ofSingleUseLink_createExactlyOneTransaction() throws Exception {
         UUID linkId = link(UsageType.SINGLE, null);
@@ -132,8 +123,7 @@ class OpenLinkConcurrencyTest {
         Assertions.assertEquals(TransactionStatus.PENDING, attempts.getFirst().getStatus());
     }
 
-    // Та же гарантия для многоразовой ссылки: лимит в один платёж остаётся лимитом в один платёж,
-    // сколько бы человек ни нажали одновременно.
+    // Лимит платежей держится и при одновременных открытиях.
     @Test
     void concurrentOpens_ofMultiUseLink_respectMaxPayments() throws Exception {
         UUID linkId = link(UsageType.MULTIPLE, 1);
@@ -146,9 +136,7 @@ class OpenLinkConcurrencyTest {
         verify(acquiringClient, times(1)).createEcomOrder(any(), any(), any(), any(), anyString());
     }
 
-    // LINK-PATCH-LOCK: PATCH читал ссылку без замка и не видел попытку, которую открытие ещё не закоммитило:
-    // сумма менялась, пока открытие заводило у эквайера заказ по старой (обход Р-31). Теперь PATCH берёт тот
-    // же замок с NOWAIT и получает отказ сразу, а после открытия сумма уже заморожена.
+    // Сумму нельзя менять, пока по ссылке создаётся заказ: плательщик заплатил бы по старой цене.
     @Test
     void patchWhileAnOpenIsAtTheAcquirer_isRefused_andTheAmountStaysFrozen() throws Exception {
         UUID linkId = link(UsageType.SINGLE, null);
@@ -184,8 +172,7 @@ class OpenLinkConcurrencyTest {
         Assertions.assertEquals(0, AMOUNT.compareTo(paymentLinkRepository.findById(linkId).orElseThrow().getAmount()));
     }
 
-    // Пускает открытия одной ссылки по общему стартовому выстрелу, чтобы они оказались внутри
-    // openAndBuildRedirect вместе, а не друг за другом.
+    // Все потоки стартуют одновременно, иначе гонки не будет.
     private List<Outcome> openConcurrently(UUID linkId, int threads) throws Exception {
         CountDownLatch startingGun = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(threads);
@@ -232,7 +219,6 @@ class OpenLinkConcurrencyTest {
         return link.getId();
     }
 
-    // Либо URL редиректа, который дало открытие, либо отказ, который оно получило.
     private record Outcome(String redirectUrl, RuntimeException refusal) {
 
         boolean succeeded() {

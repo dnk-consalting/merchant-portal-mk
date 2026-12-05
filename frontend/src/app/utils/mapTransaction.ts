@@ -8,9 +8,9 @@ import {
 } from '../types/transaction';
 import type { TerminalOptionDto } from '../types/dto';
 
-// Единственный разбор операции из ответа `/transactions*` (AGENTS §9): второй копии не заводить.
+// Операцию разбираем только здесь, вторую копию не заводить.
 
-// Событие без времени пропускается — момент ему не выдумывать. Порядок — бэкенда, не пересортировывать.
+// Событие без времени пропускаем, время не выдумывать. Порядок сервера не менять.
 const mapStatusHistory = (raw: unknown): StatusHistoryEntry[] => {
   if (!Array.isArray(raw)) {
     return [];
@@ -27,7 +27,7 @@ const mapStatusHistory = (raw: unknown): StatusHistoryEntry[] => {
     }));
 };
 
-// Активна только при явном `enabled: true`: кривой ответ выключает кнопку, а не включает.
+// Кнопка активна только при явном true: непонятный ответ её выключает.
 const mapMoneyAction = (raw: any): MoneyAction | null => {
   if (!raw || typeof raw !== 'object') {
     return null;
@@ -39,7 +39,7 @@ const mapMoneyAction = (raw: any): MoneyAction | null => {
   };
 };
 
-// Тот же разбор у операции портала и заказа выписки: форма и коды причин одни (Р-124).
+// Разбор общий для операции портала и заказа выписки.
 export const mapActions = (raw: any): TransactionActions | undefined => {
   if (!raw || typeof raw !== 'object') {
     return undefined;
@@ -62,10 +62,7 @@ export const mapActions = (raw: any): TransactionActions | undefined => {
 const optionalText = (value: unknown): string | undefined =>
   typeof value === 'string' && value.length > 0 ? value : undefined;
 
-/**
- * Ничего не подставлять (Р-48): нет `createdAt` — нет даты, нет имени или валюты — пусто.
- * `terminalIndex` — `/terminals/options`; пустой индекс не ошибка, подпись станет прочерком.
- */
+/** Чего нет в ответе, то пусто: ничего не подставлять. */
 export const mapTransaction = (
   raw: any,
   terminalIndex: Record<number, TerminalOptionDto>
@@ -83,7 +80,7 @@ export const mapTransaction = (
     capturedAmount: raw.capturedAmount === null || raw.capturedAmount === undefined ? undefined : Number(raw.capturedAmount),
     refundedAmount: raw.refundedAmount === null || raw.refundedAmount === undefined ? undefined : Number(raw.refundedAmount),
     currency: optionalText(raw.currency) ?? '',
-    // Только через parse*: нераспознанное значение — null и показывается как есть (P2-12).
+    // Только через parse*: незнакомое значение станет null и покажется как есть.
     status: parseTransactionStatus(raw.status),
     statusRaw: raw.status === null || raw.status === undefined ? undefined : String(raw.status),
     paymentMethod: parsePaymentMethod(raw.paymentType),

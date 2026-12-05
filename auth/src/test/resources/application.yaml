@@ -13,7 +13,7 @@ spring:
         format_sql: true
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.xml
-  # Unused while the password reset is off; PasswordResetIntegrationTest points it at its own GreenMail.
+  # PasswordResetIntegrationTest подставляет сюда свой GreenMail.
   mail:
     host: ""
     port: 25
@@ -21,31 +21,27 @@ spring:
 auth:
   login:
     rate-limit:
-      # Production values, so the tests judge the limit that actually runs. Tests that need to trip
-      # it drive their own source address (setRemoteAddr) and so never spend the shared allowance
-      # of 127.0.0.1, which every other test logs in from.
+      # Как в проде. Тесты лимита ходят со своего адреса, чтобы не мешать остальным.
       enabled: true
       max-failures: 10
       window: PT15M
   refresh:
-    # Same values as production, so the tests judge the configuration that actually runs.
-    # Scenarios that need a different grace window set it via @SpringBootTest(properties = ...).
+    # Как в проде.
     ttl: PT20M
     max-session: PT12H
     rotation-grace: PT10S
-    # Off: the sweep would race the fixtures of the other tests. RefreshTokenIntegrationTest
-    # calls RefreshTokenService.deleteExpired() directly instead of waiting for a cron.
+    # Выключено: уборка мешала бы другим тестам.
     cleanup-enabled: false
     cleanup-cron: "0 30 3 * * *"
   mfa:
-    # Off: the tests sign in with a password alone. MfaIntegrationTest switches it on for its own context.
+    # Выключено: тесты входят по паролю. Включает только MfaIntegrationTest.
     enabled: false
     challenge-ttl: PT5M
     issuer: MilliKart Merchant Portal
-    # Test-only key; never used by a running service.
+    # Тестовый ключ.
     encryption-key: dGVzdC1vbmx5LW1mYS1rZXktbm90LXVzZWQtYW55d2g=
   password-reset:
-    # Off, like the second factor: PasswordResetIntegrationTest switches it on for its own context.
+    # Включает только PasswordResetIntegrationTest.
     enabled: false
     link-ttl: PT30M
     resend-after: PT5M
@@ -55,42 +51,34 @@ auth:
     portal-base-url: ""
     mail-from: ""
   inactivity:
-    # Off, like the cleanup: InactiveAccountIntegrationTest calls the service with its own clock.
+    # Выключено: InactiveAccountIntegrationTest зовёт сервис сам.
     enabled: false
     max-idle: P90D
     cron: "0 45 3 * * *"
 
 mp:
   audit:
-    # Тот же ключ во всех модулях, как ключ подписи токенов; нигде больше не используется.
+    # Тестовый ключ, один во всех модулях.
     chain-key: test-only-audit-chain-key-not-used-anywhere-else-0123456789
-    # Запуск и остановка сервиса в журнале (Р-136) — не в тестах: контекст живёт весь прогон, и его записи
-    # попадали бы в счёт журнала чужих тестов. Слушатель проверяет ServiceLifecycleAuditTest в common.
+    # Выключено: лишние записи сбили бы счёт журнала в тестах.
     lifecycle:
       enabled: false
-  # Same as production. MockMvc reports 127.0.0.1 as the peer, so it counts as a trusted proxy here
-  # and the forwarding-header rules are exercised exactly as they are behind the real nginx.
+  # Как в проде: MockMvc приходит с 127.0.0.1 и считается доверенным прокси.
   trusted-proxies: 127.0.0.1,::1
   security:
-    # BCrypt cost 4 instead of production's 10: every fixture password and every sign-in costs ~1 ms, not
-    # ~80. Hashes stay real BCrypt; UnknownLoginTimingTest keeps the placeholder hash on the same cost.
+    # В проде 10. Здесь меньше, чтобы тесты шли быстрее.
     bcrypt-strength: 4
 
 pbl:
   security:
-    # No test uses the static fallback token, and leaving it enabled would demand a real value.
+    # Тестам статический токен не нужен.
     api-token-enabled: false
     jwt:
-      # Test-only key. Never used by a running service; kept identical across the three modules
-      # so a token minted in one test module would verify in another.
+      # Тестовый ключ, один во всех модулях.
       secret: test-only-jwt-secret-not-used-anywhere-else-0123456789
       expiration-ms: 3600000 # 1 Hour
 
-# Mirrors production (src/main/resources/application.yaml): actuator on its own port, swagger off.
-# The tests drive the main port through MockMvc, which never boots the management child context —
-# so /actuator/** answers 404 here, exactly as it does on the public port of a running service,
-# and no port is bound during the build. ManagementPortIntegrationTest overrides this with port 0
-# to check the management port itself on a real container.
+# Как в проде: actuator на своём порту, swagger выключен.
 management:
   health:
     mail:

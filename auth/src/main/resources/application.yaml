@@ -8,7 +8,7 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/postgres}
     driver-class-name: org.postgresql.Driver
     username: ${DB_USERNAME:postgres}
-    # No default on purpose: the service must not start with a guessable database password.
+    # Без значения по умолчанию: сервис не должен стартовать с известным паролем базы.
     password: ${DB_PASSWORD}
   jpa:
     hibernate:
@@ -19,111 +19,94 @@ spring:
         format_sql: true
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.xml
-  # Outgoing mail of the password reset (Р-144); read only while auth.password-reset.enabled is on. Only the standard
-  # spring.mail.* keys: switching the test-stand Gmail for the customer's relay is a matter of these variables.
+  # Почта для восстановления пароля.
   mail:
     host: ${MAIL_HOST:}
     port: ${MAIL_PORT:587}
     username: ${MAIL_USERNAME:}
-    # Empty means no SMTP authentication (a relay that trusts the server), not a known password.
+    # Пусто — SMTP без авторизации.
     password: ${MAIL_PASSWORD:}
     properties:
       mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
       mail.smtp.starttls.enable: ${MAIL_STARTTLS:true}
       mail.smtp.starttls.required: ${MAIL_STARTTLS:true}
-      # Bounded: a hanging mail server must not hold the mail thread for minutes.
+      # Зависший почтовый сервер не должен надолго занимать поток.
       mail.smtp.connectiontimeout: 10000
       mail.smtp.timeout: 10000
       mail.smtp.writetimeout: 10000
 
 auth:
   bootstrap:
-    # First SYSTEM_ADMIN from BOOTSTRAP_ADMIN_*: on for a single start of a fresh installation only.
+    # Первый администратор: включать только на первый запуск новой установки.
     enabled: ${AUTH_BOOTSTRAP_ENABLED:false}
   login:
     rate-limit:
-      # Failed login attempts per client address (P3-Auth); a successful login clears only the
-      # failures of its own login from the address (Р-117).
-      # Counters live in memory (Р-27): a restart clears them.
+      # Неудачные входы с одного адреса. Счётчики в памяти, перезапуск их сбрасывает.
       enabled: ${LOGIN_RATE_LIMIT_ENABLED:true}
       max-failures: ${LOGIN_RATE_LIMIT_MAX_FAILURES:10}
       window: ${LOGIN_RATE_LIMIT_WINDOW:PT15M}
   refresh:
-    # Server-side idle bound of PCI DSS 8.2.8 (Р-99): each refresh rotates the token; the frontend
-    # refreshes at most every 5 minutes, so 20 minutes never cuts off a live session.
+    # Выход по простою (PCI DSS 8.2.8). Фронтенд обновляет токен раз в 5 минут, поэтому живую сессию не оборвёт.
     ttl: ${AUTH_REFRESH_TTL:PT20M}
-    # Maximum session length from sign-in (Р-140): refreshes do not extend a session past it, the refresh
-    # token is cut to its end. The last access token lives its own lifetime past it.
+    # Предел сессии от входа: обновление токена её не продлевает.
     max-session: ${AUTH_REFRESH_MAX_SESSION:PT12H}
-    # Two tabs refreshing with one token within this window are a race, both are served; reuse of a
-    # retired token outside it is theft and revokes the whole family.
+    # Две вкладки могут обновить один токен почти одновременно. Повтор позже этого срока — кража, отзываем всю цепочку.
     rotation-grace: ${AUTH_REFRESH_ROTATION_GRACE:PT10S}
-    # Housekeeping only: expired tokens are refused anyway.
+    # Только уборка: просроченные токены и так не принимаются.
     cleanup-enabled: ${AUTH_REFRESH_CLEANUP_ENABLED:true}
     cleanup-cron: "${AUTH_REFRESH_CLEANUP_CRON:0 30 3 * * *}"
   mfa:
-    # Second factor at sign-in, TOTP (PCI DSS 8.4.2, Р-141): every role, after the password. Off only for an
-    # emergency (the last administrator lost the phone) — a password alone then opens a session.
+    # Второй фактор для всех ролей (PCI DSS 8.4.2). Выключать только в аварии: вход останется по одному паролю.
     enabled: ${AUTH_MFA_ENABLED:true}
-    # A sign-in step lives this long between the password and the code.
+    # Сколько действует шаг входа между паролем и кодом.
     challenge-ttl: PT5M
-    # Shown by the authenticator app next to the code.
+    # Название в приложении-аутентификаторе.
     issuer: MilliKart Merchant Portal
-    # AES-256 key of the stored TOTP secrets (MFA_ENCRYPTION_KEY). No default on purpose: a known key decrypts
-    # every second factor from a database dump.
+    # Без значения по умолчанию: с известным ключом второй фактор расшифруют из дампа базы.
     encryption-key: ${MFA_ENCRYPTION_KEY}
   password-reset:
-    # Password reset by an emailed link plus the second-factor code (Р-144). Off: the endpoints answer 404 and the
-    # sign-in form shows no link. On: MAIL_HOST, MAIL_FROM and PORTAL_BASE_URL are required, or auth does not start.
-    # With auth.mfa.enabled=false it is off regardless: an email alone must not change a password.
+    # Восстановление пароля по почте. Если включено, нужны MAIL_HOST, MAIL_FROM и PORTAL_BASE_URL.
+    # Без второго фактора не работает: одного письма мало для смены пароля.
     enabled: ${AUTH_PASSWORD_RESET_ENABLED:false}
     link-ttl: ${AUTH_PASSWORD_RESET_LINK_TTL:PT30M}
-    # One email per login per this interval; shown to the user on the request screen.
+    # Не чаще одного письма на логин за это время.
     resend-after: ${AUTH_PASSWORD_RESET_RESEND_AFTER:PT5M}
-    # Requests per client address per window; over it requests are ignored silently, the answer stays the same.
+    # Запросов с одного адреса. Лишние молча пропускаются, ответ тот же.
     address-limit: ${AUTH_PASSWORD_RESET_ADDRESS_LIMIT:10}
     address-window: ${AUTH_PASSWORD_RESET_ADDRESS_WINDOW:PT15M}
-    # MAIL_SEND_FAILED and the UNRESOLVED audit record — at most once per this interval per instance.
+    # Как часто сообщать о сбое почты.
     failure-signal-interval: PT5M
-    # Address of the portal as the user's browser sees it: the link in the email starts with it. Never taken from
-    # the request's Host header — a forged one would point the link at someone else's site.
+    # Адрес портала для ссылки в письме. Не брать из заголовка Host: его можно подделать.
     portal-base-url: ${PORTAL_BASE_URL:}
     mail-from: ${MAIL_FROM:}
   inactivity:
-    # PCI DSS 8.2.6 (Р-101): an ACTIVE account with no sign-in (or session refresh) for this long is
-    # BLOCKED once a day. Administrators are not exempt; unblocking restarts the clock.
+    # Блокировка учёток без входа (PCI DSS 8.2.6), администраторов тоже.
     enabled: ${AUTH_INACTIVITY_ENABLED:true}
     max-idle: ${AUTH_INACTIVITY_MAX_IDLE:P90D}
     cron: "${AUTH_INACTIVITY_CRON:0 45 3 * * *}"
 
 mp:
   audit:
-    # Ключ HMAC цепочки журнала аудита (Р-138): одно значение во всех четырёх сервисах, не короче 32 байт.
-    # Без значения по умолчанию намеренно: с известным ключом цепочку после правки журнала пересчитал бы любой.
+    # Ключ журнала аудита, один у всех сервисов. Без значения по умолчанию: с известным ключом журнал можно подделать.
     chain-key: ${AUDIT_CHAIN_KEY}
-  # Whose X-Real-IP / X-Forwarded-For we believe: our nginx over loopback. Other peers' headers are
-  # ignored; empty value = never believe them. See ClientIp.
+  # Заголовкам с адресом клиента верим только от этих прокси. Пусто — не верим никому.
   trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1,::1}
 
 pbl:
   security:
-    # HS256 signing key, the same in all four services. No default: a default puts the key into the
-    # repository (P0-5).
+    # Ключ подписи токенов, один у всех сервисов. Значения по умолчанию быть не должно.
     jwt:
       secret: ${JWT_SECRET}
-      # Upper bound of access after logout, block or delete: the token is verified stateless, there
-      # is no blacklist (P1-13). Raising it widens the revocation gap.
+      # Столько доступ живёт после выхода или блокировки: отозвать access-токен нельзя.
       expiration-ms: ${JWT_EXPIRATION_MS:900000} # 15 minutes
 
 management:
   health:
     mail:
-      # The mail starter adds an SMTP check to health: a down mail server would turn the whole sign-in service DOWN.
-      # Mail failures are signalled by MAIL_SEND_FAILED instead (Р-144).
+      # Иначе сбой почты покажет весь сервис входа как неработающий.
       enabled: false
   server:
-    # Loopback-bound port: unreachable from outside, so no token (probes have none).
-    # Ports: auth 9081, directory 9082, pbl 9080, ecom 9083.
+    # Порт доступен только с самой машины, поэтому без токена.
     port: ${MANAGEMENT_PORT:9081}
     address: 127.0.0.1
   endpoints:
@@ -132,13 +115,11 @@ management:
         include: health,info,metrics
   endpoint:
     health:
-      # Safe because of the loopback binding above: details are visible from this machine only.
+      # Безопасно: порт виден только с самой машины.
       show-details: always
 
 springdoc:
-  # Off in normal operation: /v3/api-docs is a full map of the API. SWAGGER_ENABLED=true only for
-  # acceptance testing (project_docs/guides/deployment_guide.md); while off, SecurityConfig adds no
-  # matchers for these paths.
+  # Полная карта API: включать только на время приёмки.
   api-docs:
     enabled: ${SWAGGER_ENABLED:false}
     path: /v3/api-docs

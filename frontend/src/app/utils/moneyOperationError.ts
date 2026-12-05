@@ -1,9 +1,8 @@
 import axios from 'axios';
 
 /**
- * Возврат и списание холда (Р-23, Р-61): `declined` — эквайер отказал, повтор безопасен; `unknown` —
- * подтверждения нет, повтор мог бы списать вдвое. 5xx и отсутствие ответа — неизвестность намеренно:
- * ошибка в эту сторону стоит проверки статуса, в другую — повтора поверх ушедших денег.
+ * declined — эквайер отказал, повтор безопасен. unknown — деньги могли уйти, повторять нельзя. Нет ответа или 5xx
+ * (кроме 503) — считаем unknown.
  */
 export type MoneyOperationOutcome = 'declined' | 'unknown';
 
@@ -20,7 +19,7 @@ export const readMoneyOperationFailure = (
   const message = (axios.isAxiosError(error) ? error.response?.data?.message : undefined)
     || fallbackMessage;
 
-  // 503 — разомкнут предохранитель к эквайеру: вызов не ушёл и денег не двигал (Р-103), повтор безопасен.
+  // 503 — запрос к эквайеру не ушёл, деньги не двигались, повтор безопасен.
   return {
     outcome: status === undefined || (status >= 500 && status !== 503) ? 'unknown' : 'declined',
     message,

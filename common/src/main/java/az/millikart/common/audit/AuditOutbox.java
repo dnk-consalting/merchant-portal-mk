@@ -4,8 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-// Записи журнала, отложенные до конца HTTP-запроса (Р-85): своя транзакция посреди запроса берёт
-// второе соединение из пула, и одновременные отказы выбирают пул и ждут друг друга, теряя записи.
+// Запись посреди запроса берёт второе соединение из пула: при многих отказах сразу запросы ждут друг друга, и записи
+// теряются.
 final class AuditOutbox {
 
     private static final ThreadLocal<List<Runnable>> PENDING = new ThreadLocal<>();
@@ -17,8 +17,7 @@ final class AuditOutbox {
         PENDING.set(new ArrayList<>());
     }
 
-    // true — запись отложена до конца запроса. Вне запроса (планировщик, прямой вызов в тесте) или
-    // вне транзакции второго соединения никто не держит, и писать можно сразу.
+    // true — запись отложена до конца запроса. Вне запроса или транзакции можно писать сразу.
     static boolean defer(Runnable write) {
         List<Runnable> pending = PENDING.get();
         if (pending == null || !TransactionSynchronizationManager.isActualTransactionActive()) {

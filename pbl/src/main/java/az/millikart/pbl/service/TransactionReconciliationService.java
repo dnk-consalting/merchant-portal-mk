@@ -15,8 +15,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Единственный путь зависшей PENDING к финалу (P1-3): колбэка нет, страница возврата спрашивает
-// эквайера один раз. AUTHORIZED не трогать: холд DMS в ожидании списания — законное состояние покоя.
+// Только сверка доводит зависший PENDING до конца. AUTHORIZED не трогать: холд законно ждёт списания.
 @Service
 public class TransactionReconciliationService {
 
@@ -43,9 +42,7 @@ public class TransactionReconciliationService {
         this.batchSize = batchSize;
     }
 
-    // Верхняя граница give-up-age обязательна (P1-8a): PENDING с UNKNOWN или SETTLED_OTHER в FAILED не
-    // уходит (Р-20), и без неё такие строки, как самые старые, забьют каждый пакет. Старше give-up-age —
-    // только ручной разбор.
+    // Предел возраста обязателен: иначе строки, которые нельзя закрыть, забьют каждый пакет. Старше — только вручную.
     @Transactional(readOnly = true)
     public int reconcilePendingTransactions() {
         Instant now = Instant.now();
@@ -66,10 +63,10 @@ public class TransactionReconciliationService {
 
         for (UUID transactionId : batch) {
             try {
-                // Своя транзакция на запись (REQUIRES_NEW): сбой на одной не роняет пакет.
+                // Своя транзакция: сбой одной строки не роняет пакет.
                 paymentLinkService.reconcileOne(transactionId, maxAge);
             } catch (PessimisticLockingFailureException e) {
-                // Ссылку сейчас держит списание, возврат или открытие: не сбой, строку возьмёт следующий проход.
+                // Ссылка занята: строку возьмёт следующий проход.
                 log.debug("Reconciliation skipped transaction {}: its link is being changed by another request",
                         transactionId);
             } catch (RuntimeException e) {
@@ -90,8 +87,7 @@ public class TransactionReconciliationService {
         return transactionRepository.countByStatusAndCreatedAtBefore(TransactionStatus.PENDING, createdAfter);
     }
 
-    // Даже холостой проход говорит, сколько строк автоматика бросила: их разбирают руками. Повтор на
-    // каждом проходе — намеренное напоминание, исключение из Р-98 (Р-106).
+    // Повторяем на каждом проходе намеренно: эти строки нужно разобрать вручную.
     private void logGivenUp(Instant createdAfter) {
         long givenUp = countGivenUp(createdAfter);
         if (givenUp > 0) {

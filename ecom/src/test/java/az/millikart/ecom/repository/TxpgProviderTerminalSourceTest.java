@@ -20,14 +20,11 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 
-// Запрос справочника терминалов провайдера (Р-79). Сам SQL здесь не исполняется — их схему не поднять
-// в контейнере. Проверяется то, чья цена — выключенные терминалы и остановленные ссылки: фильтр по
-// статусу, процессингу и PBY, и что ключом справочника остаётся мерчант, по которому идёт выписка.
+// SQL здесь не исполняется. Ошибка в фильтре или ключе выключит терминалы и остановит ссылки.
 @SuppressWarnings("unchecked")
 class TxpgProviderTerminalSourceTest {
 
-    // Ключ справочника — merchant.rid: по нему выписка находит заказы. Возьми сюда terminal.rid — и
-    // терминал, заведённый из справочника, перестанет видеть свои платежи.
+    // Ключ — merchant.rid: с terminal.rid терминал перестал бы видеть свои платежи.
     @Test
     void theRowIsKeyedByTheMerchant() throws Exception {
         NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
@@ -39,8 +36,7 @@ class TxpgProviderTerminalSourceTest {
 
         String text = sql.getValue().replaceAll("\\s+", " ");
         Assertions.assertTrue(text.contains("select m.rid rid, m.title title, l.login login, t.rid terminal_rid"), text);
-        // Р-96: только логины TerminalSys. Логин TerminalUser того же терминала давал второй логин у мерчанта,
-        // и справочник считал его неоднозначным и не обновлял.
+        // Только TerminalSys: логин TerminalUser давал мерчанту второй логин, и справочник его не обновлял.
         Assertions.assertTrue(text.contains("where l.ownerkind = 'TerminalSys'"), text);
         ResultSet rs = mock(ResultSet.class);
         when(rs.getString("rid")).thenReturn("223456789054322");
@@ -51,9 +47,7 @@ class TxpgProviderTerminalSourceTest {
                 mapper.getValue().mapRow(rs, 0));
     }
 
-    // Р-79: выключенный у провайдера логин или терминал пропадает из выгрузки — так и гаснет наш терминал
-    // (Р-66). Сними фильтр — и выключенные у провайдера терминалы останутся живыми у нас. Колонки — из белого
-    // списка схемы шлюза.
+    // Без фильтра по статусу терминалы, выключенные у провайдера, остались бы живыми у нас.
     @Test
     void onlyActiveLoginsAndTerminalsAreRead() {
         NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);

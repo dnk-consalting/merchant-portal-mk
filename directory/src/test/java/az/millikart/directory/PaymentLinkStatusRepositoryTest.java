@@ -16,11 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-// P2-8: блокировка терминала обязана работать на базе, где pbl ни разу не мигрировал — первый
-// деплой, в котором directory поднялся раньше. Ссылок там нет вовсе, поэтому «не перенесли ни
-// одной» и есть верный ответ; раньше нативный update бил в отсутствующую таблицу и админ получал
-// 500. Тест намеренно не спринговый: контекст модуля делит одну H2 с остальными тестами JVM.
-@DisplayName("blocking a terminal survives a database without pbl's schema (P2-8)")
+// Терминал можно заблокировать и без таблиц pbl: directory мог стартовать первым.
+@DisplayName("blocking a terminal survives a database without pbl's schema")
 class PaymentLinkStatusRepositoryTest {
 
     private Connection keepAlive;
@@ -41,8 +38,7 @@ class PaymentLinkStatusRepositoryTest {
         keepAlive.close();
     }
 
-    // Все три метода возвращают ноль и ни один не трогает EntityManager, которого здесь вообще нет:
-    // дойти до запроса при отсутствующей таблице означало бы громко упасть.
+    // Таблицы нет: все методы возвращают ноль и не выполняют запрос.
     @Test
     void withoutPaymentLinksTable_everyUpdateReportsNothingMoved() {
         Instant now = Instant.now();

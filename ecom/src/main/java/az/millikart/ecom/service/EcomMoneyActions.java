@@ -20,22 +20,22 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Set;
 
-// Правила кнопок заказа выписки (Р-124) — те же, что у операции портала (pbl MoneyActions, Р-123), на статусах
-// выписки. Деньги — по правилам выписки (EcomOrderAssembler.money): captured уже за вычетом реверсалов.
+// Правила те же, что у кнопок операции портала в pbl. captured — уже без отменённого.
 final class EcomMoneyActions {
 
-    // Возврат имеет смысл у оплаченного (и частично) и у холда — тогда «сначала спишите».
+    // У холда кнопка тоже видна, с подсказкой «сначала спишите».
     private static final Set<EcomStatus> REFUND_VISIBLE = EnumSet.of(EcomStatus.SUCCESS, EcomStatus.PARTIALLY_PAID,
             EcomStatus.PARTIALLY_REFUNDED, EcomStatus.REFUNDED, EcomStatus.AUTHORIZED);
 
-    // Списание — только у DMS. Холд — AUTHORIZED: у DMS со списанием статус идёт по деньгам (Р-92).
+    // Только для DMS. Списать можно лишь AUTHORIZED, у остальных кнопка выключена.
     private static final Set<EcomStatus> CAPTURE_VISIBLE = EnumSet.of(EcomStatus.AUTHORIZED, EcomStatus.SUCCESS,
             EcomStatus.PARTIALLY_PAID, EcomStatus.PARTIALLY_REFUNDED, EcomStatus.REFUNDED);
 
     private EcomMoneyActions() {
     }
 
-    // terminalKnown — мерчант заказа заведён терминалом портала; credentialsPresent — у компании терминала есть креды.
+    // terminalKnown — терминал мерчанта заведён в портале; credentialsPresent — у компании есть логин и пароль к
+    // провайдеру.
     record Facts(EcomStatus status, boolean dms, BigDecimal amount, BigDecimal captured, BigDecimal refunded,
                  Role role, boolean terminalKnown, boolean credentialsPresent, ProviderOrderAttempt attempt,
                  Instant now) {

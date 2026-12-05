@@ -10,10 +10,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
-// Единственный тест, которому нужен настоящий контейнер: MockMvc поднимает лишь основной порт и
-// management-контекст не стартует. Вопрос — отвечает ли /actuator/health на management-порту без
-// токена: обязан, иначе ломаются liveness-пробы, они не шлют учётных данных. Защищает их не
-// аутентификация, а management.server.address: 127.0.0.1; порт 0 — чтобы не занять чужой.
+// Проверкам живости нужен /actuator/health без токена. MockMvc этот порт не поднимает, поэтому сервер настоящий.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "management.server.port=0",
         "management.server.address=127.0.0.1",
@@ -43,7 +40,7 @@ class ManagementPortIntegrationTest {
         Assertions.assertEquals(HttpStatus.OK, response.getStatusCode());
         Assertions.assertNotNull(response.getBody());
         Assertions.assertTrue(response.getBody().contains("\"status\":\"UP\""), response.getBody());
-        // show-details: always оставлен включённым именно потому, что порт слушает только loopback.
+        // Подробности открыты только потому, что порт доступен лишь с самой машины.
         Assertions.assertTrue(response.getBody().contains("components"), response.getBody());
     }
 
@@ -69,7 +66,6 @@ class ManagementPortIntegrationTest {
         Assertions.assertEquals(HttpStatus.NOT_FOUND, get(serverPort, "/actuator/info").getStatusCode());
     }
 
-    // Запрет по умолчанию держится и в настоящем контейнере, не только под MockMvc.
     @Test
     void unknownPath_onServicePort_withoutToken_returns401() {
         ResponseEntity<String> response = get(serverPort, "/some/unmapped/path");

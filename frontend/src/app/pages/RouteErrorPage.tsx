@@ -3,7 +3,7 @@ import { isRouteErrorResponse, useRouteError } from 'react-router';
 import { StatusPage } from '../components/StatusPage';
 import { useLanguage } from '../context/LanguageContext';
 
-/** `errorElement` корневых маршрутов: сбой рендера или загрузки чанка — эта страница, а не белый экран. */
+/** Показываем при сбое страницы вместо белого экрана. */
 export const RouteErrorPage: React.FC = () => {
   const error = useRouteError();
   const { tObj } = useLanguage();
@@ -20,8 +20,7 @@ export const RouteErrorPage: React.FC = () => {
     );
   }
 
-  // Упавший `lazy()`-чанк — старая вкладка после деплоя: переход без перезагрузки упадёт снова,
-  // поэтому «на главную» перезагружает страницу, а адрес чанка не показывается.
+  // Файл страницы не загрузился: вкладка старая, после деплоя. Без перезагрузки переход упадёт снова.
   const chunkFailed = error instanceof Error && /dynamically imported module|Loading chunk|Importing a module script failed/i.test(error.message);
   const detail = error instanceof Error && !chunkFailed ? error.message : undefined;
   console.error('[router] unhandled error', error);

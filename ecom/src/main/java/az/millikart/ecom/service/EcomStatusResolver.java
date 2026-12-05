@@ -2,13 +2,10 @@ package az.millikart.ecom.service;
 
 import java.math.BigDecimal;
 
-// Статус — по статусу провайдера, по деньгам — только у DMS со списаниями и там, где статус провайдера
-// ничего не говорит (Р-92, project_docs/modules/ecom.md §2.3).
+// Статус берём у провайдера. По деньгам — только у DMS со списаниями и когда статус провайдера ничего не говорит.
 public final class EcomStatusResolver {
 
-    // Статусы операций pbl плюс два своих: PARTIALLY_PAID — списано меньше суммы заказа (Р-78), CANCELED —
-    // одобрено, но ничего не списано (Р-75, Р-77). В pbl их нет: частичной оплаты портал не делает, Void
-    // не умеет (AGENTS.md §10).
+    // PARTIALLY_PAID — списано меньше суммы заказа. CANCELED — одобрено, но ничего не списано.
     public enum EcomStatus {
         PENDING,
         AUTHORIZED,
@@ -26,9 +23,8 @@ public final class EcomStatusResolver {
     private EcomStatusResolver() {
     }
 
-    // FullyPaid — всегда успех, сумма не сверяется. SMS — по статусу провайдера. DMS — по деньгам, пока в
-    // истории есть clearamt: мультиклиринг держит заказ Authorized и после списания (Р-76). Статус, который
-    // ничего не говорит (Preparing, незнакомый), — по деньгам (Р-92).
+    // FullyPaid — всегда успех, сумму не сверять. SMS — по статусу провайдера. DMS со списаниями — по деньгам: он
+    // может остаться Authorized.
     public static EcomStatus resolve(EcomStatus byProvider, EcomStatus byMoney, boolean dms, boolean moneyMoved) {
         if (byProvider == null) {
             return byMoney;
@@ -39,11 +35,10 @@ public final class EcomStatusResolver {
         return dms && moneyMoved ? byMoney : byProvider;
     }
 
-    // Словарь — контракт §5.8.8, выгрузка стенда и pbl (ProviderOrderStatus). Сверка точная: незнакомая
-    // форма — null, а не отказ (Р-20). Closed — закрытие заказа, результат несёт предыдущий статус.
+    // Сверка точная, незнакомое слово — null, а не отказ. У Closed результат — в предыдущем статусе.
     public static EcomStatus byProviderStatus(String status, String prevStatus, boolean refundApproved) {
         if (CLOSED_ORDER.equals(status)) {
-            // Closed после Authorized — провайдер сам снял холд, который не списали.
+            // Провайдер сам снял холд, который не списали.
             if (AUTHORIZED_ORDER.equals(prevStatus)) {
                 return EcomStatus.CANCELED;
             }
@@ -54,8 +49,7 @@ public final class EcomStatusResolver {
         }
         return switch (status) {
             case "FullyPaid" -> EcomStatus.SUCCESS;
-            // PartPaid по контракту — частично отменён или возвращён, на стенде — и оплачен меньше суммы.
-            // Отличаем по наличию возврата, не по суммам: у SMS суммы не сверяются.
+            // PartPaid — это и частичный возврат, и неполная оплата. Различаем по наличию возврата, а не по суммам.
             case "PartPaid" -> refundApproved ? EcomStatus.PARTIALLY_REFUNDED : EcomStatus.PARTIALLY_PAID;
             case "Refused" -> EcomStatus.REFUNDED;
             case "Cancelled" -> EcomStatus.CANCELED;
@@ -65,9 +59,8 @@ public final class EcomStatusResolver {
         };
     }
 
-    // capturedAmount — уже за вычетом реверсалов. approvedPayment — была одобрена авторизация или
-    // покупка. onlyDeclined — операции были, и ни одна не одобрена; одобренная, но не разобранная
-    // операция отказом не считается: платёж с незнакомым кодом не должен читаться как неуспешный.
+    // capturedAmount — уже без отменённого. onlyDeclined — ни одной одобренной операции; одобренная с незнакомым кодом
+    // — не отказ.
     public static EcomStatus byMoney(BigDecimal capturedAmount,
                                      BigDecimal refundedAmount,
                                      BigDecimal orderAmount,
@@ -79,22 +72,20 @@ public final class EcomStatusResolver {
 
         if (captured.signum() > 0) {
             if (refunded.signum() > 0) {
-                // Возврат мерится со списанным, а не с суммой заказа — та же дыра, что P0-8 у ссылок.
-                // И он важнее недоплаты: частично оплаченный и частично возвращённый — возврат.
+                // Возврат сравниваем со списанным, а не с суммой заказа. Он важнее недоплаты.
                 return refunded.compareTo(captured) >= 0 ? EcomStatus.REFUNDED : EcomStatus.PARTIALLY_REFUNDED;
             }
-            // Мультиклиринг бывает и сверх суммы заказа (175533: 15 при заказе на 10) — это полная оплата.
+            // Списать могут и больше суммы заказа, это полная оплата.
             return orderAmount != null && captured.compareTo(orderAmount) < 0
                     ? EcomStatus.PARTIALLY_PAID
                     : EcomStatus.SUCCESS;
         }
         if (approvedPayment) {
-            // Одобрено, но в итоге ничего не списано: холд снят или покупка отменена реверсалом.
-            // Пока заказ Authorized, холд ещё могут списать; иначе это отмена (Р-75, Р-77).
+            // Одобрено, но ничего не списано. Пока заказ Authorized, холд ещё могут списать, иначе это отмена.
             return AUTHORIZED_ORDER.equals(providerStatus) ? EcomStatus.AUTHORIZED : EcomStatus.CANCELED;
         }
         if (refunded.signum() > 0) {
-            // Возврат без списания и без холда читать не по чему; строка видна как есть.
+            // Возврат есть, а списания и холда нет: показываем как возврат.
             return EcomStatus.REFUNDED;
         }
         return onlyDeclined ? EcomStatus.FAILED : EcomStatus.PENDING;

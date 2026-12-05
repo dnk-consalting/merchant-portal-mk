@@ -11,9 +11,7 @@ import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.mock.env.MockEnvironment;
 
-// Сервис без обязательной переменной падает с инструкцией, а не со стектрейсом (P0-5, P1-10). Сбой строится
-// настоящим сообщением Spring о нерезолвнутом плейсхолдере: сменится его текст с обновлением Spring —
-// анализатор перестанет узнавать переменную, и это покажет тест, а не первый запуск в проде.
+// Без обязательной переменной сервис объясняет, что задать. Ловит смену текста ошибки в новой версии Spring.
 class MissingSecretFailureAnalyzerTest {
 
     private final MissingSecretFailureAnalyzer analyzer = new MissingSecretFailureAnalyzer();
@@ -30,23 +28,21 @@ class MissingSecretFailureAnalyzerTest {
         assertTrue(analysis.getAction().contains("export " + variable + "="), analysis.getAction());
     }
 
-    // У адреса своя причина не иметь дефолта: иначе прод молча шлёт плательщиков на localhost.
+    // У адреса нет умолчания: иначе плательщики уйдут на localhost.
     @Test
     void addressesAndSecrets_areExplainedDifferently() {
         assertTrue(analyzer.analyze(unresolved("PBL_BASE_URL")).getDescription().contains("an address with a default"));
         assertTrue(analyzer.analyze(unresolved("JWT_SECRET")).getDescription().contains("a secret with a default"));
     }
 
-    // Имя сверяется в кавычках целиком: PBL_API_TOKEN_ENABLED — не PBL_API_TOKEN, и чужой сбой остаётся
-    // стандартному отчёту Spring.
+    // Имя переменной сравнивается целиком: PBL_API_TOKEN_ENABLED — это не PBL_API_TOKEN.
     @ParameterizedTest
     @ValueSource(strings = {"PBL_API_TOKEN_ENABLED", "SOME_OTHER_VARIABLE"})
     void anotherPlaceholder_isLeftToSpring(String variable) {
         assertNull(analyzer.analyze(unresolved(variable)));
     }
 
-    // Биндер @ConfigurationProperties плейсхолдер терпит: пароль «${DB_PASSWORD}» уходит в драйвер текстом,
-    // и сбой приходит от базы. Узнаётся по окружению — и когда оно отдаёт литерал, и когда само отказывается.
+    // Незаданный пароль уходит в драйвер текстом «${DB_PASSWORD}», поэтому причину ищем по окружению.
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void aDatabaseLoginFailure_withTheLiteralPlaceholder_isExplained(boolean environmentReturnsTheLiteral) {
@@ -69,8 +65,7 @@ class MissingSecretFailureAnalyzerTest {
         assertNull(analyzer.analyze(new IllegalStateException("password authentication failed for user \"postgres\"")));
     }
 
-    // Как на старте: разрешение @Value бросает IllegalArgumentException, завёрнутое в создание бина. MockEnvironment
-    // не видит переменных машины, поэтому плейсхолдер не разрешится, даже если переменная экспортирована.
+    // Та же ошибка, что при старте. MockEnvironment не видит переменных машины.
     private static Throwable unresolved(String variable) {
         try {
             new MockEnvironment().resolveRequiredPlaceholders("${" + variable + "}");

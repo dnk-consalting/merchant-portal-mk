@@ -1,7 +1,6 @@
 /**
- * Ровно значения `TransactionStatus` из `pbl`: новое там — сюда, иначе `parseTransactionStatus`
- * вернёт `null`. Значений «на будущее» не добавлять — `tsc` перестанет ловить сравнение
- * с несуществующим статусом (P2-12, Р-30).
+ * Копия TransactionStatus из pbl. Новый статус добавить и сюда, но «на будущее» не добавлять: tsc перестанет
+ * ловить ошибки.
  */
 export const TRANSACTION_STATUSES = [
   'PENDING',
@@ -14,10 +13,7 @@ export const TRANSACTION_STATUSES = [
 
 export type TransactionStatus = (typeof TRANSACTION_STATUSES)[number];
 
-/**
- * Строгое сравнение, без приведения регистра и trim; не бросает. Подстановки по умолчанию не
- * заводить: нераспознанный статус стал бы «успешной» операцией. `null` показывается как есть.
- */
+/** Сравнение точное. Значение по умолчанию не подставлять: незнакомый статус стал бы «успешным». */
 export const parseTransactionStatus = (raw: unknown): TransactionStatus | null => {
   if (typeof raw !== 'string') {
     if (raw !== null && raw !== undefined) {
@@ -32,7 +28,7 @@ export const parseTransactionStatus = (raw: unknown): TransactionStatus | null =
   return null;
 };
 
-/** Енум `PaymentType` из `pbl` (поле `paymentType` ответа). */
+/** Копия PaymentType из pbl. */
 export const PAYMENT_METHODS = ['SMS', 'DMS'] as const;
 
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -48,10 +44,7 @@ export const parsePaymentMethod = (raw: unknown): PaymentMethod | null => {
   return null;
 };
 
-/**
- * Почему кнопка возврата или списания выключена — ровно `MoneyActionReason` из `pbl` (Р-123). Новое значение
- * там — сюда и во все три языка (`transactions.detail.moneyReasons`); незнакомое разбирается в `null`.
- */
+/** Копия MoneyActionReason из pbl. Новую причину добавить сюда и в переводы на трёх языках. */
 export const MONEY_ACTION_REASONS = [
   'NO_RIGHTS',
   'TERMINAL_NOT_IN_PORTAL',
@@ -90,39 +83,33 @@ export type MoneyOperationState = (typeof MONEY_OPERATION_STATES)[number];
 export const parseMoneyOperationState = (raw: unknown): MoneyOperationState | null =>
   parseFrom(MONEY_OPERATION_STATES, raw, 'состояние денежной операции');
 
-/**
- * Кнопка денежного действия (Р-123): сервер решает, активна ли она, и называет причину, если нет. Экран
- * правил не повторяет. `reason === null` у выключенной — код незнакомый, подсказка общая.
- */
+/** Активна ли кнопка, решает сервер, здесь правил не повторять. reason === null у выключенной — причина незнакома. */
 export interface MoneyAction {
   enabled: boolean;
   reason: MoneyActionReason | null;
-  /** Потолок суммы; только у активной. */
+  /** Наибольшая сумма, только у активной кнопки. */
   maxAmount?: number;
 }
 
-/** Возврат или списание, исход которого не записан: пока он есть, обе кнопки выключены. */
+/** Возврат или списание без записанного исхода: пока оно есть, обе кнопки выключены. */
 export interface UnresolvedMoneyOperation {
   kind: MoneyOperationKind | null;
   amount: number;
   state: MoneyOperationState | null;
   startedAt?: Date;
   startedBy: string;
-  /** Может ли смотрящий отметить итог — только `SYSTEM_ADMIN` и только при неизвестном исходе. */
+  /** Отметить итог может только SYSTEM_ADMIN и только при неизвестном исходе. */
   resolvable: boolean;
 }
 
-/** `null` у кнопки — её нет по смыслу (у SMS нет списания, у отклонённой операции нет ничего). */
+/** null — кнопки нет по смыслу, например списания у SMS. */
 export interface TransactionActions {
   refund: MoneyAction | null;
   capture: MoneyAction | null;
   unresolved: UnresolvedMoneyOperation | null;
 }
 
-/**
- * Событие из `statusHistory` (`PaymentLinkService.statusHistoryOf`, Р-63) — только записанное:
- * заведение, списание холда, каждый возврат и текущее состояние, если оно ими не объяснено.
- */
+/** Только события, записанные на сервере. */
 export interface StatusHistoryEntry {
   /** `CREATED`, `CAPTURED`, `REFUNDED` или `STATUS`. */
   type: string;
@@ -131,38 +118,32 @@ export interface StatusHistoryEntry {
   timestamp: Date;
   /** Только у списания и возврата. */
   amount?: number;
-  /** `ridByPmo` эквайера — весома в споре. */
+  /** Номер операции у эквайера, пригодится в споре. */
   acquirerReference?: string;
   note?: string;
 }
 
-/**
- * Только то, что отдаёт `TransactionResponse`: комиссии, канала, причины отмены и POS-полей
- * в системе нет, и выдуманных значений на их месте не подставлять (Р-48).
- */
+/** Только поля, которые отдаёт сервер; выдуманных не добавлять. */
 export interface Transaction {
   id: string;
   paymentLinkId?: string;
-  /** `createdAt`; не прислан — пусто, «сейчас» не подставлять. */
+  /** Нет даты — пусто, «сейчас» не подставлять. */
   timestamp?: Date;
   /** Имя плательщика; пусто — не записано. */
   customer: string;
   customerEmail: string;
   customerPhone?: string;
   amount: number;
-  /**
-   * Склиренная сумма DMS-холда; `undefined` у SMS и несписанных холдов. Потолок возврата задаёт
-   * она, а не `amount` (`PaymentLinkService.refundableBase`, P0-8).
-   */
+  /** Сколько списано по DMS; у SMS и несписанных холдов пусто. Вернуть можно не больше этой суммы, а не amount. */
   capturedAmount?: number;
   refundedAmount?: number;
   currency: string;
   status: TransactionStatus | null;
-  /** Исходная строка — показывается серым, когда `status === null`. */
+  /** Исходный статус, показываем его, когда status === null. */
   statusRaw?: string;
   paymentMethod: PaymentMethod | null;
   description: string;
-  // `merchantOrderId` нет намеренно: форма его не отправляет, у ссылок портала он пуст (Р-60).
+  // merchantOrderId здесь нет намеренно: у ссылок портала он пуст.
   cardLast4?: string;
   cardNumberMasked?: string;
   rrn?: string;
@@ -170,16 +151,16 @@ export interface Transaction {
   ridByMerchant?: string;
   providerOrderId?: string;
   terminalId?: number;
-  /** С операцией не приходит: из `GET /terminals/options` по `terminalId`; подпись — `utils/terminals.ts`. */
+  /** В операции его нет, берём из списка терминалов по terminalId. */
   terminalLogin?: string;
-  /** Номер терминала у провайдера (Р-96), оттуда же; в подписи идёт раньше логина. */
+  /** Номер терминала у провайдера, в подписи важнее логина. */
   terminalRid?: string;
   clientIp?: string;
   userAgent?: string;
-  /** Словами эквайера; только у FAILED с известной причиной (Р-24). */
+  /** Причина словами эквайера, только у FAILED. */
   failureReason?: string;
   statusHistory: StatusHistoryEntry[];
   terminalName?: string;
-  /** Только у одной операции (`GET /transactions/{id}`, `/status`); в списках не приходит. */
+  /** В списках не приходит, только у одной операции. */
   actions?: TransactionActions;
 }

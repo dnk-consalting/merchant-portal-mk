@@ -7,13 +7,13 @@ public record TerminalResponse(
         Integer id,
         String name,
         String login,
-        // Номер терминала у провайдера — им терминал подписан на экранах (Р-96); пусто — подпись логином.
+        // Номер терминала у провайдера, виден на экранах. Если пусто, терминал подписан логином.
         String terminalRid,
-        // Связан со справочником провайдера: название — провайдера, правкой не меняется (Р-67).
+        // Терминал из справочника провайдера: название оттуда, правкой не меняется.
         boolean providerLinked,
         String companyId,
         TerminalStatus status,
-        // Разрешены ли DMS-ссылки (Р-132).
+        // Разрешены ли DMS-ссылки.
         boolean dmsAllowed,
         String createdBy,
         Instant createdAt,

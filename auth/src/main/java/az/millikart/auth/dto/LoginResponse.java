@@ -2,11 +2,8 @@ package az.millikart.auth.dto;
 
 import java.util.List;
 
-// Ответ входа и refresh; сроки — в секундах. refreshToken одноразовый. sessionExpiresIn — до конца сессии, после
-// него /refresh отказывает (Р-140). Без токенов: passwordChangeRequired — пароль задан не владельцем, сессию даёт
-// /change-password (Р-100); mfaRequired — нужен код второго фактора по mfaToken, mfaSetupRequired — фактор ещё не
-// подключён (Р-141). backupCodes — резервные коды, только в ответе кода, подтвердившего подключение; backupCodesLeft —
-// сколько осталось, только после входа резервным кодом (Р-142).
+// Сроки в секундах, refreshToken одноразовый. Если нужна смена пароля или код второго фактора, токенов в ответе нет.
+// Резервные коды приходят один раз, при подключении фактора.
 public record LoginResponse(
         String token,
         long expiresIn,
@@ -40,7 +37,7 @@ public record LoginResponse(
                 passwordChangeRequired, mfaRequired, mfaSetupRequired, mfaToken, backupCodes, left);
     }
 
-    // Токены — секреты: сгенерированный toString напечатал бы их в любой лог.
+    // Токены не должны попасть в лог через toString.
     @Override
     public String toString() {
         return "LoginResponse[token=" + (token == null ? null : "***") + ", expiresIn=" + expiresIn

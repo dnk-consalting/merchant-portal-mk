@@ -9,8 +9,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-// По SQL провайдера, урезанному до нужного проверке (Р-94). left join и статусы без фильтра —
-// намеренно: отказ обязан отличать «логина нет» от «выключен».
+// left join без фильтра по статусам нарочно: отказ должен отличать «логина нет» от «выключен».
 @Repository
 public class TxpgProviderLoginSource implements ProviderLoginSource {
 

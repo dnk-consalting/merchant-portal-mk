@@ -27,17 +27,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-// Списки компаний и терминалов после P2-1 и облегчённая выдача терминалов Р-45. Интересный случай
-// здесь — две записи с одинаковым именем: именно на них ломается сортировка без уникального
-// довеска, и строка оказывается сразу на двух страницах или ни на одной.
-//
-// Сортировка строк в PostgreSQL зависит от локали базы, а H2 сравнивает побайтово: порядок
-// страниц и результат поиска через LIKE — ровно те вопросы, на которые эмуляция отвечает
-// за себя, а не за прод.
+// Страницы компаний и терминалов при одинаковых именах. Нужна PostgreSQL: у H2 другие сортировка и поиск.
 @PostgresIntegrationTest
 public class DirectoryListPaginationTest {
 
-    // MAX_PAGE_SIZE из контроллеров — общий потолок для всех постраничных списков.
+    // То же значение, что MAX_PAGE_SIZE в контроллерах.
     private static final int MAX_PAGE_SIZE = 200;
 
     @Autowired
@@ -60,7 +54,7 @@ public class DirectoryListPaginationTest {
     private String headTokenCompany1;
     private String employeeTokenCompany1;
 
-    // Р-131: сотрудник видит только назначенные терминалы; назначения ищутся по UUID пользователя из токена.
+    // userId должен быть UUID: по нему ищутся назначенные терминалы.
     private static final String EMPLOYEE_ID = "33333333-3333-3333-3333-333333333333";
 
     @Autowired
@@ -106,8 +100,6 @@ public class DirectoryListPaginationTest {
         return ids;
     }
 
-    // 3. Соседние страницы не пересекаются, а totalElements не врёт
-
     @Test
     public void companyPages_doNotOverlap_andTotalIsCorrect() throws Exception {
         for (int i = 0; i < 7; i++) {
@@ -152,11 +144,7 @@ public class DirectoryListPaginationTest {
         Assertions.assertEquals(5, seen.size(), "every terminal seen exactly once across the pages");
     }
 
-    // 4. Одинаковые имена не должны ни дублироваться между страницами, ни исчезать
-
-    // Две компании с одинаковым именем при size=1: при сортировке только по name БД вправе
-    // упорядочить пару по-своему на каждый запрос страницы, и одна вернётся дважды, а вторая ни
-    // разу. Довесок id делает порядок полным, поэтому каждая обязана прийти ровно по разу.
+    // При одинаковых именах нужна сортировка ещё и по id: иначе запись придёт дважды или ни разу.
     @Test
     public void companiesWithTheSameName_appearExactlyOnce_acrossPages() throws Exception {
         seedCompany("comp-a", "Duplicate Name LLC", "ACTIVE");
@@ -189,7 +177,7 @@ public class DirectoryListPaginationTest {
                 "no terminal may be returned twice or skipped: " + collected);
     }
 
-    // 5. Значения page/size вне диапазона приводятся, а не отвергаются
+    // Неверные page и size исправляются, а не дают ошибку.
 
     @Test
     public void sizeAboveCeiling_isClampedToCeiling() throws Exception {
@@ -229,7 +217,7 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$.size", is(1)));
     }
 
-    // Мягко удалённые компании не попадают ни на страницу, ни в счётчик
+    // Удалённых компаний нет ни на странице, ни в счётчике.
 
     @Test
     public void deletedCompanies_areAbsentFromContentAndTotal() throws Exception {
@@ -243,8 +231,6 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$.totalElements", is(1)))
                 .andExpect(jsonPath("$.content[0].id", is("comp-alive")));
     }
-
-    // 6. Правила ролей не сдвинулись
 
     @Test
     public void companyHead_isRefusedTheCompanyList_asBefore() throws Exception {
@@ -285,9 +271,7 @@ public class DirectoryListPaginationTest {
                 "a COMPANY_HEAD must not reach another company's terminals on any page");
     }
 
-    // P3-1: поиск серверный, поэтому видит дальше текущей страницы
-
-    // Запись лежит за первой страницей, но поиск обязан вернуть её на странице 0.
+    // Поиск находит запись не только с текущей страницы.
     @Test
     public void companySearch_findsARecordThatIsNotOnTheFirstPage() throws Exception {
         for (int i = 0; i < 25; i++) {
@@ -304,7 +288,7 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$.content[0].id", is("srch-22")));
     }
 
-    // Регистр не важен, а пустой search значит «без поиска», а не «ничего не нашлось».
+    // Поиск не зависит от регистра, пустой возвращает весь список.
     @Test
     public void companySearch_isCaseInsensitive_andBlankMeansNoFilter() throws Exception {
         seedCompany("comp-a", "MilliKart LLC", "ACTIVE");
@@ -324,8 +308,7 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$.totalElements", is(2)));
     }
 
-    // SEARCH-CASE: строку поиска понижала Java, колонку — PostgreSQL, и «İ» у них разная: «İlham» не находил
-    // ни компанию, ни терминал с этим словом. Обе стороны понижает база — совпадение при любой её локали.
+    // Поиск находит «İlham»: Java и PostgreSQL по-разному переводят «İ» в нижний регистр.
     @Test
     public void search_findsAzerbaijaniCapitals_inCompaniesAndTerminals() throws Exception {
         seedCompany("comp-az", "İlham Ticarət MMC", "ACTIVE");
@@ -346,8 +329,7 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$.content[0].id", is(700901)));
     }
 
-    // % не должен возвращать всю таблицу, а _ не должен работать как «любой символ»: «Parts» —
-    // ловушка, неэкранированный r_s поймал бы и её, поэтому её отсутствие и есть проверка.
+    // % и _ ищутся буквально: «Parts» по запросу r_s находиться не должен.
     @Test
     public void companySearch_percentAndUnderscore_areLiteral() throws Exception {
         seedCompany("comp-pct", "Discount 100% LLC", "ACTIVE");
@@ -384,7 +366,7 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$.totalElements", is(1)))
                 .andExpect(jsonPath("$.content[0].id", is(700022)));
 
-        // Id ищется как текст — именно так терминалы называют друг другу вслух.
+        // Терминал ищется и по номеру.
         mockMvc.perform(get("/api/v1/terminals")
                         .param("size", "10").param("search", "700022")
                         .header(HttpHeaders.AUTHORIZATION, adminToken))
@@ -393,8 +375,7 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$.content[0].id", is(700022)));
     }
 
-    // Имя компании — тоже поле поиска в списке терминалов; смысл в join: в самой строке терминала
-    // слова «Other» нет.
+    // Терминал находится и по названию компании.
     @Test
     public void terminalSearch_findsATerminalByCompanyNameAlone() throws Exception {
         seedCompany("comp-01", "MilliKart LLC", "ACTIVE");
@@ -410,7 +391,7 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$.content[0].id", is(700102)));
     }
 
-    // Скоуп по компании — условие запроса, и поиск не имеет права его расширять.
+    // Поиск не выходит за пределы своей компании.
     @Test
     public void terminalSearch_doesNotBypassTheCompanyScope() throws Exception {
         seedCompany("comp-01", "MilliKart LLC", "ACTIVE");
@@ -426,7 +407,7 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$.totalElements", is(0)));
     }
 
-    // То же правило буквальных wildcard на терминалах; «haus» — ловушка для неэкранированного h_u.
+    // То же для терминалов: «haus» по запросу h_u находиться не должен.
     @Test
     public void terminalSearch_percentAndUnderscore_areLiteral() throws Exception {
         seedCompany("comp-01", "MilliKart LLC", "ACTIVE");
@@ -458,11 +439,7 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$.content[0].id", is(700302)));
     }
 
-    // 7-9. Облегчённая выдача: /api/v1/terminals/options
-
-    // Заблокированные терминалы обязаны быть в ответе (Р-45): экран транзакций разрешает по этому
-    // списку имя терминала старого платежа, и снятый с обслуживания терминал должен сохранить имя
-    // в тех строках. Фильтрует форма ссылки, а не сервер.
+    // Заблокированные терминалы тоже в списке: по нему подписывают старые платежи.
     @Test
     public void options_includeBlockedTerminals() throws Exception {
         seedCompany("comp-01", "MilliKart LLC", "ACTIVE");
@@ -480,13 +457,7 @@ public class DirectoryListPaginationTest {
                 "a blocked terminal must still be offered to the caller: " + json);
     }
 
-    // Пароля терминала в TerminalOptionResponse нет вовсе. Проверка идёт по сырому телу, а не по
-    // разобранным полям: так поймается и поле, добавленное позже неаккуратным маппером.
-    //
-    // Логин с этой проверки снят намеренно: мерчант опознаёт терминал по логину, и фид подписывает
-    // им терминал на экранах платежей. Ворота у фида те же, что у постраничного GET
-    // /api/v1/terminals, который логин отдаёт и так, — видимости это не прибавляет. Пароля у терминала
-    // нет вовсе (Р-93), и поля с таким именем в фиде быть не должно.
+    // Пароля терминала в ответе нет. Смотрим весь текст ответа, чтобы поймать и новое поле.
     @Test
     public void options_carryTheTerminalLoginButNeverItsPassword() throws Exception {
         seedCompany("comp-01", "MilliKart LLC", "ACTIVE");
@@ -502,9 +473,9 @@ public class DirectoryListPaginationTest {
         JsonNode json = objectMapper.readTree(raw);
         Assertions.assertEquals(List.of("id", "name", "login", "terminalRid", "status", "companyId", "dmsAllowed"),
                 fieldNames(json.get(0)),
-                "seven fields, nothing else: terminalRid names the terminal on screens (Р-96), companyId lets the "
-                        + "admin pick an employee's terminals of its company (Р-131), dmsAllowed lets the link form "
-                        + "turn DMS off (Р-132)");
+                "seven fields, nothing else: terminalRid names the terminal on screens, companyId lets the "
+                        + "admin pick an employee's terminals of its company, dmsAllowed lets the link form "
+                        + "turn DMS off");
         Assertions.assertEquals("term_login_500701", json.get(0).get("login").asText(),
                 "the login is what names the terminal on the payment screens: " + raw);
     }
@@ -525,8 +496,7 @@ public class DirectoryListPaginationTest {
                 .andExpect(jsonPath("$[1].id", is(500801)));
     }
 
-    // COMPANY_EMPLOYEE читает терминалы: на этом селекторе строится форма создания ссылки. Только назначенные
-    // ему (Р-131) — иначе форма предлагала бы терминал, ссылку на котором бэкенд отклонит.
+    // Сотрудник получает только назначенные терминалы: на других ссылку ему не создать.
     @Test
     public void options_forCompanyEmployee_areAllowed_asTheFullListIs() throws Exception {
         seedCompany("comp-01", "MilliKart LLC", "ACTIVE");

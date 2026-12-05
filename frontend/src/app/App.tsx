@@ -6,7 +6,7 @@ import { AuthProvider } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { COLOR_MODE_STORAGE_KEY, theme } from './theme';
 
-// Общего состояния данных здесь не заводить: каждая страница грузит своё (AGENTS §9).
+// Общее состояние данных здесь не заводить: каждая страница грузит своё.
 function App() {
   return (
     <LanguageProvider>

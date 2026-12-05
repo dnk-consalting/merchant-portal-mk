@@ -11,9 +11,7 @@ import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// P3-Auth: предел неудачных входов на адрес, на часах, которыми управляет тест. Без Spring —
-// лимитер это счётчик и окно, а пакетный конструктор принимает Ticker именно затем, чтобы
-// "окно прошло" проверялось без sleep.
+// Время задаёт тест, поэтому ждать конца окна не нужно.
 class LoginRateLimiterTest {
 
     private static final Duration WINDOW = Duration.ofMinutes(15);
@@ -38,8 +36,7 @@ class LoginRateLimiterTest {
         assertTrue(refused.getRetryAfter().compareTo(WINDOW) <= 0, "Retry-After must not exceed the window");
     }
 
-    // Успех снимает с адреса только неудачи своего логина (Р-117): опечатки сотрудника офиса за одним NAT
-    // не запирают остальных, а перебор чужих логинов свой вход больше не обнуляет (RATE-LIMIT-RESET).
+    // Вход снимает с адреса только неудачи своего логина: иначе он скрывал бы перебор чужих.
     @Test
     @DisplayName("9. a successful login clears only its own failures from the address")
     void successClearsOnlyItsOwnFailures() {
@@ -90,7 +87,7 @@ class LoginRateLimiterTest {
         assertDoesNotThrow(() -> attempt(limiter, "198.51.100.4"));
     }
 
-    // Аварийный выход для локальной отладки — и ничего больше; см. комментарий в yaml.
+    // Отключение лимита — только для локальной отладки.
     @Test
     @DisplayName("12. disabled: nothing is counted and nothing is refused")
     void disabledLimiterRefusesNothing() {
@@ -114,8 +111,7 @@ class LoginRateLimiterTest {
         assertThrows(IllegalStateException.class, () -> new LoginRateLimiter(true, 3, null, new FakeTicker()));
     }
 
-    // LOGIN-POOL (Р-118): проверка читала счётчик, и залп параллельных попыток проходил её целиком — каждая
-    // доходила до BCrypt. Теперь идущая попытка держит место в лимите адреса до своего конца.
+    // Залп одновременных попыток не проходит мимо лимита: идущая попытка уже занимает место.
     @Test
     @DisplayName("13. running attempts take up the address allowance until they end")
     void runningAttemptsReserveTheAllowance() {
@@ -134,8 +130,7 @@ class LoginRateLimiterTest {
         assertDoesNotThrow(() -> limiter.begin(IP, "one-more@millikart.az").close());
     }
 
-    // LOGIN-POOL (Р-118): вторая попытка в тот же логин ждала первую на FOR UPDATE, держа соединение пула, и
-    // залп в один логин клал вход всем. Пока идёт первая, вторая получает отказ сразу — с любого адреса.
+    // Вторая попытка в тот же логин сразу получает отказ: ожидая первую, она держала бы соединение с базой.
     @Test
     @DisplayName("14. a login with an attempt running refuses a second one at once")
     void aSecondAttemptOnTheSameLoginIsRefusedWhileTheFirstRuns() {
@@ -158,7 +153,7 @@ class LoginRateLimiterTest {
         return new LoginRateLimiter(enabled, MAX_FAILURES, WINDOW, ticker);
     }
 
-    // Caffeine читает время через Ticker; этот двигается только когда скажет тест.
+    // Часы, которые двигает только тест.
     private static final class FakeTicker implements Ticker {
 
         private long nanos;

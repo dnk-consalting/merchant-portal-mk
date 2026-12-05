@@ -42,23 +42,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-// P1-12: refresh и отзыв одной семьи могут идти в один момент — logout против refresh, админ
-// блокирует пользователя посреди refresh. Кто коммитит вторым, обязан увидеть работу первого:
-// иначе logout или block отчитаются об успехе, а живой токен уцелеет. Оба сценария идут через
-// сервисы мимо MockMvc: SpyBean держит refresh в find или issue. Без Transactional — нужны коммиты.
-//
-// На настоящей PostgreSQL, а не на H2, и здесь это существенно: весь тест про то, что второй
-// коммит видит работу первого, то есть про блокировки и изоляцию. У H2 они свои, и на ней тест
-// подтверждал бы, что код не виснет, а не что гонка закрыта той СУБД, которая стоит в проде.
+// Выход или блокировка во время обновления не должны оставить живой токен. Нужна PostgreSQL: у H2 свои блокировки.
 @PostgresIntegrationTest
 class RefreshTokenConcurrencyTest {
 
     private static final String EMAIL = "race@comp01.com";
     private static final String PASSWORD = "RacePassword123!";
-    // Лимитер считает по адресу, а эти тесты логинятся многократно — даём им отдельный.
+    // Отдельный адрес: тесты входят много раз и исчерпали бы лимит.
     private static final String CLIENT_IP = "198.51.100.60";
 
-    // Достаточно долго, чтобы второй поток заведомо стоял в блокировке, пока первый удержан.
+    // Чтобы второй поток точно успел встать в ожидание.
     private static final long HOLD_MILLIS = 300;
 
     @Autowired
@@ -110,8 +103,7 @@ class RefreshTokenConcurrencyTest {
     void refresh_whenFamilyRevokedAfterItWasRead_isRefusedAndIssuesNothing() throws Exception {
         String token = authService.login(new LoginRequest(EMAIL, PASSWORD), CLIENT_IP).refreshToken();
 
-        // Держим refresh сразу после шага 1 (токен прочитан, revoked_at = NULL в памяти) и до
-        // коммита logout. Держится только поток refresh; find() потока logout проходит свободно.
+        // Обновление прочитало живой токен и ждёт, пока выход закоммитится.
         CountDownLatch tokenRead = new CountDownLatch(1);
         CountDownLatch logoutDone = new CountDownLatch(1);
         AtomicReference<Thread> refreshThread = new AtomicReference<>();
@@ -135,7 +127,7 @@ class RefreshTokenConcurrencyTest {
         });
 
         assertTrue(tokenRead.await(5, TimeUnit.SECONDS), "refresh did not reach its read in time");
-        authService.logout(new LogoutRequest(token));   // commits: family revoked
+        authService.logout(new LogoutRequest(token));   // Здесь выход коммитится, токены погашены.
         logoutDone.countDown();
 
         Throwable outcome = refreshOutcome.get(10, TimeUnit.SECONDS);
@@ -153,10 +145,7 @@ class RefreshTokenConcurrencyTest {
     void logout_whileRefreshIsCommitting_revokesTheSuccessorAsWell() throws Exception {
         String token = authService.login(new LoginRequest(EMAIL, PASSWORD), CLIENT_IP).refreshToken();
 
-        // Держим refresh внутри шага 6: markRotatedIfLive уже взял блокировку строки, преемник ещё
-        // не вставлен. Начатый сейчас logout обязан встать на этой блокировке (revokeFamily берёт
-        // SELECT ... FOR UPDATE по семье до массового UPDATE) и, освободившись, отозвать преемника,
-        // которого до того видеть не мог.
+        // Обновление держит замок строки, новый токен ещё не записан. Выход должен дождаться и погасить и его.
         CountDownLatch rowLocked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         doAnswer(invocation -> {
@@ -169,8 +158,7 @@ class RefreshTokenConcurrencyTest {
         assertTrue(rowLocked.await(5, TimeUnit.SECONDS), "refresh did not reach issue() in time");
 
         Future<?> logoutOutcome = pool.submit(() -> authService.logout(new LogoutRequest(token)));
-        // Logout сейчас стоит на блокировке строки; держим его там столько, чтобы "он дождался"
-        // было единственной причиной того, что он увидел преемника. (Таймаут блокировки H2 — 1 с.)
+        // Держим выход на замке: увидеть новый токен он может, только дождавшись.
         Thread.sleep(HOLD_MILLIS);
         assertFalse(logoutOutcome.isDone(), "logout must wait for the in-flight refresh, not overtake it");
         release.countDown();
@@ -188,14 +176,13 @@ class RefreshTokenConcurrencyTest {
                 "the successor minted during the race must be dead after the logout");
     }
 
-    // Блокировка — те же две очерёдности, что у logout, но отзыв идёт по всем семьям пользователя
-    // (revokeAllForUser), а refresh к этому моменту уже прочитал статус ACTIVE.
+    // Те же две гонки, но с блокировкой пользователя: она гасит все его сессии.
     @Test
     @DisplayName("block committed after the refresh checked the status: the refresh is refused, nothing new is issued")
     void refresh_whenUserBlockedAfterTheStatusCheck_isRefusedAndIssuesNothing() throws Exception {
         String token = authService.login(new LoginRequest(EMAIL, PASSWORD), CLIENT_IP).refreshToken();
 
-        // Держим refresh перед ротацией: статус прочитан как ACTIVE, блокировок строк ещё нет.
+        // Обновление прочитало статус ACTIVE, но замка ещё не взяло.
         CountDownLatch statusChecked = new CountDownLatch(1);
         CountDownLatch blockDone = new CountDownLatch(1);
         doAnswer(invocation -> {
@@ -214,7 +201,7 @@ class RefreshTokenConcurrencyTest {
         });
 
         assertTrue(statusChecked.await(5, TimeUnit.SECONDS), "refresh did not reach its rotation in time");
-        block();   // commits: BLOCKED, every token of the user revoked
+        block();   // Здесь блокировка коммитится, все токены пользователя погашены.
         blockDone.countDown();
 
         Throwable outcome = refreshOutcome.get(10, TimeUnit.SECONDS);
@@ -232,7 +219,7 @@ class RefreshTokenConcurrencyTest {
     void blocking_whileRefreshIsCommitting_revokesTheSuccessorAsWell() throws Exception {
         String token = authService.login(new LoginRequest(EMAIL, PASSWORD), CLIENT_IP).refreshToken();
 
-        // Как во втором тесте logout: refresh внутри issue(), строка токена под его блокировкой.
+        // Обновление держит замок строки, новый токен ещё не записан.
         CountDownLatch rowLocked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         doAnswer(invocation -> {
@@ -280,7 +267,7 @@ class RefreshTokenConcurrencyTest {
                 "the failed rotation must leave the revocation in place");
     }
 
-    // Блокировка администратором через сервис, как её делает PATCH /users/{id}.
+    // Блокировка через сервис, как в PATCH /users/{id}.
     private void block() {
         userService.updateUser(userId, new UpdateUserRequest(null, null, null, "BLOCKED", null, null, null),
                 new UserPrincipal(UUID.randomUUID().toString(), "admin@millikart.az", "SYSTEM_ADMIN", null));

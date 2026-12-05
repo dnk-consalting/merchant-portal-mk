@@ -50,7 +50,7 @@ public class TerminalService {
     private static final Set<Role> TERMINAL_WRITE_ROLES =
             EnumSet.of(Role.SYSTEM_ADMIN, Role.COMPANY_HEAD, Role.COMPANY_MANAGER);
 
-    // entityId отказа в заведении: номер терминалу выдаётся только при сохранении (Р-81).
+    // Для отказа в заведении: номера у терминала ещё нет.
     private static final String NEW_TERMINAL = "NEW";
 
     private final TerminalRepository terminalRepository;
@@ -62,7 +62,7 @@ public class TerminalService {
     private final ApplicationEventPublisher eventPublisher;
     private final EmployeeTerminalRepository employeeTerminals;
 
-    // Несуществующий терминал: при restricted = false до него не доходит, но параметр связывается.
+    // Несуществующий номер: список передаётся в запрос, даже когда не нужен.
     private static final List<Integer> NO_TERMINAL_FILTER = List.of(Integer.MIN_VALUE);
 
     public TerminalService(TerminalRepository terminalRepository,
@@ -83,7 +83,7 @@ public class TerminalService {
         this.employeeTerminals = employeeTerminals;
     }
 
-    // Заводит только SYSTEM_ADMIN и только выбором из справочника провайдера (Р-80, Р-93).
+    // Только SYSTEM_ADMIN и только из справочника провайдера.
     @Transactional
     public TerminalResponse createTerminal(CreateTerminalRequest request, UserPrincipal principal) {
         String actorUsername = UserPrincipal.getUsername(principal);
@@ -103,13 +103,12 @@ public class TerminalService {
 
         Company company = liveCompany(request.companyId());
 
-        // Один терминал провайдера — одна наша компания: общий мерчант двух логинов достаётся
-        // первой заведшей (Р-67, Р-96).
+        // Один терминал провайдера — одна наша компания: кто первым завёл, того и терминал.
         terminalRepository.findByMerchantRid(merchantRid).ifPresent(existing -> {
             throw new BusinessException("Provider terminal " + merchantRid
                     + " is already linked to terminal " + existing.getId());
         });
-        // Название и логин — только от провайдера: введённые руками разойдутся с ним (Р-67).
+        // Название и логин — только от провайдера: введённые руками разойдутся с ним.
         ProviderTerminalStatusRepository.ProviderTerminalRow row = providerTerminals
                 .findByRid(merchantRid)
                 .orElseThrow(() -> new BusinessException(
@@ -119,7 +118,7 @@ public class TerminalService {
             throw new BusinessException("Provider terminal " + merchantRid
                     + " has no name, login or terminal number in the synchronised list");
         }
-        // Выключенный у провайдера платежей не примет; форма его и не предлагает — это для прямого API (Р-103).
+        // Выключенный у провайдера платежей не примет. Форма его не предлагает, проверка — для прямых запросов к API.
         if (!row.active()) {
             throw new BusinessException("Provider terminal " + merchantRid + " is not active at the provider");
         }
@@ -128,7 +127,7 @@ public class TerminalService {
                     + " does not belong to the multimerchant login of company " + company.getId());
         }
 
-        // Номер берётся последним, когда все проверки пройдены: отказ не должен тратить номера.
+        // Номер берём последним, чтобы отказ его не тратил.
         Terminal terminal = Terminal.builder()
                 .id(Math.toIntExact(terminalRepository.nextId()))
                 .name(row.title())
@@ -156,8 +155,8 @@ public class TerminalService {
         return mapToResponse(terminal);
     }
 
-    // Сортировка кончается id: иначе терминалы с равным именем прыгают между страницами (P2-1).
-    // Скоуп компании — условие того же запроса: поиск чужой терминал не находит (P3-1).
+    // Сортировка заканчивается id, иначе терминалы с равным именем прыгают между страницами. Компания — в том же
+    // запросе: поиск не найдёт чужой терминал.
     @Transactional(readOnly = true)
     public PagedResponse<TerminalResponse> listTerminals(Pageable pageable, UserPrincipal principal,
                                                          String search) {
@@ -177,8 +176,7 @@ public class TerminalService {
                 .collect(Collectors.toList()));
     }
 
-    // Заблокированные отдаются намеренно, фильтрует потребитель (Р-45): форме ссылки нужны ACTIVE,
-    // экранам платежей — все, иначе старый платёж теряет подпись терминала.
+    // Заблокированные отдаём нарочно: без них старые платежи остались бы без подписи терминала.
     @Transactional(readOnly = true)
     public List<TerminalOptionResponse> listTerminalOptions(UserPrincipal principal) {
         List<Terminal> terminals;
@@ -198,7 +196,6 @@ public class TerminalService {
                 .collect(Collectors.toList());
     }
 
-    // Варианты для формы заведения терминала (Р-96).
     @Transactional(readOnly = true)
     public List<ProviderTerminalOption> listProviderTerminals(String companyId, UserPrincipal principal) {
         if (UserPrincipal.getRole(principal) != Role.SYSTEM_ADMIN) {
@@ -222,15 +219,14 @@ public class TerminalService {
                 .toList();
     }
 
-    // Удалённая компания — как несуществующая: список компаний её не показывает (Р-103, Р-107).
+    // Удалённая компания — как несуществующая.
     private Company liveCompany(String companyId) {
         return companyRepository.findById(companyId)
                 .filter(found -> !CompanyService.STATUS_DELETED.equals(found.getStatus()))
                 .orElseThrow(() -> new BusinessException("Company with ID '" + companyId + "' not found"));
     }
 
-    // Только мерчанты логина компании: иначе она ходила бы к провайдеру своими кредами за чужого
-    // мерчанта (Р-96).
+    // Только мерчанты логина компании: иначе она ходила бы к провайдеру за чужого мерчанта.
     private Set<String> merchantsOfCompanyLogin(Company company) {
         String providerLogin = company.getProviderLogin();
         if (providerLogin == null || !providerLogin.startsWith(CompanyService.MULTI_MERCHANT_PREFIX)) {
@@ -239,7 +235,7 @@ public class TerminalService {
         return providerLogins.activeMerchantRidsOf(providerLogin.substring(CompanyService.MULTI_MERCHANT_PREFIX.length()));
     }
 
-    // Р-131: терминалы, видимые сотруднику, — назначенные ему из его компании; null — роль видит всю компанию.
+    // Терминалы, назначенные сотруднику в его компании; null — роль видит всю компанию.
     private Set<Integer> employeeScope(UserPrincipal principal, String companyId) {
         if (UserPrincipal.getRole(principal) != Role.COMPANY_EMPLOYEE) {
             return null;
@@ -247,7 +243,7 @@ public class TerminalService {
         return employeeTerminals.assignedTerminalIds(UserPrincipal.getUserId(principal), companyId);
     }
 
-    // Возвращает не только флаг: роль без права на список получает отказ прямо здесь.
+    // Не только проверка: роль без права на список получает отказ здесь.
     private boolean isGlobalReader(UserPrincipal principal) {
         Role actorRole = UserPrincipal.getRole(principal);
         if (actorRole == Role.SYSTEM_ADMIN || actorRole == Role.AUDITOR) {
@@ -284,7 +280,7 @@ public class TerminalService {
         validateReadAccessToCompany(terminal.getCompanyId(), principal, String.valueOf(id));
         Set<Integer> assigned = employeeScope(principal, terminal.getCompanyId());
         if (assigned != null && !assigned.contains(terminal.getId())) {
-            // Терминал своей компании, но не назначенный — отказ с компанией актора, её руководитель его увидит.
+            // Терминал не назначен сотруднику: отказ пишем с его компанией, чтобы руководитель его увидел.
             auditLogService.logDenied(AuditEntity.TERMINAL, String.valueOf(id), AuditAction.READ,
                     UserPrincipal.getUsername(principal), UserPrincipal.getCompanyId(principal),
                     "Denied: employee attempted to read terminal " + id + " not assigned to it");
@@ -306,8 +302,7 @@ public class TerminalService {
 
         StringBuilder changes = new StringBuilder();
         if (request.name() != null && !request.name().isBlank() && !request.name().equals(terminal.getName())) {
-            // Название терминала из справочника — провайдера (Р-67): сверка вернула бы его через 15 минут, и
-            // API согласился бы на правку, которая не удержится (TERMINAL-RENAME).
+            // Название — от провайдера: ручную правку сверка вернула бы через 15 минут.
             if (terminal.getMerchantRid() != null) {
                 throw new BusinessException("Terminal " + id + " takes its name from the provider directory; "
                         + "rename it at the provider");
@@ -315,31 +310,30 @@ public class TerminalService {
             changes.append("Name changed from '").append(terminal.getName()).append("' to '").append(request.name()).append("'. ");
             terminal.setName(request.name());
         }
-        // Та же компания — не перенос: PATCH объектом целиком по терминалу удалённой компании иначе падал
-        // бы на её проверке (Р-107) и не блокировал терминал.
+        // Та же компания — не перенос: иначе терминал удалённой компании нельзя было бы заблокировать.
         if (request.companyId() != null && !request.companyId().isBlank()
                 && !request.companyId().equals(terminal.getCompanyId())) {
             validateWriteAccessToCompany(request.companyId(), principal,
                     String.valueOf(id), AuditAction.UPDATE,
                     "move terminal " + id + " to company " + request.companyId());
             Company target = liveCompany(request.companyId());
-            // Как при заведении: иначе ссылки ушли бы к провайдеру с кредами компании, чей логин
-            // этого мерчанта не знает, а выписка его платежей осталась бы у прежней (Р-96, Р-97).
+            // Иначе ссылки ушли бы к провайдеру с логином, который этого мерчанта не знает, а платежи остались бы в
+            // выписке прежней компании.
             if (terminal.getMerchantRid() == null || !merchantsOfCompanyLogin(target).contains(terminal.getMerchantRid())) {
                 throw new BusinessException("Terminal " + id + " cannot be moved to company " + target.getId()
                         + ": its provider merchant is not linked to the multimerchant login of that company");
             }
             changes.append("CompanyId changed from '").append(terminal.getCompanyId()).append("' to '").append(request.companyId()).append("'. ");
             terminal.setCompanyId(request.companyId());
-            // Сотрудникам прежней компании терминал больше не принадлежит (Р-131).
+            // Сотрудникам прежней компании терминал больше не принадлежит.
             int dropped = employeeTerminals.dropAssignmentsOf(terminal.getId());
             if (dropped > 0) {
                 changes.append("Unassigned from ").append(dropped).append(" employee(s) of the previous company. ");
             }
         }
 
-        // DMS разрешает и запрещает только SYSTEM_ADMIN (Р-132): это возможность терминала у провайдера, а не
-        // настройка компании. Уже созданные DMS-ссылки запрет не трогает.
+        // DMS меняет только SYSTEM_ADMIN: это возможность терминала у провайдера. Уже созданные DMS-ссылки запрет не
+        // трогает.
         if (request.dmsAllowed() != null && request.dmsAllowed() != terminal.isDmsAllowed()) {
             if (UserPrincipal.getRole(principal) != Role.SYSTEM_ADMIN) {
                 auditLogService.logDenied(AuditEntity.TERMINAL, String.valueOf(id), AuditAction.UPDATE, actorUsername,
@@ -352,12 +346,11 @@ public class TerminalService {
             terminal.setDmsAllowed(request.dmsAllowed());
         }
 
-        // Статус — последним: только его правка трогает ссылки. Тот же статус — не изменение, иначе
-        // PATCH с объектом целиком переприостанавливал бы ссылки на каждом сохранении.
+        // Статус — последним: он меняет и ссылки. Тот же статус — не изменение, иначе каждое сохранение снова
+        // приостанавливало бы ссылки.
         String statusChange = null;
         if (request.status() != null && request.status() != terminal.getStatus()) {
-            // Выключенный синхронизацией включает только она (Р-66): у провайдера он снят с
-            // обслуживания, и включение подняло бы ссылки, по которым платёж всё равно не пройдёт.
+            // Выключенный сверкой включает только она: у провайдера он не работает, и платежи по ссылкам не прошли бы.
             if (request.status() == TerminalStatus.ACTIVE
                     && terminal.getStatus() == TerminalStatus.BLOCKED
                     && terminal.getStatusSource() == TerminalStatusSource.PROVIDER) {
@@ -369,12 +362,12 @@ public class TerminalService {
                         + "and will be unblocked automatically once the provider brings it back");
             }
             statusChange = applyStatusChange(terminal, request.status());
-            // Ручную блокировку сверка не снимает (Р-66).
+            // Ручную блокировку сверка не снимает.
             terminal.setStatusSource(TerminalStatusSource.MANUAL);
             changes.append(statusChange).append(". ");
         }
 
-        // PATCH без настоящих изменений — не событие: ни записи в журнале, ни updated_by (Р-108).
+        // Если ничего не изменилось, не пишем ни журнал, ни updated_by.
         if (changes.isEmpty()) {
             return mapToResponse(terminal);
         }
@@ -391,8 +384,7 @@ public class TerminalService {
                 changes.toString()
         ));
 
-        // Отдельная запись BLOCK/UNBLOCK — единственный след массовой правки платёжных ссылок,
-        // число затронутых обязано быть в ней.
+        // Отдельная запись — единственный след массовой правки ссылок, число затронутых в ней обязательно.
         if (statusChange != null) {
             eventPublisher.publishEvent(AuditEvent.of(
                     AuditEntity.TERMINAL,
@@ -407,8 +399,7 @@ public class TerminalService {
         return mapToResponse(terminal);
     }
 
-    // Ссылки меняются в той же транзакции: сбой на них откатывает и блокировку, а заблокированного
-    // терминала с оплачиваемыми ссылками не бывает ни мгновения (Р-39, Р-40).
+    // Ссылки меняем в той же транзакции: заблокированный терминал с живыми ссылками недопустим.
     private String applyStatusChange(Terminal terminal, TerminalStatus target) {
         Integer terminalId = terminal.getId();
         terminal.setStatus(target);
@@ -419,7 +410,7 @@ public class TerminalService {
             return "Blocked terminal " + terminalId + ", suspended " + suspended + " links";
         }
 
-        // Истёкшие за время блокировки — в EXPIRED, а не в ACTIVE (Р-40).
+        // Истёкшие за время блокировки — в EXPIRED, а не в ACTIVE.
         Instant now = Instant.now();
         int resumed = paymentLinkStatusRepository.resumeSuspendedLinks(terminalId, now);
         int expired = paymentLinkStatusRepository.expireSuspendedLinks(terminalId, now);
@@ -433,11 +424,11 @@ public class TerminalService {
         if (actorRole == Role.SYSTEM_ADMIN || actorRole == Role.AUDITOR) {
             return;
         }
-        // Нераспознанной роли — отказ и в своей компании, как в списке (AGENTS §6, NULL-ROLE-READ).
+        // Незнакомой роли отказываем и в своей компании.
         if (actorRole != null && targetCompanyId != null && targetCompanyId.equals(actorCompanyId)) {
             return;
         }
-        // Отказ пишется с компанией актора, а не цели (Р-104).
+        // Отказ пишется с компанией того, кто пытался, а не той, к которой он обращался.
         auditLogService.logDenied(AuditEntity.TERMINAL, entityId, AuditAction.READ,
                 UserPrincipal.getUsername(principal), actorCompanyId,
                 "Denied: role " + UserPrincipal.getRawRole(principal) + " of company " + actorCompanyId
@@ -449,8 +440,7 @@ public class TerminalService {
                                               String entityId, String action, String attempt) {
         Role actorRole = UserPrincipal.getRole(principal);
         String actorCompanyId = UserPrincipal.getCompanyId(principal);
-        // Роль проверяется до companyId: иначе COMPANY_EMPLOYEE и нераспознанная роль правили бы
-        // терминалы своей компании (P1-15).
+        // Роль проверять до companyId: иначе сотрудник и незнакомая роль смогут править терминалы своей компании.
         boolean allowed;
         if (actorRole == Role.AUDITOR || actorRole == null || !TERMINAL_WRITE_ROLES.contains(actorRole)) {
             allowed = false;

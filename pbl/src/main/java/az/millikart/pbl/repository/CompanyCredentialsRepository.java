@@ -5,8 +5,7 @@ import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-// Креды компании из общей таблицы companies (Р-93): строки пишет directory, pbl только читает —
-// поэтому запрос, а не сущность.
+// Таблицу пишет directory, здесь только чтение.
 @Repository
 public class CompanyCredentialsRepository {
 
@@ -16,7 +15,7 @@ public class CompanyCredentialsRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    // Пароль — шифротекст CredentialCipher. Пусто у компаний, заведённых до Р-93.
+    // Пароль зашифрован. У старых компаний поля бывают пустыми.
     public record StoredCredentials(String login, String encryptedPassword) {
 
         @Override

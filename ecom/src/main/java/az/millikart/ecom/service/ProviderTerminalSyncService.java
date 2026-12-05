@@ -17,8 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// Чужой сбой не должен выключить наши терминалы: неудачный и пустой опрос не применяются, терминал
-// гасится только после missingRunsBeforeDisable пропаданий подряд (Р-66).
+// Сбой провайдера не должен выключать наши терминалы: неудачный и пустой опрос не применяем, гасим после нескольких
+// пропаданий подряд.
 @Service
 public class ProviderTerminalSyncService {
 
@@ -29,8 +29,7 @@ public class ProviderTerminalSyncService {
     private final TxpgProperties properties;
     private final TransactionTemplate transactionTemplate;
     private final SkippedSyncRuns skippedRuns = new SkippedSyncRuns(log, "Provider terminal sync");
-    // Мерчанты, о неоднозначности которых уже сказано: WARN при появлении, INFO при исчезновении, повтор
-    // каждый проход не пишется (ECOM-SYNC-LOG, Р-98). Память процесса, под замком sync().
+    // О каких неоднозначных мерчантах уже написали в лог, чтобы не повторяться. Менять только под замком sync().
     private Set<String> reportedAmbiguous = Set.of();
 
     public ProviderTerminalSyncService(ProviderTerminalSource source,
@@ -43,7 +42,7 @@ public class ProviderTerminalSyncService {
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    // ambiguous — мерчанты, пришедшие несколькими разными строками: не обновлены, но и не погашены.
+    // ambiguous — мерчанты с несколькими разными строками: не обновлены, но и не погашены.
     public record SyncOutcome(boolean applied, int seen, int ambiguous, int disabled, String skippedBecause) {
 
         public static SyncOutcome skipped(String reason) {
@@ -51,8 +50,8 @@ public class ProviderTerminalSyncService {
         }
     }
 
-    // Проходы — по одному, замок до коммита: два разом вставляли один и тот же новый терминал, и второй
-    // падал на первичном ключе (ECOM-SYNC-RACE, Р-119). Поэтому транзакция внутри, а не @Transactional.
+    // Проходы — по одному, замок до коммита: два сразу вставят один терминал, и второй упадёт. Поэтому @Transactional
+    // на метод не ставить.
     public synchronized SyncOutcome sync() {
         List<ProviderTerminalSource.ProviderTerminalRow> rows;
         try {
@@ -65,8 +64,7 @@ public class ProviderTerminalSyncService {
             return SyncOutcome.skipped(reason);
         }
 
-        // У работающего эквайринга не бывает нуля терминалов: пустой ответ — оборванная выборка
-        // или сменившийся фильтр, и действовать по нему значит остановить приём платежей всем.
+        // Пустой ответ — это сбой. Применить его — значит остановить приём платежей всем.
         if (rows == null || rows.isEmpty()) {
             if (skippedRuns.isNew("empty response", "empty response")) {
                 log.error("Provider terminal sync skipped: the gateway returned no terminals at all. "
@@ -91,8 +89,7 @@ public class ProviderTerminalSyncService {
     }
 
     private SyncOutcome apply(List<ProviderTerminalSource.ProviderTerminalRow> rows, Set<String> ambiguousNow) {
-        // Одна строка на мерчанта (Р-67, Р-79). Одинаковые строки — это одна (например, две строки
-        // terminalpmo у терминала); разные логины или названия у одного мерчанта сопоставить не с чем.
+        // Одинаковые строки мерчанта считаем одной. Если логины или названия разные, непонятно, какая наша.
         Map<String, Set<ProviderTerminalSource.ProviderTerminalRow>> byRid = new LinkedHashMap<>();
         for (ProviderTerminalSource.ProviderTerminalRow row : rows) {
             if (row.rid() == null || row.rid().isBlank()) {
@@ -124,8 +121,7 @@ public class ProviderTerminalSyncService {
                         .firstSeenAt(now)
                         .build();
             }
-            // Логин, название и номер — всегда провайдера; в terminals их переносит сверка directory
-            // (Р-67, Р-96).
+            // Логин, название и номер всегда берём у провайдера.
             terminal.setTitle(row.title());
             terminal.setLogin(row.login());
             terminal.setTerminalRid(row.terminalRid());
@@ -136,7 +132,7 @@ public class ProviderTerminalSyncService {
             repository.save(terminal);
         }
 
-        // Всё, что осталось в known, в этой выгрузке не пришло.
+        // Здесь остались те, кто не пришёл в этой выгрузке.
         int disabled = 0;
         int threshold = properties.getMissingRunsBeforeDisable();
         for (ProviderTerminal missing : known.values()) {
@@ -160,8 +156,8 @@ public class ProviderTerminalSyncService {
         return new SyncOutcome(true, seen, ambiguous, disabled, null);
     }
 
-    // Мерчант у провайдера есть, так что гасить его нельзя; но какой из логинов наш — неизвестно,
-    // поэтому ни логин, ни название, ни флаг активности не трогаются, а новый не заводится вовсе.
+    // Мерчант у провайдера есть, гасить нельзя. Но какой логин наш, неизвестно, поэтому ничего не меняем и новый не
+    // заводим.
     private void keepAliveWithoutUpdating(String rid, int variants, ProviderTerminal terminal, Instant now) {
         if (!reportedAmbiguous.contains(rid)) {
             log.warn("Provider returned {} different rows for merchant {}; it is not updated until they become one. "

@@ -12,8 +12,7 @@ public record RefundRequest(
         @DecimalMin(value = "0.0", inclusive = false, message = "amount must be positive")
         BigDecimal amount,
 
-        // Необязательная причина — в запись журнала REFUND, для разбора спора (Р-126). Эквайеру не уходит: в
-        // exec-tran такого поля нет.
+        // Причина для журнала; эквайеру не отправляется.
         @Size(max = 255, message = "reason must be at most 255 characters")
         String reason
 ) {

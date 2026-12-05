@@ -7,8 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Телефон клиента — только азербайджанский (Р-96): провайдер ждёт его как {"cc": "994", "subscriber": "…"}.
-// Форма и API принимают привычные записи номера; всё прочее — отказ, а не догадка о коде страны.
+// Принимаем только азербайджанские номера: код страны не угадываем.
 class CustomerPhoneTest {
 
     @ParameterizedTest

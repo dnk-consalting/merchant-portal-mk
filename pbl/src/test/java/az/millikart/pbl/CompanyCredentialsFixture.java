@@ -3,8 +3,7 @@ package az.millikart.pbl;
 import az.millikart.common.security.CredentialCipher;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// Компания с кредами к провайдеру. К провайдеру pbl ходит от имени компании терминала, и без кредов
-// отказывает до обращения к нему (Р-93) — поэтому каждый тест, доходящий до провайдера, заводит их.
+// Без логина и пароля компании pbl к провайдеру не обращается.
 public final class CompanyCredentialsFixture {
 
     private CompanyCredentialsFixture() {

@@ -4,8 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
-// Код второго фактора по шагу входа (Р-141): 6 цифр из приложения или резервный код XXXX-XXXX (Р-142); принятый
-// код выдаёт сессию.
+// Код — 6 цифр из приложения или резервный XXXX-XXXX.
 public record MfaVerifyRequest(
         @NotBlank(message = "Sign-in step token is required")
         @Size(max = 128, message = "Sign-in step token is malformed")

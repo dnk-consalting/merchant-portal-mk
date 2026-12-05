@@ -3,8 +3,7 @@ package az.millikart.auth.security;
 import java.security.SecureRandom;
 import java.util.Locale;
 
-// Формат резервного кода второго фактора (Р-142): 8 знаков XXXX-XXXX из алфавита без похожих на вид (0/O,
-// 1/I/L) — код переписывают с бумаги. 31^8 ≈ 2^40. Вводят как угодно: регистр, дефис и пробелы не важны.
+// Без похожих знаков (0/O, 1/I/L): код переписывают с бумаги. При вводе регистр, дефис и пробелы не важны.
 public final class BackupCodes {
 
     public static final int COUNT = 10;
@@ -15,7 +14,6 @@ public final class BackupCodes {
     private BackupCodes() {
     }
 
-    // Как показывается пользователю: XXXX-XXXX.
     public static String generate(SecureRandom random) {
         StringBuilder code = new StringBuilder(LENGTH + 1);
         for (int i = 0; i < LENGTH; i++) {
@@ -27,7 +25,7 @@ public final class BackupCodes {
         return code.toString();
     }
 
-    // Как хэшируется и сверяется: 8 знаков алфавита без дефиса. null — ввод не резервный код.
+    // null — это не резервный код.
     public static String normalize(String input) {
         if (input == null) {
             return null;

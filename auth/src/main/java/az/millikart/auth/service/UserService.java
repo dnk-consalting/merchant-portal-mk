@@ -51,11 +51,10 @@ public class UserService {
     private static final String STATUS_DELETED = "DELETED";
     private static final String STATUS_BLOCKED = "BLOCKED";
 
-    // Роли, которые выдаёт и правит руководитель (project_docs/modules/auth.md §4.2). AUDITOR и
-    // SYSTEM_ADMIN глобальны: их выдача или смена пароля такой учётке открыла бы ему все компании.
+    // AUDITOR и SYSTEM_ADMIN сюда не добавлять: руководитель получил бы доступ ко всем компаниям.
     private static final Set<Role> HEAD_MANAGED_ROLES = EnumSet.of(Role.COMPANY_MANAGER, Role.COMPANY_EMPLOYEE);
 
-    // Роли только внутри компании: без companyId у них нет ни одного терминала (Р-90).
+    // Без компании у этих ролей нет ни одного терминала.
     private static final Set<Role> COMPANY_ROLES =
             EnumSet.of(Role.COMPANY_HEAD, Role.COMPANY_MANAGER, Role.COMPANY_EMPLOYEE);
 
@@ -111,20 +110,20 @@ public class UserService {
             throw new BusinessException("Username already exists");
         }
 
-        // Роль компании без компании запрещена и здесь, как в правке (Р-90, Р-103).
+        // Роль компании нельзя завести без компании.
         if (COMPANY_ROLES.contains(Role.fromValue(request.role()).orElse(null))
                 && (request.companyId() == null || request.companyId().isBlank())) {
             throw new BusinessException("Role " + request.role() + " requires a company");
         }
 
-        // Пустая строка — «без компании», как в правке: "" ушло бы в users.company_id и упало на внешнем ключе.
+        // Пустая строка значит «без компании»: иначе вставка упадёт на внешнем ключе.
         String companyId = request.companyId() == null || request.companyId().isBlank() ? null : request.companyId();
         if (companyId != null && !liveCompanyExists(companyId)) {
             log.warn("User creation failed: companyId {} not found", companyId);
             throw new BusinessException("Company not found");
         }
 
-        // Р-131: сотрудник без терминалов не заводится; другим ролям терминалы не назначаются.
+        // Сотруднику терминалы обязательны, другим ролям запрещены.
         List<Integer> terminalIds = normalizedTerminals(request.terminalIds());
         boolean employee = Role.fromValue(request.role()).orElse(null) == Role.COMPANY_EMPLOYEE;
         if (employee) {
@@ -133,7 +132,7 @@ public class UserService {
             throw new BusinessException(TERMINALS_FOR_EMPLOYEES_ONLY);
         }
 
-        // Р-132: запрещают DMS только ролям компании — у остальных право ничего не значит.
+        // Запретить DMS можно только ролям компании.
         boolean dmsLinksAllowed = request.dmsLinksAllowed() == null || request.dmsLinksAllowed();
         if (!dmsLinksAllowed && !COMPANY_ROLES.contains(Role.fromValue(request.role()).orElse(null))) {
             throw new BusinessException(DMS_FOR_COMPANY_ROLES_ONLY);
@@ -146,13 +145,12 @@ public class UserService {
                 .role(request.role())
                 .companyId(companyId)
                 .status(STATUS_ACTIVE)
-                // Пароль задал не владелец — сменит при первом входе (PCI DSS 8.3.5, Р-100).
+                // Пароль задал не владелец: сменит при первом входе (PCI DSS 8.3.5).
                 .passwordChangeRequired(true)
                 .dmsLinksAllowed(dmsLinksAllowed)
                 .build();
 
-        // saveAndFlush: назначения пишутся JDBC мимо Hibernate, и строка users должна быть в базе раньше них —
-        // иначе внешний ключ user_terminals отвергнет вставку.
+        // saveAndFlush обязателен: терминалы пишутся мимо Hibernate, и без строки users упадёт внешний ключ.
         user = userRepository.saveAndFlush(user);
         if (employee) {
             userTerminals.replace(user.getId(), terminalIds, actorUsername, Instant.now());
@@ -169,7 +167,7 @@ public class UserService {
         return mapToResponse(user, employee ? terminalIds : List.of());
     }
 
-    // Поиск, фильтры, отсев удалённых, порядок и скоуп компании — в запросе, не пост-фильтром (P2-1, P3-1).
+    // Компания и фильтры — в самом запросе, не после чтения страницы.
     @Transactional(readOnly = true)
     public PagedResponse<UserResponse> listUsers(Pageable pageable, UserPrincipal principal,
                                                  String search, String role) {
@@ -181,7 +179,7 @@ public class UserService {
             companyScope = null;
         } else if (actorRole == Role.COMPANY_HEAD) {
             if (actorCompanyId == null) {
-                // null-скоуп в запросе значит «все»: руководитель без компании видит пустой список (P3-1a).
+                // null в запросе значит «все компании», поэтому руководителю без компании отдаём пустой список.
                 return PagedResponse.of(Page.empty(pageable), List.of());
             }
             companyScope = actorCompanyId;
@@ -195,7 +193,7 @@ public class UserService {
         Page<User> page = userRepository.search(companyScope, role,
                 SearchTerms.toLikePattern(search), pageOnly);
 
-        // Терминалы — одним запросом на страницу, а не на строку.
+        // Один запрос на страницу, а не на строку.
         Map<UUID, List<Integer>> terminals = page.getContent().isEmpty()
                 ? Map.of()
                 : userTerminals.terminalIdsOf(page.getContent().stream().map(User::getId).toList());
@@ -232,12 +230,12 @@ public class UserService {
 
         requireActiveActor(principal, AuditAction.UPDATE, id.toString());
         validateWriteAccess(user, principal, AuditAction.UPDATE);
-        // Правкой ставятся только ACTIVE и BLOCKED (Р-103): DELETED — удаление со своей записью в журнале.
+        // DELETED правкой не ставить: у удаления своя запись в журнале.
         if (request.status() != null && !STATUS_ACTIVE.equals(request.status()) && !STATUS_BLOCKED.equals(request.status())) {
             throw new BusinessException("User status must be ACTIVE or BLOCKED");
         }
 
-        // Журнал называет поля, роль и компанию — «с чего на что» (P2-14); пароль — только фактом.
+        // Пароль в журнал не писать, только факт смены.
         List<String> changes = new ArrayList<>();
         boolean passwordChanged = false;
         boolean roleOrCompanyChanged = false;
@@ -252,20 +250,19 @@ public class UserService {
         boolean passwordResetByOther = false;
         if (request.password() != null && !request.password().isBlank()) {
             passwordResetByOther = !user.getId().toString().equals(UserPrincipal.getUserId(principal));
-            // Свой пароль не повторяет четырёх последних (Р-102). На чужом проверки нет: отказ сказал бы
-            // администратору, какие пароли пользователь недавно использовал.
+            // Только для своего пароля: на чужом отказ выдал бы администратору недавние пароли пользователя.
             if (!passwordResetByOther) {
                 passwordHistory.requireNotRecent(user, request.password());
             }
             passwordHistory.rememberCurrent(user, Instant.now());
             user.setPasswordHash(passwordEncoder.encode(request.password()));
-            // Сброс чужого пароля — смена при следующем входе (Р-100); свой пароль владелец задал сам.
+            // Пароль сбросил другой: владелец сменит его при следующем входе.
             user.setPasswordChangeRequired(passwordResetByOther);
             changes.add(passwordResetByOther ? "password (to be changed at next sign-in)" : "password");
             passwordChanged = true;
         }
         if (request.role() != null) {
-            // Не администратор выдаёт только роли ниже руководителя; неизменённая роль — не выдача.
+            // Не администратор выдаёт только роли ниже руководителя; прежняя роль выдачей не считается.
             boolean grantable = actorRole == Role.SYSTEM_ADMIN
                     || request.role().equals(user.getRole())
                     || HEAD_MANAGED_ROLES.contains(Role.fromValue(request.role()).orElse(null));
@@ -282,7 +279,7 @@ public class UserService {
                 roleChanged = true;
             }
         }
-        // Переводит между компаниями только SYSTEM_ADMIN: руководитель ограничен своей (Р-90).
+        // Между компаниями переводит только SYSTEM_ADMIN.
         if (request.companyId() != null) {
             String requestedCompanyId = request.companyId().isBlank() ? null : request.companyId().trim();
             if (!Objects.equals(requestedCompanyId, user.getCompanyId())) {
@@ -301,17 +298,15 @@ public class UserService {
                 companyChanged = true;
             }
         }
-        // Проверяется итог, а не запрос: к роли компании без компании ведут и смена роли, и снятие компании.
-        // Только при их смене — старую запись без компании можно блокировать и переименовывать.
-        // Присвоенное выше откатит транзакция.
+        // Проверяем итог правки: роли компании нужна компания. Старую запись без компании можно блокировать и
+        // переименовывать.
         if (roleOrCompanyChanged
                 && COMPANY_ROLES.contains(Role.fromValue(user.getRole()).orElse(null)) && user.getCompanyId() == null) {
             throw new BusinessException("Role " + user.getRole() + " requires a company");
         }
 
-        // Р-131: итог проверяется, только когда терминалы, роль или компания менялись — сотрудника, заведённого
-        // до назначений, можно переименовать и заблокировать, не раздавая ему терминалы. Не сотрудник
-        // назначений не держит: ставший менеджером их теряет. Присвоенное выше откатит транзакция.
+        // Проверяем, только если менялись терминалы, роль или компания: старых сотрудников без терминалов можно
+        // править. Сменивший роль теряет терминалы.
         List<Integer> currentTerminals = userTerminals.terminalIdsOf(user.getId());
         List<Integer> requestedTerminals = request.terminalIds() == null ? null : normalizedTerminals(request.terminalIds());
         List<Integer> targetTerminals;
@@ -319,7 +314,7 @@ public class UserService {
             if (requestedTerminals != null) {
                 targetTerminals = requestedTerminals;
             } else {
-                // Терминалы прежней компании новой не принадлежат; новый сотрудник назначений не имел.
+                // Терминалы прежней компании новой не принадлежат.
                 targetTerminals = companyChanged ? List.of() : currentTerminals;
             }
             if (requestedTerminals != null || roleChanged || companyChanged) {
@@ -336,8 +331,7 @@ public class UserService {
             changes.add("terminals " + currentTerminals + " -> " + targetTerminals);
         }
 
-        // Р-132: право на DMS-ссылки. Себе руководитель его не меняет — как роль и статус; ставший ролью вне
-        // компании получает true: у него право ничего не значит. Действует со следующего токена пользователя.
+        // Себе руководитель это право не меняет. У ролей вне компании всегда true. Действует со следующего токена.
         boolean targetDmsLinks;
         if (COMPANY_ROLES.contains(Role.fromValue(user.getRole()).orElse(null))) {
             targetDmsLinks = request.dmsLinksAllowed() != null ? request.dmsLinksAllowed() : user.isDmsLinksAllowed();
@@ -364,8 +358,7 @@ public class UserService {
             nonActiveStatusSet = !STATUS_ACTIVE.equals(request.status());
             if (!request.status().equals(user.getStatus())) {
                 changes.add("status " + user.getStatus() + " -> " + request.status());
-                // Разблокировка — новый отсчёт до автоблокировки: иначе ближайший проход снова
-                // заблокировал бы учётку, простоявшую 90 дней (Р-101).
+                // Разблокировка начинает отсчёт заново: иначе автоматика снова заблокирует учётку.
                 if (!nonActiveStatusSet) {
                     user.setLastActivityAt(Instant.now());
                 }
@@ -383,7 +376,7 @@ public class UserService {
                 actorUsername2, user.getCompanyId(),
                 changes.isEmpty() ? "No fields changed" : "Changed " + String.join(", ", changes)));
 
-        // Пароль и статус — отдельные события: их ищут по действию, а не в details каждого UPDATE.
+        // Смена пароля и статуса — отдельные записи: их ищут по действию.
         if (passwordChanged) {
             eventPublisher.publishEvent(AuditEvent.of(AuditEntity.USER, user.getId().toString(),
                     AuditAction.PASSWORD_CHANGE, actorUsername2, user.getCompanyId(),
@@ -397,9 +390,8 @@ public class UserService {
                             + " for " + user.getUsername() + " (was " + previousStatus + ")"));
         }
 
-        // Сессии не-ACTIVE пользователя гасятся здесь, access-токены живут до срока. При любом
-        // не-ACTIVE, а не только на переходе: массовый UPDATE идемпотентен.
-        // Начатый паролем вход (шаг второго фактора, Р-141) гаснет вместе с сессиями.
+        // Отзываем при любом неактивном статусе, не только при его смене. Начатый вход гасим вместе с сессиями,
+        // access-токены живут до срока.
         if (nonActiveStatusSet || passwordChanged) {
             mfaChallenges.deleteAllByUserId(user.getId());
         }
@@ -408,8 +400,7 @@ public class UserService {
             log.info("User {} changed status to {}: {} refresh token(s) revoked",
                     user.getId(), user.getStatus(), revoked);
         } else if (passwordChanged) {
-            // Сессии со старым паролем гасятся при любой смене, как у /auth/change-password: и чужой сброс, и
-            // свой пароль меняют чаще всего из-за утечки (PATCH-SELF-PASSWORD). Своя сессия тоже кончается.
+            // При смене пароля отзываем все сессии, и свою тоже: пароль чаще всего меняют из-за утечки.
             int revoked = refreshTokenService.revokeAllForUser(user.getId(), Instant.now());
             log.info("User {} password {}: {} refresh token(s) revoked", user.getId(),
                     passwordResetByOther ? "reset by another user" : "changed by its owner", revoked);
@@ -417,9 +408,7 @@ public class UserService {
         return mapToResponse(user, targetTerminals);
     }
 
-    // Сброс второго фактора (Р-141) — по правилам правки пользователя, себе нельзя: потерявший телефон без
-    // сброса не войдёт, а сброс себе позволил бы знающему пароль снять фактор. Сессии гасятся: их открывал
-    // прежний фактор. Подключение заново — при следующем входе.
+    // Себе сбросить нельзя: знающий пароль снял бы фактор. Сессии гасим: их открывал прежний фактор.
     @Transactional
     public UserResponse resetMfa(UUID id, UserPrincipal principal) {
         User user = userRepository.findById(id)
@@ -441,7 +430,7 @@ public class UserService {
         user.setMfaLastStep(null);
         user = userRepository.save(user);
         mfaChallenges.deleteAllByUserId(user.getId());
-        // Резервные коды принадлежат сброшенному фактору: новый набор выдаст повторное подключение (Р-142).
+        // Резервные коды удаляем вместе с фактором: новые выдаст повторное подключение.
         mfaBackupCodes.deleteAllByUserId(user.getId());
         int revoked = refreshTokenService.revokeAllForUser(user.getId(), Instant.now());
 
@@ -463,7 +452,7 @@ public class UserService {
 
         user.setStatus(STATUS_DELETED);
         userRepository.save(user);
-        // Живой access-токен удалённого сотрудника доживает 15 минут — без назначений он не видит ничего (Р-131).
+        // Токен удалённого сотрудника живёт ещё до 15 минут, но без терминалов он ничего не увидит.
         userTerminals.replace(user.getId(), List.of(), UserPrincipal.getUsername(principal), Instant.now());
 
         eventPublisher.publishEvent(AuditEvent.of(AuditEntity.USER, user.getId().toString(), AuditAction.DELETE,
@@ -474,7 +463,7 @@ public class UserService {
         log.info("User {} deleted: {} refresh token(s) revoked", user.getId(), revoked);
     }
 
-    // Удалённая компания — как несуществующая: в неё не заводят и не переводят (Р-107).
+    // В удалённую компанию пользователей не заводить и не переводить.
     private boolean liveCompanyExists(String companyId) {
         return companyRepository.existsByIdAndStatusNot(companyId, STATUS_DELETED);
     }
@@ -508,7 +497,7 @@ public class UserService {
         throw new InvalidStateException("Access denied");
     }
 
-    // Правка и удаление: руководитель трогает в своей компании только роли ниже своей и себя самого.
+    // Руководитель правит в своей компании только себя и роли ниже своей.
     private void validateWriteAccess(User targetUser, UserPrincipal principal, String action) {
         Role actorRole = UserPrincipal.getRole(principal);
         validateAccess(targetUser, principal, action);
@@ -523,9 +512,8 @@ public class UserService {
         }
     }
 
-    // Access-токен живёт до 15 минут после блокировки (project_docs/modules/auth.md §4.1.2): без сверки
-    // с базой заблокированный актор успел бы разблокировать себя или завести учётку. Строки нет только
-    // у статического токена интеграции и в синтетических тестах.
+    // Сверяем с базой: токен живёт до 15 минут после блокировки, и заблокированный мог бы разблокировать себя. Строки
+    // нет только у статического токена и в тестах.
     private void requireActiveActor(UserPrincipal principal, String action, String entityId) {
         User actor = parseUuid(UserPrincipal.getUserId(principal))
                 .flatMap(userRepository::findById)
@@ -549,7 +537,7 @@ public class UserService {
         }
     }
 
-    // Компанию цели в details не писать: руководитель читает журнал своей компании и узнал бы, чей это UUID.
+    // Компанию цели в журнал не писать: руководитель узнал бы, чей это UUID.
     private void validateAccess(User targetUser, UserPrincipal principal, String action) {
         Role actorRole = UserPrincipal.getRole(principal);
         String actorCompanyId = UserPrincipal.getCompanyId(principal);
@@ -586,13 +574,13 @@ public class UserService {
     private static final String TERMINALS_FOR_EMPLOYEES_ONLY = "Terminals are assigned to employees only";
     private static final String DMS_FOR_COMPANY_ROLES_ONLY = "DMS links can be forbidden to company roles only";
 
-    // Без повторов и по возрастанию: так список сравнивается с назначенным и так же пишется в журнал.
+    // Без повторов и по возрастанию, чтобы сравнивать с назначенными.
     private static List<Integer> normalizedTerminals(List<Integer> terminalIds) {
         return terminalIds == null ? List.of() : List.copyOf(new TreeSet<>(terminalIds));
     }
 
-    // Р-131: сотруднику — хотя бы один терминал, и все — его компании. Чужой номер называется в отказе:
-    // администратор выбирает компанию и терминалы в одной форме и мог ошибиться.
+    // Сотруднику нужен хотя бы один терминал, и все — его компании. Чужой номер называем в отказе: администратор мог
+    // ошибиться.
     private void requireCompanyTerminals(List<Integer> terminalIds, String companyId) {
         if (terminalIds.isEmpty()) {
             throw new BusinessException("An employee needs at least one terminal");

@@ -9,7 +9,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-// Только cron-триггер: логика — в InactiveAccountService, тесты зовут её без расписания.
 @Component
 @ConditionalOnProperty(name = "auth.inactivity.enabled", havingValue = "true", matchIfMissing = true)
 public class InactiveAccountScheduler {

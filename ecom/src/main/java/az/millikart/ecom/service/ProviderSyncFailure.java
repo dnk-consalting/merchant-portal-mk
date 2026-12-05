@@ -8,8 +8,8 @@ final class ProviderSyncFailure {
     private ProviderSyncFailure() {
     }
 
-    // Нет соединения — «unavailable»; запрос дошёл, но база его отвергла (ORA-00942 и т. п.) — «query
-    // failed». Текст — первая строка самой глубокой причины: у Oracle вторая — ссылка на справку.
+    // Различаем «нет соединения» и «база отвергла запрос». Берём только первую строку ошибки: вторая у Oracle — ссылка
+    // на справку.
     static String reason(RuntimeException e) {
         String kind = kind(e);
         Throwable cause = NestedExceptionUtils.getMostSpecificCause(e);

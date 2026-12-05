@@ -11,8 +11,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-// Ключ — rid мерчанта, одна строка на мерчанта (Р-79). active гасится после нескольких пропаданий
-// подряд: один оборванный опрос не должен выключать терминалы, под которыми идут платежи (Р-66).
+// Одна строка на мерчанта. Гасится после нескольких пропаданий подряд: один сбой опроса не должен выключать терминалы.
 @Entity
 @Table(name = "provider_terminals")
 @Getter
@@ -32,7 +31,7 @@ public class ProviderTerminal {
     @Column(name = "login")
     private String login;
 
-    // Номер терминала у провайдера (terminal.rid), Р-96.
+    // Номер терминала у провайдера.
     @Column(name = "terminal_rid")
     private String terminalRid;
 

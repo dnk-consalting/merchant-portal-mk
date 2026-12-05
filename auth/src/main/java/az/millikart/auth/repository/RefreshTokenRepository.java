@@ -13,8 +13,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-// Пишут двое сразу: ротация токена и отзыв семейства или пользователя. Запросы устроены так, чтобы
-// закоммитивший вторым видел работу первого.
+// Обновление и отзыв токенов идут одновременно: второй должен видеть изменения первого.
 @Repository
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID> {
 
@@ -22,26 +21,24 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
 
     List<RefreshToken> findAllByUserId(UUID userId);
 
-    // Отзыв зовёт это до массового UPDATE: дожидается встречного refresh и видит выпущенного им наследника.
+    // Звать перед массовым отзывом: иначе токен, выпущенный параллельным refresh, останется живым.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM RefreshToken t WHERE t.familyId = :familyId")
     List<RefreshToken> lockFamily(@Param("familyId") UUID familyId);
 
-    // То же для всех семейств пользователя разом, см. lockFamily.
+    // Как lockFamily, но для всех сессий пользователя.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM RefreshToken t WHERE t.userId = :userId")
     List<RefreshToken> lockAllForUser(@Param("userId") UUID userId);
 
-    // Условный UPDATE, а не save прочитанной сущности: 0 строк, если токен успели отозвать, — иначе
-    // поверх отзыва лёг бы revoked_at = NULL и вышел наследник мёртвого семейства. COALESCE хранит
-    // время первой ротации: иначе повтор в грейсе держит краденый токен живым.
+    // Не заменять на save: он затрёт отзыв, и сессия оживёт. COALESCE хранит время первой замены: иначе украденный
+    // токен живёт дольше.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE RefreshToken t SET t.rotatedAt = COALESCE(t.rotatedAt, :now) "
             + "WHERE t.id = :id AND t.revokedAt IS NULL")
     int markRotatedIfLive(@Param("id") UUID id, @Param("now") Instant now);
 
-    // Массовый UPDATE: отзыв не зависит от того, какие строки загружены в сессию; clearAutomatically
-    // выбрасывает строки, поднятые lockFamily.
+    // Отзыв одним UPDATE не зависит от загруженных строк. clearAutomatically убирает строки, прочитанные в lockFamily.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE RefreshToken t SET t.revokedAt = :now WHERE t.familyId = :familyId AND t.revokedAt IS NULL")
     int revokeFamily(@Param("familyId") UUID familyId, @Param("now") Instant now);
@@ -50,7 +47,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     @Query("UPDATE RefreshToken t SET t.revokedAt = :now WHERE t.userId = :userId AND t.revokedAt IS NULL")
     int revokeAllForUser(@Param("userId") UUID userId, @Param("now") Instant now);
 
-    // Гигиена: просроченный токен и так отвергается при refresh.
+    // Только чистка таблицы: истёкший токен и так не принимается.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM RefreshToken t WHERE t.expiresAt < :now")
     int deleteAllExpiredBefore(@Param("now") Instant now);

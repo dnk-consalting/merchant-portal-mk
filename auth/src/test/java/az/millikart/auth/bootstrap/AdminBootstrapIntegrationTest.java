@@ -23,10 +23,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-// Сквозная проверка, что флаг bootstrap подключён: при auth.bootstrap.enabled=true на свежей
-// схеме сервис поднимается ровно с одним работающим SYSTEM_ADMIN. Своя in-memory база: прочие
-// тесты auth делят jdbc:h2:mem:auth на всю жизнь JVM, а этому нужна пустая users на старте
-// контекста — раньше, чем её успел бы очистить любой тестовый метод.
+// С включённым флагом на пустой базе появляется один администратор. База своя: таблица users должна быть пустой.
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:auth-bootstrap;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
         "auth.bootstrap.enabled=true",
@@ -65,7 +62,7 @@ public class AdminBootstrapIntegrationTest {
         assertTrue(admin.getPasswordHash().startsWith("$2"), "password must be stored as a BCrypt hash");
     }
 
-    // Первого администратора заводит сам сервис: актор — system, компании нет, пароля в записи нет.
+    // В записи о первом администраторе актор system, компании и пароля нет.
     @Test
     @DisplayName("the bootstrap leaves a CREATE record by system")
     void bootstrap_isRecordedAgainstTheSystem() {
@@ -84,8 +81,7 @@ public class AdminBootstrapIntegrationTest {
         assertEquals("Admin bootstrap created the first SYSTEM_ADMIN " + ADMIN_USERNAME, record.getDetails());
     }
 
-    // Пароль из переменной окружения знает тот, кто ставил систему: при первом входе его меняют (Р-100),
-    // и только новый даёт сессию.
+    // Пароль из переменной окружения меняют при первом входе, до этого сессии нет.
     @Test
     @DisplayName("the bootstrapped admin can actually log in, after changing the bootstrap password")
     void bootstrappedAdmin_canLogIn() throws Exception {

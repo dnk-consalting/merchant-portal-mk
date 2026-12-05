@@ -16,38 +16,32 @@ spring:
 
 directory:
   terminal-reconciliation:
-    # Off: every 15 minutes it would block or rename other tests' terminals. TerminalStatusReconciliationTest
-    # calls the service itself.
+    # Выключено: сверка меняла бы терминалы других тестов.
     enabled: false
 
 pbl:
   security:
-    # No test uses the static fallback token, and leaving it enabled would demand a real value.
+    # Тестам статический токен не нужен.
     api-token-enabled: false
     jwt:
-      # Test-only key, identical in auth/directory/pbl test configs. Never used by a running service.
+      # Тестовый ключ, один во всех модулях.
       secret: test-only-jwt-secret-not-used-anywhere-else-0123456789
 
 mp:
   audit:
-    # Тот же ключ во всех модулях, как ключ подписи токенов; нигде больше не используется.
+    # Тестовый ключ, один во всех модулях.
     chain-key: test-only-audit-chain-key-not-used-anywhere-else-0123456789
-    # Запуск и остановка сервиса в журнале (Р-136) — не в тестах: контекст живёт весь прогон, и его записи
-    # попадали бы в счёт журнала чужих тестов. Слушатель проверяет ServiceLifecycleAuditTest в common.
+    # Выключено: лишние записи сбили бы счёт журнала в тестах.
     lifecycle:
       enabled: false
     integrity:
-      # Ночная проверка цепочки (Р-138) — не по часам посреди чужих тестов; AuditChainIntegrityTest зовёт сервис.
+      # Выключено: AuditChainIntegrityTest зовёт проверку сам.
       enabled: false
   credentials:
-    # Test-only key, identical in directory/pbl test configs and CredentialCipherTest.
+    # Тестовый ключ, тот же в CredentialCipherTest.
     encryption-key: dGVzdC1vbmx5LWNyZWRlbnRpYWxzLWtleS0wMTIzNDU=
 
-# Mirrors production (src/main/resources/application.yaml): actuator on its own port, swagger off.
-# The tests drive the main port through MockMvc, which never boots the management child context —
-# so /actuator/** answers 404 here, exactly as it does on the public port of a running service,
-# and no port is bound during the build. ManagementPortIntegrationTest overrides this with port 0
-# to check the management port itself on a real container.
+# Как в проде: actuator на своём порту, swagger выключен.
 management:
   server:
     port: 9082

@@ -16,14 +16,13 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.stereotype.Component;
 
-// Отказы до контроллера — одной формой ErrorResponse и от JwtAuthFilter, и от Spring Security (иначе
-// HTML контейнера или пустое тело). ObjectMapper — приложения: иначе timestamp уйдёт сырым epoch.
+// Один формат отказа для фильтра и Spring Security. ObjectMapper — от приложения: иначе timestamp уйдёт числом.
 @Component
 public class SecurityErrorResponder implements AuthenticationEntryPoint, AccessDeniedHandler {
 
     private static final Logger log = LoggerFactory.getLogger(SecurityErrorResponder.class);
 
-    // Тот же текст, что у JwtAuthFilter: какой слой отказал — не сведения для вызывающего.
+    // Текст как у JwtAuthFilter: не выдавать, какой слой отказал.
     static final String MISSING_CREDENTIALS_MESSAGE = "Missing or invalid Authorization header";
 
     private final ObjectMapper objectMapper;
@@ -40,7 +39,7 @@ public class SecurityErrorResponder implements AuthenticationEntryPoint, AccessD
         writeUnauthorized(request, response, MISSING_CREDENTIALS_MESSAGE);
     }
 
-    // Аутентифицирован, но не допущен — 403, а не 401: повторный вход ничего не исправит.
+    // 403, а не 401: пользователь вошёл, повторный вход не поможет.
     @Override
     public void handle(HttpServletRequest request,
                        HttpServletResponse response,
@@ -49,7 +48,7 @@ public class SecurityErrorResponder implements AuthenticationEntryPoint, AccessD
         write(request, response, HttpStatus.FORBIDDEN, "Access denied");
     }
 
-    // Для JwtAuthFilter: его 401 — той же формы.
+    // Для JwtAuthFilter, чтобы его 401 был в том же формате.
     public void writeUnauthorized(HttpServletRequest request,
                                   HttpServletResponse response,
                                   String message) throws IOException {

@@ -16,7 +16,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-// Возврат или списание, исход которого ещё не записан (Р-123). Живёт от отправки эквайеру до записи итога.
+// Возврат или списание, исход которого ещё не записан.
 @Entity
 @Table(name = "money_operation_attempts")
 @Getter
@@ -26,7 +26,7 @@ import lombok.Setter;
 @Builder
 public class MoneyOperationAttempt {
 
-    // Живой вызов идёт секунды (таймаут чтения клиента — 10 с); «идёт» дольше — сервис упал посреди вызова.
+    // Вызов идёт секунды; если дольше — сервис упал посреди него.
     public static final Duration STALE_AFTER = Duration.ofMinutes(5);
 
     public enum Kind { CAPTURE, REFUND }
@@ -54,7 +54,6 @@ public class MoneyOperationAttempt {
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
 
-    // Исход неизвестен: эквайер не ответил или строка «идёт» дольше STALE_AFTER.
     public boolean outcomeUnknown(Instant now) {
         return state == State.UNKNOWN || startedAt.plus(STALE_AFTER).isBefore(now);
     }

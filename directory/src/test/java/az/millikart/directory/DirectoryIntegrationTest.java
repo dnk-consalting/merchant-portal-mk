@@ -51,7 +51,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 public class DirectoryIntegrationTest {
 
-    // Р-131: назначения терминалов ищутся по userId токена — он должен быть UUID, как у настоящего пользователя.
+    // userId должен быть UUID: по нему ищутся назначенные терминалы.
     private static final String EMPLOYEE_ID = "44444444-4444-4444-4444-444444444444";
 
     @Autowired
@@ -106,7 +106,7 @@ public class DirectoryIntegrationTest {
         managerTokenCompany1 = "Bearer " + jwtProvider.generateToken("333", "manager@comp1.com", "COMPANY_MANAGER", "comp-01");
         employeeTokenCompany1 = "Bearer " + jwtProvider.generateToken(EMPLOYEE_ID, "employee@comp1.com", "COMPANY_EMPLOYEE", "comp-01");
         auditorToken = "Bearer " + jwtProvider.generateToken("555", "auditor@millikart.az", "AUDITOR", null);
-        // Role.fromValue не знает это значение, поэтому в сервисы принципал придёт с role == null.
+        // Неизвестная роль: в сервисы она придёт как null.
         unknownRoleToken = "Bearer " + jwtProvider.generateToken("666", "hacker@comp1.com", "HACKER", "comp-01");
     }
 
@@ -139,7 +139,6 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.name", is("MilliKart Global LLC")))
                 .andExpect(jsonPath("$.updatedBy", is("admin@millikart.az")));
 
-        // Журнал постраничный с P2-2 и отдаётся от новых к старым с P2-5.
         mockMvc.perform(get("/api/v1/audit-logs")
                         .param("entityType", "COMPANY")
                         .param("entityId", "comp-01")
@@ -152,8 +151,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.content[1].action", is("CREATE")));
     }
 
-    // Правкой ставятся только ACTIVE и INACTIVE. DELETED через PATCH удалял компанию в обход удаления и его
-    // записи в журнале, а незнакомое значение ни один экран не прочтёт; отказ ничего не меняет.
+    // Правкой ставятся только ACTIVE и INACTIVE: DELETED удалил бы компанию в обход удаления и журнала.
     @Test
     public void companyStatus_isOnlyActiveOrInactive() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -184,8 +182,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.content[?(@.action == 'BLOCK')]", hasSize(1)));
     }
 
-    // Заводит терминалы только администратор (Р-80, Р-93): руководитель получает 403 до любых поисков по
-    // справочнику, и тексты отказов не выдают, есть ли такой rid.
+    // Терминалы заводит только администратор; по тексту отказа руководитель не узнает, есть ли такой rid у провайдера.
     @Test
     public void headCannotLinkAProviderTerminalByRid() throws Exception {
         mockMvc.perform(post("/api/v1/companies")
@@ -234,7 +231,6 @@ public class DirectoryIntegrationTest {
                         .content(objectMapper.writeValueAsString(createTerminalForbidden)))
                 .andExpect(status().isForbidden());
 
-        // Список терминалов постраничный с P2-1.
         mockMvc.perform(get("/api/v1/terminals")
                         .header(HttpHeaders.AUTHORIZATION, headTokenCompany1))
                 .andExpect(status().isOk())
@@ -242,7 +238,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.totalElements", is(1)))
                 .andExpect(jsonPath("$.content[0].id", is(terminalId)));
 
-        // Терминалы блокируются, а не удаляются (P2-8).
+        // Терминалы блокируются, а не удаляются.
         mockMvc.perform(patch("/api/v1/terminals/" + terminalId)
                         .header(HttpHeaders.AUTHORIZATION, headTokenCompany1)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -259,30 +255,27 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.content", hasSize(greaterThanOrEqualTo(2)))); // CREATE + UPDATE + BLOCK
     }
 
-    // Регресс P0-3: у getTerminal стояло кэширование по одному #id, а проверка доступа была внутри
-    // тела метода — первое законное чтение грело кэш, и все последующие чтения того же id тело
-    // пропускали вместе с проверкой. Вернёшь ту аннотацию — второй запрос вернёт 200 с чужим
-    // терминалом вместо 403.
+    // Права проверяются при каждом чтении: с кэшем на getTerminal чужая компания получила бы терминал.
     @Test
     public void getTerminal_afterAnotherCompanyFetchedIt_stillReturns403() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
         createCompany("comp-02", "Other LLC");
         int terminalId = createTerminal("Cached Terminal", "comp-01", adminToken);
 
-        // Владелец читает терминал — именно этот вызов грел кэш "terminals".
+        // Первым терминал читает владелец.
         mockMvc.perform(get("/api/v1/terminals/" + terminalId)
                         .header(HttpHeaders.AUTHORIZATION, headTokenCompany1))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id", is(terminalId)))
                 .andExpect(jsonPath("$.companyId", is("comp-01")));
 
-        // Чужая компания просит тот же id: значение горячее, но проверка обязана отработать.
+        // Чужая компания после этого всё равно получает отказ.
         mockMvc.perform(get("/api/v1/terminals/" + terminalId)
                         .header(HttpHeaders.AUTHORIZATION, headTokenCompany2))
                 .andExpect(status().isForbidden());
     }
 
-    // Та же дыра с горячим кэшем, но на компаниях.
+    // То же для компаний.
     @Test
     public void getCompany_afterAdminFetchedIt_stillReturns403ForForeignCompany() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -298,8 +291,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    // Р-81: номер терминала выдаёт база. Клиент, по старой памяти приславший свой id, не должен ни
-    // упасть, ни занять выбранный номер — иначе два окна заведения спорили бы за один ключ.
+    // Номер терминала выдаёт база, присланный клиентом id не учитывается.
     @Test
     public void createTerminal_numberIsAssignedByTheDatabase_andASentIdIsIgnored() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -319,8 +311,7 @@ public class DirectoryIntegrationTest {
         org.junit.jupiter.api.Assertions.assertTrue(second > first, "numbers come from one growing sequence");
     }
 
-    // P1-15: для записи в терминалы нужна роль, а не только совпадающий companyId; заводит только
-    // администратор (Р-93)
+    // Для записи в терминалы нужна роль, совпавшей компании мало.
 
     @Test
     public void createTerminal_asEmployee_returns403() throws Exception {
@@ -355,9 +346,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.name", is("Main Terminal")));
     }
 
-    // P2-8: эндпоинта нет, а путь есть. Терминал, через который прошёл платёж, удалить нельзя
-    // вовсе (на него ссылаются ссылки), так что DELETE тут бессмыслен — но ресурс существует,
-    // поэтому честный ответ 405, а 404 был бы враньём про URL.
+    // Терминалы не удаляются: DELETE отвечает 405, а не 404.
     @Test
     public void deleteTerminal_isNotSupported_returns405() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -372,8 +361,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(status().isOk());
     }
 
-    // До Р-93 менеджер заводил терминал вручную, с логином и паролем. Ручного заведения больше нет:
-    // терминал выбирается из справочника провайдера, а справочник видит только администратор.
+    // Менеджер терминалы не заводит: справочник провайдера видит только администратор.
     @Test
     public void createTerminal_asManager_returns403() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -414,8 +402,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    // Р-131: COMPANY_EMPLOYEE видит только назначенные ему терминалы своей компании — в списке, в вариантах
-    // для форм (на них строится форма ссылки) и по номеру. Руководитель видит все терминалы компании.
+    // Сотрудник видит только назначенные терминалы, руководитель — все терминалы компании.
 
     @Test
     public void listTerminals_asEmployee_returnsOnlyAssignedTerminals() throws Exception {
@@ -443,7 +430,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.totalElements", is(2)));
     }
 
-    // Сотрудник без назначений видит пустой список, а не всю компанию: пустой скоуп — не «без ограничений».
+    // Сотрудник без назначений видит пустой список, а не всю компанию.
     @Test
     public void listTerminals_asEmployeeWithoutAssignments_isEmpty() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -488,8 +475,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    // Р-131: терминал, перенесённый в другую компанию, сотрудникам прежней больше не принадлежит — назначения
-    // снимаются в той же правке и называются в её записи журнала.
+    // При переносе терминала в другую компанию назначения прежних сотрудников снимаются, и это видно в журнале.
     @Test
     public void movingATerminal_dropsItsEmployeeAssignments() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -513,8 +499,6 @@ public class DirectoryIntegrationTest {
                 .contains("Unassigned from 1 employee(s) of the previous company");
     }
 
-    // Креды компании к провайдеру (Р-93)
-
     @Test
     public void createCompany_withoutProviderCredentials_isRejected() throws Exception {
         mockMvc.perform(post("/api/v1/companies")
@@ -526,7 +510,7 @@ public class DirectoryIntegrationTest {
         assertThat(companyRepository.existsById("comp-01")).isFalse();
     }
 
-    // В базе — только шифротекст, в ответе пароля нет вовсе: «менять может, видеть нет».
+    // Пароль к провайдеру в базе зашифрован, в ответе его нет.
     @Test
     public void providerPassword_isStoredEncrypted_andNeverReturned() throws Exception {
         String body = mockMvc.perform(post("/api/v1/companies")
@@ -543,8 +527,7 @@ public class DirectoryIntegrationTest {
         assertThat(credentialCipher.decrypt(stored)).isEqualTo("secret-comp-01");
     }
 
-    // DB-CONSTRAINT-500: шифротекст пароля лежит в varchar(512), и длинный пароль ронял вставку — 500 и
-    // ERROR. Потолок 100 знаков с запасом: самые «тяжёлые» знаки (три байта UTF-8) ещё влезают.
+    // Слишком длинный пароль не должен давать 500 от базы; 100 самых «тяжёлых» символов ещё помещаются.
     @Test
     public void providerPassword_isCappedSoItsCiphertextFitsTheColumn() throws Exception {
         mockMvc.perform(post("/api/v1/companies")
@@ -566,7 +549,7 @@ public class DirectoryIntegrationTest {
         assertThat(credentialCipher.decrypt(stored)).isEqualTo("€".repeat(100));
     }
 
-    // DB-CONSTRAINT-500: название длиннее колонки проходило проверку DTO и роняло вставку.
+    // Слишком длинное название не должно давать 500 от базы.
     @Test
     public void companyName_longerThanTheColumn_isABadRequest() throws Exception {
         mockMvc.perform(post("/api/v1/companies")
@@ -579,9 +562,7 @@ public class DirectoryIntegrationTest {
         assertThat(companyRepository.existsById("comp-01")).isFalse();
     }
 
-    // Р-129: VÖEN — реквизит продавца на чеке. Ровно 10 цифр, иначе 400 до записи; открытый реквизит,
-    // поэтому виден не только администратору; смена — запись UPDATE со старым и новым значением, а
-    // правка без VÖEN его не стирает.
+    // VÖEN — ровно 10 цифр, виден не только администратору; правка без него его не стирает.
     @Test
     public void companyTaxId_isTenDigits_shownToTheCompany_andChangedWithAJournalRecord() throws Exception {
         mockMvc.perform(post("/api/v1/companies")
@@ -637,7 +618,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.content[2].details", containsString("tax ID 1234567890")));
     }
 
-    // Логин к провайдеру задаёт и видит только администратор; остальным компания отдаётся без него.
+    // Логин к провайдеру видит и задаёт только администратор.
     @Test
     public void providerLogin_isShownOnlyToASystemAdmin() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -678,7 +659,7 @@ public class DirectoryIntegrationTest {
                 .isEqualTo("MultiMerchantSys/comp-02");
     }
 
-    // Смена кредов — обычный UPDATE компании; пароль ложится шифротекстом, в журнал — только факт смены.
+    // Новый пароль к провайдеру шифруется, в журнал попадает только факт смены.
     @Test
     public void providerCredentialsChange_isEncrypted_andAuditedWithoutThePassword() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -702,7 +683,7 @@ public class DirectoryIntegrationTest {
         });
     }
 
-    // Пустой пароль в правке — «не менять», а не «стереть»: форма правки шлёт пароль, только когда его ввели.
+    // Пустой пароль в правке значит «не менять», а не «стереть».
     @Test
     public void emptyProviderPassword_leavesTheStoredOneAlone() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -717,7 +698,7 @@ public class DirectoryIntegrationTest {
         assertThat(companyRepository.findById("comp-01").orElseThrow().getProviderPassword()).isEqualTo(before);
     }
 
-    // У терминала больше нет пароля (Р-93): ни поля в ответе, ни пути, который его отдавал.
+    // У терминала нет пароля: ни в ответе, ни отдельным запросом.
     @Test
     public void terminalPassword_isGone() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -732,8 +713,6 @@ public class DirectoryIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, adminToken))
                 .andExpect(status().isNotFound());
     }
-
-    // Логин компании — только активный мультимерчант из слепка ecom (Р-94)
 
     @Test
     public void providerLogin_mustBeAMultiMerchantLogin() throws Exception {
@@ -750,7 +729,7 @@ public class DirectoryIntegrationTest {
         assertThat(companyRepository.existsById("comp-01")).isFalse();
     }
 
-    // Три отказа отличаются текстом: администратору нужно знать, идти ли к провайдеру или обновить справочник.
+    // По тексту отказа администратор понимает, идти к провайдеру или обновить справочник.
     @Test
     public void providerLogin_unknownInactiveOrWithoutMerchants_isRefused() throws Exception {
         DirectoryTestFixtures.providerLogin(jdbcTemplate, "blocked-login", "Blocked", "Active", "M-2");
@@ -763,8 +742,7 @@ public class DirectoryIntegrationTest {
         assertCompanyRefused("MultiMerchantSys/unlinked-login", "has no active merchants at the provider");
     }
 
-    // Пустой слепок — ecom ещё не снимал логины или не развёрнут: проверить не по чему, и компания не
-    // заводится (решение 24.09.2026).
+    // Справочник логинов пуст: проверить логин не по чему, компания не создаётся.
     @Test
     public void emptyLoginSnapshot_refusesTheCompany() throws Exception {
         jdbcTemplate.update("DELETE FROM provider_logins");
@@ -772,8 +750,7 @@ public class DirectoryIntegrationTest {
         assertCompanyRefused("MultiMerchantSys/comp-01", "has not been synchronised yet");
     }
 
-    // Смена логина проверяется так же, а правка без смены логина слепок не трогает: логин, пропавший у
-    // провайдера после сохранения, правке названия не мешает.
+    // Проверяется только новый логин: пропавший у провайдера старый не мешает переименовать компанию.
     @Test
     public void loginChange_isChecked_butOtherEditsIgnoreTheSnapshot() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -796,8 +773,7 @@ public class DirectoryIntegrationTest {
                 .isEqualTo("MultiMerchantSys/comp-01");
     }
 
-    // LOGIN-CHANGE-TERMINALS: смена логина проверяла только сам логин. Новый логин без мерчанта заведённого
-    // терминала оставлял его без платежей (провайдер отказывает кредам компании) и без выписки (Р-97).
+    // Новый логин должен подходить ко всем терминалам компании, иначе они останутся без платежей и выписки.
     @Test
     public void loginChange_toALoginWithoutTheMerchantsOfItsTerminals_isRefused() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -824,8 +800,7 @@ public class DirectoryIntegrationTest {
                 .isEqualTo("MultiMerchantSys/new-login");
     }
 
-    // NULL-ROLE-READ: чтение по id сравнивало только companyId, и нераспознанная роль читала свою компанию и
-    // терминал, хотя список ей отказывает. Против AGENTS §6: такой учётке отказывают везде, с записью в журнал.
+    // Неизвестная роль не читает даже свою компанию и терминал, отказ пишется в журнал.
     @Test
     public void anUnrecognisedRole_cannotReadItsOwnCompanyOrTerminal() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -846,8 +821,7 @@ public class DirectoryIntegrationTest {
                         org.assertj.core.groups.Tuple.tuple("COMPANY", AuditOutcome.DENIED));
     }
 
-    // TERMINAL-RENAME: название терминала из справочника — провайдера (Р-67), и сверка возвращала его через
-    // 15 минут. PATCH соглашался на правку, которая не удержится; теперь отказ, и экран знает это заранее.
+    // Терминал из справочника нельзя переименовать: сверка вернула бы название провайдера.
     @Test
     public void renamingAProviderTerminal_isRefused_andTheNameStays() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -868,9 +842,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.providerLinked", is(true)));
     }
 
-    // TERMINAL-LOST-UPDATE: сверка и PATCH писали строку целиком, и копия, прочитанная до ручной блокировки,
-    // возвращала терминалу ACTIVE (или BLOCKED с источником PROVIDER — и сверка потом сама снимала блок).
-    // С версией устаревшая копия не сохраняется.
+    // Устаревшая копия терминала не сохраняется: иначе она сняла бы ручную блокировку.
     @Test
     public void aStaleCopyOfATerminal_cannotOverwriteAManualBlock() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -891,8 +863,7 @@ public class DirectoryIntegrationTest {
         assertThat(stored.getName()).isEqualTo("Shop");
     }
 
-    // Проход сверки на настоящей базе: транзакция на терминал, версия, ссылки и журнал после коммита
-    // работают вместе — терминал, выключенный у провайдера, блокируется, и запись BLOCK от system есть.
+    // Полный проход сверки на базе: выключенный у провайдера терминал блокируется, в журнале запись от system.
     @Test
     public void reconciliation_blocksATerminalTheProviderDisabled_andRecordsIt() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -914,8 +885,7 @@ public class DirectoryIntegrationTest {
                 });
     }
 
-    // Логин компании выбирается из справочника (Р-95): в списке только то, что пройдёт проверку при
-    // сохранении, и ничего занятого — ни живой компанией, ни удалённой (уникальный индекс держит и её логин).
+    // В списке только свободные логины, которые пройдут проверку; логин удалённой компании тоже занят.
     @Test
     public void freeProviderLogins_listOnlyLoginsThatPassTheCheck_andAreNotTaken() throws Exception {
         jdbcTemplate.update("DELETE FROM provider_logins WHERE login = 'free-login'");
@@ -959,10 +929,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    // Терминал компании — только мерчант её логина мультимерчанта (Р-96)
-
-    // Р-103: прямой запрос к API не заводит того, чего форма не предлагает, — терминал, выключенный у
-    // провайдера, и терминал удалённой компании.
+    // Нельзя завести терминал, выключенный у провайдера, и терминал в удалённой компании.
     @Test
     public void createTerminal_inactiveAtTheProviderOrForADeletedCompany_isRefused() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1005,9 +972,7 @@ public class DirectoryIntegrationTest {
         assertThat(terminalRepository.findByMerchantRid("RID-FOREIGN")).isEmpty();
     }
 
-    // Один терминал провайдера — одна наша компания (Р-67, Р-96): мерчант, общий для логинов двух компаний,
-    // достаётся заведшей первой. Иначе у одного мерчанта стало бы два терминала в разных компаниях, и сверка
-    // статусов и выписка не знали бы, чей он.
+    // Один терминал провайдера — одна компания: иначе сверка и выписка не поймут, чей он.
     @Test
     public void createTerminal_ofAMerchantAlreadyLinked_isRefusedToEveryCompany() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1038,8 +1003,7 @@ public class DirectoryIntegrationTest {
                 .containsExactly("comp-01");
     }
 
-    // То же правило в базе: уникальный индекс uk_terminals_merchant_rid держит его и для записи мимо проверки
-    // сервиса. Снимешь индекс — правило останется только в одном if.
+    // То же правило держит уникальный индекс, даже при записи в обход сервиса.
     @Test
     public void oneMerchant_cannotBeStoredOnTwoTerminals() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1051,8 +1015,7 @@ public class DirectoryIntegrationTest {
                 () -> jdbcTemplate.update("UPDATE terminals SET merchant_rid = ? WHERE id = ?", firstMerchant, second));
     }
 
-    // Перенос — по тем же правилам, что заведение (Р-96, Р-97): в компанию, с логином которой мерчант терминала
-    // не связан, терминал не переходит — его ссылки ушли бы к провайдеру с чужими кредами.
+    // Нельзя перенести терминал в компанию, чей логин с ним не связан: его платежи ушли бы с чужим логином.
     @Test
     public void moveTerminal_onlyToACompanyWhoseLoginKnowsItsMerchant() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1078,8 +1041,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.companyId", is("comp-02")));
     }
 
-    // Терминал, заведённый руками до справочника, мерчанта не знает — сверить его с логином нечем, и перенос
-    // закрыт. Правка без смены компании проверку не проходит вовсе.
+    // Терминал не из справочника перенести нельзя: его не с чем сверить. Остальные правки разрешены.
     @Test
     public void moveTerminal_withoutAProviderMerchant_isRefused_butOtherEditsAreNot() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1104,7 +1066,7 @@ public class DirectoryIntegrationTest {
         assertThat(terminalRepository.findById(700401).orElseThrow().getCompanyId()).isEqualTo("comp-01");
     }
 
-    // В списке для формы — только активные терминалы мерчантов логина компании, ещё не заведённые у нас.
+    // В списке только активные и ещё не заведённые терминалы этой компании.
     @Test
     public void providerTerminals_forACompany_listOnlyItsFreeMerchants() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1131,8 +1093,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    // Удалённая компания — как несуществующая и здесь, как при заведении (Р-107): ни терминал в неё не
-    // переносится, ни её справочник не открывается, хотя мерчант с её логином по-прежнему связан.
+    // В удалённую компанию терминал не переносится, и её справочник не открывается.
     @Test
     public void aDeletedCompany_isNeitherAMoveTargetNorAProviderDirectory() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1158,9 +1119,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(jsonPath("$.message", is("Company with ID 'comp-02' not found")));
     }
 
-    // Регрессия Р-107: удалённая компания проверялась и тогда, когда companyId в PATCH — текущий, и
-    // объект целиком с блокировкой получал 400, а терминал удалённой компании продолжал принимать платежи.
-    // Та же компания — не перенос: ни проверки, ни «CompanyId changed from X to X» в журнале.
+    // Та же компания в запросе — не перенос: терминал удалённой компании должно быть можно заблокировать.
     @Test
     public void terminalOfADeletedCompany_isBlockedByAPatchCarryingItsOwnCompanyId() throws Exception {
         createCompany("comp-02", "Other LLC");
@@ -1187,9 +1146,7 @@ public class DirectoryIntegrationTest {
                 .satisfies(record -> assertThat(record.getDetails()).doesNotContain("CompanyId changed"));
     }
 
-    // Р-132: DMS на терминале разрешает и запрещает только администратор — это возможность терминала у
-    // провайдера, а не настройка компании. Руководителю и менеджеру — 403 с отказом в журнале; повтор текущего
-    // значения — не изменение. Ответ, варианты для формы ссылки и журнал называют новое значение.
+    // DMS на терминале включает и выключает только администратор.
     @Test
     public void onlyTheAdmin_allowsOrForbidsDmsLinksOnATerminal() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1219,7 +1176,7 @@ public class DirectoryIntegrationTest {
                 String.class, String.valueOf(terminalId))).isEqualTo("DMS links changed from allowed to forbidden. ");
     }
 
-    // Р-132: администратор заводит терминал сразу без DMS; без поля — разрешён, как все заведённые до Р-132.
+    // Терминал можно завести сразу без DMS; без поля DMS разрешён.
     @Test
     public void aTerminalIsCreatedWithDmsAllowedUnlessTheAdminForbidsIt() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1244,8 +1201,7 @@ public class DirectoryIntegrationTest {
                 .content(objectMapper.writeValueAsString(new UpdateTerminalRequest(null, null, null, allowed))));
     }
 
-    // Р-108: журнал пишет только настоящие изменения. Ловит «Name changed from 'X' to 'X'» у терминала и
-    // компании и «Status changed from 'X' to 'X'» у компании: PATCH, повторяющий текущие значения, — не событие.
+    // Повтор текущих значений в журнал не пишется.
     @Test
     public void aPatchRepeatingCurrentValues_isNotAnEvent_andOnlyRealChangesAreRecorded() throws Exception {
         createCompany("comp-02", "Other LLC");
@@ -1283,9 +1239,7 @@ public class DirectoryIntegrationTest {
         });
     }
 
-    // Руководитель чужой компании не читает, не блокирует, не переименовывает и не переносит терминал —
-    // даже к себе. Ловит сравнение компаний в validateWriteAccessToCompany и validateReadAccessToCompany,
-    // пропускающее чужую: блокировка остановила бы чужие платежи, перенос увёл бы чужую выручку.
+    // Руководитель не читает и не меняет чужой терминал: иначе остановил бы чужие платежи или забрал выручку.
     @Test
     public void headOfAnotherCompany_cannotReadBlockRenameOrMoveATerminal() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1315,8 +1269,7 @@ public class DirectoryIntegrationTest {
         assertThat(after.getCompanyId()).isEqualTo("comp-01");
     }
 
-    // Свой терминал руководитель в чужую компанию не переносит, даже если мерчант связан с её логином:
-    // права на цель проверяются отдельно. Ловит проверку только исходной компании терминала.
+    // Свой терминал в чужую компанию руководитель не переносит: права на неё проверяются отдельно.
     @Test
     public void head_cannotMoveOwnTerminalIntoAnotherCompany() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1335,8 +1288,7 @@ public class DirectoryIntegrationTest {
         assertThat(terminalRepository.findById(terminalId).orElseThrow().getCompanyId()).isEqualTo("comp-01");
     }
 
-    // Компанию правит и удаляет только администратор — даже свою и даже руководитель: иначе руководитель
-    // сменил бы логин к провайдеру (Р-93) или удалил компанию. Ловит проверку роли, открытую для своей компании.
+    // Компанию правит и удаляет только администратор: руководитель мог бы сменить логин к провайдеру.
     @Test
     public void onlyAdmin_editsOrDeletesACompany_evenItsOwn() throws Exception {
         createCompany("comp-01", "MilliKart LLC");
@@ -1361,13 +1313,10 @@ public class DirectoryIntegrationTest {
         assertThat(company.getStatus()).isEqualTo("ACTIVE");
     }
 
-    // Фикстуры
-
-    // Контексты тестов живут весь прогон: задача по расписанию сработала бы посреди чужого теста. Новый
-    // планировщик без выключателя в тестовом yaml уронит этот тест.
+    // Планировщики в тестах выключены: иначе задача сработает посреди чужого теста.
     @Test
     public void noTaskRunsByTheClockInTests() {
-        // Держатель задач есть всегда (@EnableScheduling): без него проверка прошла бы впустую.
+        // Без держателя задач проверка ниже прошла бы впустую.
         java.util.Collection<ScheduledTaskHolder> holders = applicationContext.getBeansOfType(ScheduledTaskHolder.class).values();
         org.junit.jupiter.api.Assertions.assertFalse(holders.isEmpty());
         List<String> tasks = holders.stream()
@@ -1406,8 +1355,7 @@ public class DirectoryIntegrationTest {
                 .andExpect(status().isCreated());
     }
 
-    // Номер терминала выдаёт база (Р-81): фикстура возвращает его, а не придумывает. Терминал выбирается
-    // из справочника провайдера, поэтому сначала — строка справочника с этим названием (Р-93).
+    // Терминал выбирается из справочника, поэтому сначала создаём там строку. Номер выдаёт база.
     private int createTerminal(String name, String companyId, String token) throws Exception {
         String rid = "RID-" + UUID.randomUUID().toString().substring(0, 8);
         DirectoryTestFixtures.companyTerminal(jdbcTemplate, companyId, rid, name, "term_login");

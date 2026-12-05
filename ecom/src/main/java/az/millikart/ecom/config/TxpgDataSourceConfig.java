@@ -11,9 +11,8 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
-// Два источника данных. Наша PostgreSQL помечена @Primary: без этого Spring выбрал бы любой из двух,
-// и миграции однажды уехали бы в чужую базу. Пул к шлюзу маленький — отчёты конкурируют с
-// авторизациями — и без транзакционного менеджера: писать в чужую базу нечем (AGENTS.md §10).
+// @Primary с нашей базы не снимать: миграции уйдут в чужую. Пул к шлюзу маленький, чтобы не мешать авторизациям, и без
+// менеджера транзакций: писать туда нельзя.
 @Configuration
 public class TxpgDataSourceConfig {
 
@@ -41,7 +40,7 @@ public class TxpgDataSourceConfig {
         return new DataSourceProperties();
     }
 
-    // read-only ставит пул, а не надежда, что в коде не появится INSERT; права учётки — второй рубеж.
+    // Только чтение включено на самом пуле, чтобы случайный INSERT не прошёл.
     @Bean("txpgDataSource")
     @ConfigurationProperties("ecom.txpg.datasource.hikari")
     public DataSource txpgDataSource(@Qualifier("txpgDataSourceProperties") DataSourceProperties properties) {
@@ -54,8 +53,8 @@ public class TxpgDataSourceConfig {
         return dataSource;
     }
 
-    // Пул ленивый: без проверки сервис стартовал бы без адреса и учётки, а сбой всплыл бы только в
-    // синхронизации (Р-103). Нерезолвнутый ${…} приходит текстом — отсюда проверка на «${».
+    // Пул ленивый: без этой проверки сервис стартовал бы без адреса и учётки. Незаданная переменная приходит текстом
+    // «${…}».
     static void requireGatewaySettings(DataSourceProperties properties) {
         requireSet(properties.getUrl(), "ECOM_TXPG_URL", "address");
         requireSet(properties.getUsername(), "ECOM_TXPG_USERNAME", "user name");
@@ -75,8 +74,7 @@ public class TxpgDataSourceConfig {
     public NamedParameterJdbcTemplate txpgJdbcTemplate(@Qualifier("txpgDataSource") DataSource txpgDataSource,
                                                        TxpgProperties properties) {
         JdbcTemplate template = new JdbcTemplate(txpgDataSource);
-        // Свой потолок: на statement timeout провайдера полагаться нельзя, а выписка за квартал не должна
-        // держать соединение к боевому шлюзу неограниченно.
+        // Свой таймаут, чтобы долгая выписка не держала соединение к боевому шлюзу.
         template.setQueryTimeout((int) properties.getQueryTimeout().toSeconds());
         template.setFetchSize(properties.getFetchSize());
         return new NamedParameterJdbcTemplate(template);

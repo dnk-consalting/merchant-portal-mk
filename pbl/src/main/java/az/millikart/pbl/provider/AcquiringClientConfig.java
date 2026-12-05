@@ -6,12 +6,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestClient;
 
-// Клиент провайдера из txpg-client — бином с адресами pbl; сам модуль бинов не объявляет.
+// Бин объявлен здесь: сам txpg-client бинов не объявляет.
 @Configuration
 public class AcquiringClientConfig {
 
-    // Дефолтов в @Value не заводить: выпавший ключ молча увёл бы клиента на другой хост или путь.
-    // Пути дефолтятся только в application.yaml, у адресов дефолта нет нигде (P1-10).
+    // Значения по умолчанию в @Value не ставить: без ключа клиент молча ушёл бы на другой хост или путь.
     @Bean
     public TxpgAcquiringClient acquiringClient(
             RestClient restClient,

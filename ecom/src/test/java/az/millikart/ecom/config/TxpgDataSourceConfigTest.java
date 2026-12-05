@@ -7,8 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
 
-// Р-103: без адреса, логина или пароля базы шлюза ecom не стартует и называет переменную. Раньше пул был
-// ленивым, сервис поднимался, а сбой всплывал ERROR'ом синхронизации раз в 15 минут.
+// Без адреса, логина или пароля базы шлюза сервис не стартует и называет переменную.
 class TxpgDataSourceConfigTest {
 
     @Test

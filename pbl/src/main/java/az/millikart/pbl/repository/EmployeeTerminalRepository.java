@@ -7,8 +7,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-// Терминалы сотрудника (Р-131). Строки пишет auth; запросы, а не сущность — таблица общая. Соединение —
-// транзакции вызывающего (§10, Р-85).
+// Таблицу пишет auth, поэтому запросы, а не сущность. Соединение — из текущей транзакции.
 @Repository
 public class EmployeeTerminalRepository {
 
@@ -18,8 +17,7 @@ public class EmployeeTerminalRepository {
         this.jdbc = jdbc;
     }
 
-    // Только терминалы, ещё принадлежащие компании сотрудника: перенесённый в другую компанию из скоупа
-    // выпадает сам, даже если назначение не сняли. userId не UUID — назначений нет: скоуп пуст, а не «всё».
+    // Терминал, ушедший в другую компанию, сотруднику не виден. Неверный userId — пустой список, а не «все».
     public Set<Integer> assignedTerminalIds(String userId, String companyId) {
         UUID id = parse(userId);
         if (id == null || companyId == null) {

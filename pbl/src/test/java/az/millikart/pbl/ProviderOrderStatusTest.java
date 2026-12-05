@@ -12,13 +12,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// P1-8a: словарь статусов заказа эквайера, без Spring. Таблица повторяет
-// project_docs/external/TXPG-client-side-integration.md §5.8.8 плюс значения, унаследованные от исходного кода
-// (что откуда — сказано в комментарии к ProviderOrderStatus).
+// Таблица повторяет статусы из контракта эквайера и прежнего кода.
 class ProviderOrderStatusTest {
 
-    // Каждое слово словаря даёт ровно тот исход, который предписан таблицей задачи. Cancelled — как в
-    // контракте, Canceled — как в старом коде: оба обязаны лечь в одно место.
+    // Cancelled и Canceled должны давать один исход.
     @ParameterizedTest(name = "\"{0}\" -> {1}")
     @CsvSource({
             "FullyPaid,  PAID",
@@ -60,7 +57,6 @@ class ProviderOrderStatusTest {
         assertEquals(ProviderOrderOutcome.UNKNOWN, ProviderOrderStatus.classify(status));
     }
 
-    // Не строка вовсе (число, карта, список) — это UNKNOWN, а не исключение.
     @Test
     void nonStringValues_areUnknown() {
         assertEquals(ProviderOrderOutcome.UNKNOWN, ProviderOrderStatus.classify(200));

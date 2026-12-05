@@ -9,7 +9,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Map;
 
-// Потолки длины — ширина колонок payment_links: длиннее база не примет (DB-CONSTRAINT-500).
+// Длины — по ширине колонок: длиннее база не примет.
 public record CreatePaymentLinkRequest(
 
         @Size(max = 255, message = "merchantOrderId must be at most 255 characters")
@@ -21,8 +21,7 @@ public record CreatePaymentLinkRequest(
         @NotNull(message = "amount is required")
         @Positive(message = "amount must be positive")
         @DecimalMin(value = "0.0", inclusive = false, message = "amount must be positive")
-        // Колонка numeric(19,2) молча округлит третий знак: ответ и журнал показали бы 10.555, а в базе и у
-        // эквайера была бы 10.56 (LINK-AMOUNT-SCALE).
+        // База молча округлит третий знак, и сумма в ответе разойдётся с суммой у эквайера.
         @Digits(integer = 17, fraction = 2, message = "amount must have at most 17 integer digits and 2 decimal places")
         BigDecimal amount,
 
@@ -45,8 +44,7 @@ public record CreatePaymentLinkRequest(
         @Positive(message = "maxPayments must be greater than 0")
         Integer maxPayments,
 
-        // Без него — pbl.link.default-ttl. @Future не ставить: обе границы проверяет сервис, и отказ
-        // называет превышенный потолок pbl.link.max-ttl (P1-9).
+        // Пусто — срок по умолчанию. @Future не ставить: обе границы проверяет сервис с понятным текстом отказа.
         Instant expiresAt,
 
         Map<String, Object> metadata

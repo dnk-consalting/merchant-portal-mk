@@ -7,8 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Список публичных путей — граница безопасности, поэтому у него свой юнит-тест: эти проверки
-// путь за путём фиксируют, что достижимо без токена.
+// Проверяет, какие пути открыты без токена.
 class PublicEndpointsTest {
 
     @ParameterizedTest
@@ -42,9 +41,7 @@ class PublicEndpointsTest {
         assertFalse(PublicEndpoints.isPublic(path));
     }
 
-    // Ужесточение из P1-1. Старый фильтр принимал любой путь под /api/v1/payment-links/,
-    // оканчивающийся на /open, на любой глубине; шаблон теперь допускает ровно один сегмент,
-    // объявленный в маппинге.
+    // В пути /open на месте id ровно один сегмент, более глубокие пути закрыты.
     @ParameterizedTest
     @ValueSource(strings = {
             "/api/v1/payment-links/a/b/open",
@@ -56,7 +53,7 @@ class PublicEndpointsTest {
         assertFalse(PublicEndpoints.isPublic(path));
     }
 
-    // Префикс, лишь похожий на auth-овский, — это не он.
+    // Путь, лишь похожий на /auth, не открыт.
     @ParameterizedTest
     @ValueSource(strings = {
             "/api/v1/authentication",
@@ -72,7 +69,7 @@ class PublicEndpointsTest {
         assertFalse(PublicEndpoints.isPublic(null));
     }
 
-    // Springdoc намеренно вне isPublic: он зависит от флага, которого матчер не видит.
+    // Swagger зависит от флага, поэтому isPublic его не открывает.
     @ParameterizedTest
     @ValueSource(strings = {
             "/swagger-ui.html",

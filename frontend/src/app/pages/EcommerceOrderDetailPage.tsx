@@ -5,8 +5,7 @@ import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
 import { useLanguage } from '../context/LanguageContext';
 import { EcomOrderDetails } from '../components/EcomOrderDetails';
 
-// Заказ по прямой ссылке и из «последних заказов» главной. Из выписки он открывается панелью поверх неё: так
-// фильтры и подгруженные строки выписки остаются на месте.
+// Для прямой ссылки и главной. Из выписки заказ открывается панелью, чтобы не потерять фильтры и строки.
 export const EcommerceOrderDetailPage: React.FC = () => {
   const { orderId = '' } = useParams();
   const navigate = useNavigate();

@@ -2,9 +2,7 @@ package az.millikart.common.audit;
 
 import java.util.Set;
 
-// Словарь действий журнала (P3-2); почему не enum — в AuditEntity. ACCESS нет намеренно: отказ
-// пишется тем действием, в котором отказали, иначе поиск по одному не находит другого.
-// BLOCK/UNBLOCK — свои действия, а не текст в UPDATE.
+// ACCESS не заводить: отказ пишется тем действием, в котором отказали, иначе поиск его не найдёт.
 public final class AuditAction {
 
     public static final String CREATE = "CREATE";
@@ -23,24 +21,23 @@ public final class AuditAction {
     public static final String CAPTURE = "CAPTURE";
     public static final String REFUND = "REFUND";
     public static final String CANCEL = "CANCEL";
-    // Неизвестный исход денежной операции разрешён администратором после сверки с провайдером (Р-123).
+    // Администратор сверил неизвестный исход денежной операции с провайдером и отметил итог.
     public static final String RESOLVE = "RESOLVE";
-    // Статус платежа или ссылки сменился без отдельного действия: ответ эквайера, истечение срока, исчерпанный
-    // лимит. Исполнитель — кто запустил опрос, иначе system (журнал аудита, этап 2).
+    // Статус сменился сам: ответ эквайера, срок или лимит. Исполнитель — кто запустил опрос, иначе system.
     public static final String STATUS_CHANGE = "STATUS_CHANGE";
-    // Запуск и штатная остановка сервиса — включение и выключение журнала (PCI DSS 10.2.1.6, Р-136).
+    // Запуск и остановка сервиса — это включение и выключение журнала (PCI DSS 10.2.1.6).
     public static final String START = "START";
     public static final String STOP = "STOP";
-    // Выгрузка журнала в файл — массовый доступ к журналу (PCI DSS 10.2.1.3, Р-137).
+    // Выгрузка журнала в файл (PCI DSS 10.2.1.3).
     public static final String EXPORT = "EXPORT";
-    // Проверка цепочки журнала (Р-138): разрыв — исходом UNRESOLVED.
+    // Проверка цепочки журнала; разрыв пишется как UNRESOLVED.
     public static final String VERIFY = "VERIFY";
-    // Второй фактор входа (PCI DSS 8.4.2, Р-141): подключён владельцем при входе, сброшен администратором.
+    // Подключение и сброс второго фактора (PCI DSS 8.4.2).
     public static final String MFA_ENROLL = "MFA_ENROLL";
     public static final String MFA_RESET = "MFA_RESET";
-    // Новый набор резервных кодов второго фактора, выданный владельцу (Р-142).
+    // Владелец получил новый набор резервных кодов.
     public static final String MFA_BACKUP_CODES = "MFA_BACKUP_CODES";
-    // Восстановление пароля по почте и коду второго фактора (Р-144): запрос ссылки и смена пароля по ней.
+    // Восстановление пароля по почте: запрос ссылки и смена пароля.
     public static final String PASSWORD_RESET_REQUEST = "PASSWORD_RESET_REQUEST";
     public static final String PASSWORD_RESET = "PASSWORD_RESET";
 

@@ -46,13 +46,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// P2-8 (Р-37, Р-39, Р-40): блокировка терминала вместо удаления и что она делает с его платёжными
-// ссылками. Таблица payment_links принадлежит pbl, и в H2 этого модуля не заводится, поэтому её
-// создаёт настоящий changelog pbl через SharedDatabaseSchema: так же выглядит прод (одна общая
-// база), и только так нативные update-ы проверяются против реальной таблицы.
-//
-// Пишет в `payment_links` — таблицу чужого модуля — нативным запросом, и проверяет, что
-// блокировка терминала двигает ссылки. Диалект здесь существенный, а не безразличный.
+// Блокировка терминала приостанавливает его ссылки. Нужна PostgreSQL: запрос пишет в таблицу pbl напрямую.
 @PostgresIntegrationTest
 public class TerminalBlockingIntegrationTest {
 
@@ -89,12 +83,11 @@ public class TerminalBlockingIntegrationTest {
     private String adminToken;
     private String employeeTokenCompany1;
 
-    // Номера выдаёт база при заведении (Р-81), поэтому поля, а не константы.
+    // Номера выдаёт база, поэтому это поля, а не константы.
     private int terminal;
     private int otherTerminal;
 
-    // payment_links ссылается на terminals: оставленные строки уронили бы на внешнем ключе deleteAll терминалов
-    // в следующих классах на той же базе (AuditLogQueryTest, DirectoryListPaginationTest).
+    // Убираем ссылки: иначе следующие тесты на этой базе не смогут удалить терминалы.
     @AfterEach
     public void removePaymentLinks() {
         jdbcTemplate.update("DELETE FROM payment_links");
@@ -121,8 +114,6 @@ public class TerminalBlockingIntegrationTest {
         otherTerminal = createTerminal("Second Terminal");
     }
 
-    // 1-3. Блокировка приостанавливает нужные ссылки и только их
-
     @Test
     public void blockingTerminal_suspendsItsActiveLinks() throws Exception {
         UUID active = seedLink(terminal, "ACTIVE", Instant.now().plus(1, ChronoUnit.DAYS));
@@ -136,8 +127,7 @@ public class TerminalBlockingIntegrationTest {
                 .isEqualTo(TerminalStatus.BLOCKED);
     }
 
-    // EXPIRED, COMPLETED и CANCELED говорят, чем ссылка кончилась. Блокировка не имеет права это
-    // затирать: разблокировке пришлось бы гадать, чем каждая из них была.
+    // Блокировка не меняет завершённые ссылки: разблокировка не знала бы, какой статус вернуть.
     @Test
     public void blockingTerminal_leavesFinishedLinksAlone() throws Exception {
         UUID expired = seedLink(terminal, "EXPIRED", Instant.now().minus(1, ChronoUnit.DAYS));
@@ -162,8 +152,6 @@ public class TerminalBlockingIntegrationTest {
         assertThat(statusOf(neighbours)).isEqualTo("ACTIVE");
     }
 
-    // 4-5. Разблокировка разбирает приостановленные ссылки по их сроку
-
     @Test
     public void unblockingTerminal_reactivatesSuspendedLinks() throws Exception {
         UUID link = seedLink(terminal, "ACTIVE", Instant.now().plus(1, ChronoUnit.DAYS));
@@ -178,15 +166,14 @@ public class TerminalBlockingIntegrationTest {
                 .isEqualTo("ACTIVE");
     }
 
-    // Смысл Р-40: ссылка, срок которой истёк во время блокировки, возвращается как EXPIRED. Вернуть
-    // её в ACTIVE значило бы рекламировать ссылку, отказывающую каждому плательщику до прихода
-    // sweep — а sweep смотрит только на ACTIVE, так что исправить это было бы уже некому.
+    // Ссылка, истёкшая за время блокировки, возвращается как EXPIRED: в ACTIVE она выглядела бы рабочей, но не
+    // оплачивалась.
     @Test
     public void unblockingTerminal_expiresLinksWhoseDeadlinePassedDuringTheBlock() throws Exception {
         UUID stillGood = seedLink(terminal, "ACTIVE", Instant.now().plus(1, ChronoUnit.DAYS));
         UUID ranOut = seedLink(terminal, "ACTIVE", Instant.now().plus(1, ChronoUnit.DAYS));
         block(terminal);
-        // Срок истекает, пока терминал заблокирован.
+        // Срок истекает во время блокировки.
         jdbcTemplate.update("UPDATE payment_links SET expires_at = ? WHERE id = ?",
                 utc(Instant.now().minus(1, ChronoUnit.HOURS)), ranOut);
 
@@ -196,13 +183,11 @@ public class TerminalBlockingIntegrationTest {
         assertThat(statusOf(ranOut)).isEqualTo("EXPIRED");
     }
 
-    // 6. Установка уже имеющегося статуса не трогает ничего
-
     @Test
     public void settingTheSameStatus_doesNotTouchLinks() throws Exception {
         UUID link = seedLink(terminal, "ACTIVE", Instant.now().plus(1, ChronoUnit.DAYS));
 
-        // ACTIVE -> ACTIVE: PATCH, повторяющий объект как есть, вообще не должен быть событием.
+        // Повтор статуса ACTIVE ничего не меняет.
         mockMvc.perform(patch("/api/v1/terminals/" + terminal)
                         .header(HttpHeaders.AUTHORIZATION, adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -216,8 +201,7 @@ public class TerminalBlockingIntegrationTest {
         block(terminal);
         assertThat(statusOf(link)).isEqualTo("SUSPENDED");
 
-        // BLOCKED -> BLOCKED: то же самое, и в особенности нельзя заново прогонять приостановку по
-        // ссылкам, которые с тех пор изменил кто-то другой.
+        // Повтор BLOCKED не приостанавливает ссылки заново: их мог изменить кто-то другой.
         jdbcTemplate.update("UPDATE payment_links SET status = 'CANCELED' WHERE id = ?", link);
         mockMvc.perform(patch("/api/v1/terminals/" + terminal)
                         .header(HttpHeaders.AUTHORIZATION, adminToken)
@@ -229,8 +213,7 @@ public class TerminalBlockingIntegrationTest {
         assertThat(statusOf(link)).isEqualTo("CANCELED");
     }
 
-    // 7. Одна транзакция: сбой обновления ссылок обязан откатить и саму блокировку — терминал не
-    // может остаться заблокированным, пока его ссылки платятся.
+    // Не обновились ссылки — откатывается и блокировка: иначе терминал заблокирован, а ссылки оплачиваются.
     @Test
     public void failureToSuspendLinks_rollsBackTheBlockItself() throws Exception {
         UUID link = seedLink(terminal, "ACTIVE", Instant.now().plus(1, ChronoUnit.DAYS));
@@ -248,7 +231,7 @@ public class TerminalBlockingIntegrationTest {
         assertThat(statusOf(link)).isEqualTo("ACTIVE");
     }
 
-    // 9. Массовое изменение оставляет след, и с числами
+    // В журнале видно, сколько ссылок изменилось.
 
     @Test
     public void blockingAndUnblocking_areRecordedWithTheLinkCounts() throws Exception {
@@ -270,9 +253,7 @@ public class TerminalBlockingIntegrationTest {
         assertThat(auditRecord("UNBLOCK").getDetails()).contains("resumed 2 links", "expired 0 links");
     }
 
-    // Каждый перевод ссылки поднимает её версию (@Version в pbl): иначе pbl, прочитавший ссылку до блокировки
-    // или разблокировки, сохранил бы её целиком и вернул прежний статус — ACTIVE на заблокированном
-    // терминале или SUSPENDED на разблокированном.
+    // Смена статуса ссылки поднимает её версию: иначе pbl сохранит старую копию и вернёт прежний статус.
     @Test
     public void everyStatusMoveOfALink_bumpsItsVersion() throws Exception {
         UUID stillGood = seedLink(terminal, "ACTIVE", Instant.now().plus(1, ChronoUnit.DAYS));
@@ -294,7 +275,7 @@ public class TerminalBlockingIntegrationTest {
         assertThat(versionOf(untouched)).as("a link that did not move keeps its version").isZero();
     }
 
-    // 10. Блокировка — запись, и требует прав на запись
+    // Блокировать терминал может только роль с правом на запись.
 
     @Test
     public void blockingTerminal_asEmployee_isRefusedAndChangesNothing() throws Exception {
@@ -311,8 +292,6 @@ public class TerminalBlockingIntegrationTest {
                 .isEqualTo(TerminalStatus.ACTIVE);
         assertThat(statusOf(link)).isEqualTo("ACTIVE");
     }
-
-    // Фикстуры
 
     private UserPrincipal adminPrincipal() {
         return new UserPrincipal("000", "admin@millikart.az", "SYSTEM_ADMIN", null);
@@ -344,7 +323,7 @@ public class TerminalBlockingIntegrationTest {
         return records.getFirst();
     }
 
-    // Вставка через SQL: PaymentLink намеренно не является сущностью этого модуля.
+    // Через SQL: сущности PaymentLink в этом модуле нет.
     private UUID seedLink(int terminalId, String status, Instant expiresAt) {
         UUID id = UUID.randomUUID();
         jdbcTemplate.update("""
@@ -377,8 +356,7 @@ public class TerminalBlockingIntegrationTest {
                 .andExpect(status().isCreated());
     }
 
-    // Правка терминала руководителем компании осталась: заводит терминалы только администратор (Р-93).
-    // Переименовать можно только терминал без справочника: у связанного название провайдера (TERMINAL-RENAME).
+    // Руководитель правит терминал своей компании; переименовать можно только терминал не из справочника.
     @Test
     public void nameChange_byACompanyHead_stillGoesThrough() throws Exception {
         String headTokenCompany1 = "Bearer " + jwtProvider.generateToken(
@@ -396,14 +374,12 @@ public class TerminalBlockingIntegrationTest {
                 .andExpect(jsonPath("$.name", is("Renamed Terminal")));
     }
 
-    // Как пишет приложение: expires_at — timestamp без зоны, Hibernate кладёт Instant в UTC.
-    // Timestamp.from драйвер переводит в зону JVM: в Баку «час назад» ложился как «через три часа»,
-    // и разблокировка возвращала просроченную ссылку в ACTIVE. На H2 не видно.
+    // В UTC, как пишет Hibernate: с Timestamp.from в поясе JVM просроченная ссылка снова стала бы активной.
     private static LocalDateTime utc(Instant instant) {
         return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
     }
 
-    // Терминал выбирается из справочника провайдера (Р-93): сначала строка справочника с этим названием.
+    // Терминал выбирается из справочника, поэтому сначала создаём там строку.
     private int createTerminal(String name) throws Exception {
         String rid = "RID-" + UUID.randomUUID().toString().substring(0, 8);
         DirectoryTestFixtures.companyTerminal(jdbcTemplate, "comp-01", rid, name, "term_login");

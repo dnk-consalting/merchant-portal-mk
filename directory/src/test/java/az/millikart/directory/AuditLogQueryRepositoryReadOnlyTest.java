@@ -9,8 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
-// Р-42 для читающей стороны журнала. Сторож в common видит только пишущий репозиторий, а этот наследовал
-// JpaSpecificationExecutor с delete(Specification) — и мог стереть записи. Здесь — ровно один метод чтения.
+// Репозиторий чтения журнала не должен уметь удалять.
 class AuditLogQueryRepositoryReadOnlyTest {
 
     @Test

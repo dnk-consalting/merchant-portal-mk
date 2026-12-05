@@ -3,7 +3,7 @@ package az.millikart.common.dto;
 import java.util.List;
 import org.springframework.data.domain.Page;
 
-// Единственный конверт постраничного ответа в проекте (P2-1); второго не заводить.
+// Один на все постраничные ответы, второго не заводить.
 public record PagedResponse<T>(
         List<T> content,
         long totalElements,

@@ -20,14 +20,13 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Хранилище refresh-токенов (P1-12), ротация — в AuthService.refresh. Токен непрозрачный, не JWT
-// намеренно: refresh всё равно идёт в базу, а claim'ов, которые можно подсмотреть или подделать, нет.
+// Токен — случайная строка, а не JWT: при refresh всё равно идём в базу, а подделать в нём нечего.
 @Service
 public class RefreshTokenService {
 
     private static final Logger log = LoggerFactory.getLogger(RefreshTokenService.class);
 
-    // 256 бит — стойкость HS256-ключа access-токенов.
+    // 256 бит, как у ключа access-токенов.
     private static final int TOKEN_BYTES = 32;
 
     private final RefreshTokenRepository repository;
@@ -62,13 +61,11 @@ public class RefreshTokenService {
     public record IssuedRefreshToken(String token, Instant expiresAt, Instant sessionEndsAt) {
     }
 
-    // Предельный срок сессии от входа (Р-140).
     public Instant sessionEndOf(Instant sessionStartedAt) {
         return sessionStartedAt.plus(maxSession);
     }
 
-    // familyId: у входа — новый, у refresh — семейство ротируемого токена, чтобы цепочка отзывалась целиком.
-    // sessionStartedAt — момент входа: токен не живёт дольше сессии (Р-140).
+    // При входе familyId новый, при refresh прежний, чтобы отозвать всю цепочку. Токен не живёт дольше сессии.
     @Transactional
     public IssuedRefreshToken issue(UUID userId, UUID familyId, Instant sessionStartedAt, Instant now) {
         String token = newToken();
@@ -77,8 +74,7 @@ public class RefreshTokenService {
         if (expiresAt.isAfter(sessionEndsAt)) {
             expiresAt = sessionEndsAt;
         }
-        // issued_at здесь, а не @CreationTimestamp: он и expires_at — одно мгновение, а тест старит
-        // токен, задавая now.
+        // Не @CreationTimestamp: issued_at и expires_at считаются от одного момента, и тест может его задать.
         repository.save(RefreshToken.builder()
                 .userId(userId)
                 .tokenHash(sha256Hex(token))
@@ -90,7 +86,7 @@ public class RefreshTokenService {
         return new IssuedRefreshToken(token, expiresAt, sessionEndsAt);
     }
 
-    // Без блокировки: результат — снимок и обратно не сохраняется; строку меняет только markRotated.
+    // Прочитанное обратно не сохранять: строку меняет только markRotated.
     public Optional<RefreshToken> find(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) {
             return Optional.empty();
@@ -98,14 +94,13 @@ public class RefreshTokenService {
         return repository.findByTokenHash(sha256Hex(rawToken));
     }
 
-    // false — токен отозвали после чтения: refresh обязан отказать и не выдавать наследника.
+    // false — токен успели отозвать: новый не выдавать.
     @Transactional
     public boolean markRotated(UUID tokenId, Instant now) {
         return repository.markRotatedIfLive(tokenId, now) == 1;
     }
 
-    // Блокировка строк семейства — до массового UPDATE: иначе наследник, выпущенный встречным
-    // refresh, проскочит живым (P1-12).
+    // Сначала замок, потом UPDATE: иначе токен, выпущенный параллельным refresh, останется живым.
     @Transactional
     public int revokeFamily(UUID familyId, Instant now) {
         repository.lockFamily(familyId);
@@ -114,7 +109,7 @@ public class RefreshTokenService {
         return revoked;
     }
 
-    // Блокировка до UPDATE — по той же причине, что в revokeFamily.
+    // Замок до UPDATE, как в revokeFamily.
     @Transactional
     public int revokeAllForUser(UUID userId, Instant now) {
         repository.lockAllForUser(userId);
@@ -140,8 +135,7 @@ public class RefreshTokenService {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    // SHA-256, а не BCrypt: у токена 256 бит CSPRNG, подбирать нечего — хэш лишь обесценивает дамп
-    // базы. Детерминированный хэш годится ключом поиска (WHERE token_hash = ?), соль BCrypt его исключила бы.
+    // SHA-256, а не BCrypt: случайный токен не подобрать, а по хэшу его нужно искать.
     static String sha256Hex(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));

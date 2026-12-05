@@ -4,9 +4,8 @@ import az.millikart.common.security.TraceIdFilter;
 import az.millikart.common.web.ClientIpHolder;
 import org.slf4j.MDC;
 
-// Состоявшееся действие: публикуется в транзакции сервиса, AuditLogWriter пишет после коммита (Р-35).
-// Адрес клиента и traceId берутся здесь: слушатель от потока не зависит. Отказы так не ходят — AFTER_COMMIT
-// на откате не срабатывает (AuditLogService.logDenied).
+// Только для успеха: при откате событие не сработает, отказы писать через logDenied. Адрес и traceId берём здесь:
+// слушатель не зависит от потока.
 public record AuditEvent(
         String entityType,
         String entityId,

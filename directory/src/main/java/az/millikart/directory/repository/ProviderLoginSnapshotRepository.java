@@ -10,8 +10,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Repository;
 
-// Слепок provider_logins пишет только ecom, здесь его только читают (Р-94). Своего JPA-маппинга
-// чужой таблицы не заводить: он молча разойдётся с ней.
+// Таблицу пишет только ecom, здесь её только читают. Сущность для неё не заводить: разойдётся с таблицей.
 @Repository
 public class ProviderLoginSnapshotRepository {
 
@@ -41,7 +40,7 @@ public class ProviderLoginSnapshotRepository {
         return rows.longValue() > 0;
     }
 
-    // Логин, который пройдёт проверку компании; merchants — названия мерчантов для формы (Р-95).
+    // Логин, который пройдёт проверку компании; merchants — названия мерчантов для формы.
     public record EligibleLogin(String login, List<String> merchants) {
     }
 
@@ -67,7 +66,7 @@ public class ProviderLoginSnapshotRepository {
                 .toList();
     }
 
-    // login — без префикса владельца, как его хранит провайдер. Сравнение точное.
+    // login — без префикса, сравнение точное.
     @SuppressWarnings("unchecked")
     public List<LoginLink> linksOf(String login) {
         if (tableMissing()) {
@@ -85,8 +84,8 @@ public class ProviderLoginSnapshotRepository {
                 .toList();
     }
 
-    // Мерчанты, за которых логин вправе ходить к провайдеру: связь и сам логин Active (Р-96). Одно правило
-    // на заведение и перенос терминала и на смену логина компании — разойдутся, и проверки разъедутся.
+    // Мерчанты, за которых логин может ходить к провайдеру. Правило одно для терминалов и для смены логина компании,
+    // второе не заводить.
     public Set<String> activeMerchantRidsOf(String login) {
         return linksOf(login).stream()
                 .filter(link -> ACTIVE.equals(link.loginStatus()) && ACTIVE.equals(link.linkStatus())

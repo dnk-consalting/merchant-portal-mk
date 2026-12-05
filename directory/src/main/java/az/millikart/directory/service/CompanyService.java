@@ -44,10 +44,10 @@ public class CompanyService {
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final String STATUS_INACTIVE = "INACTIVE";
 
-    // Мягкое удаление: чтение и список компаний отдают её как несуществующую.
+    // Мягкое удаление: такую компанию показываем как несуществующую.
     static final String STATUS_DELETED = "DELETED";
 
-    // Логин компании к провайдеру — только мультимерчант (Р-94): Basic-логин MultiMerchantSys/<login>.
+    // Логин компании к провайдеру — только с этим префиксом.
     static final String MULTI_MERCHANT_PREFIX = "MultiMerchantSys/";
     private static final String PROVIDER_ACTIVE = "Active";
 
@@ -80,7 +80,7 @@ public class CompanyService {
         log.info("Request to create company: id={}, name={}", request.id(), request.name());
 
         if (actorRole != Role.SYSTEM_ADMIN) {
-            // Отказ пишется с компанией актора, а не цели (Р-104).
+            // Отказ пишется с компанией того, кто пытался, а не той, к которой он обращался.
             auditLogService.logDenied(AuditEntity.COMPANY, request.id(), AuditAction.CREATE, actorUsername,
                     UserPrincipal.getCompanyId(principal),
                     "Denied: role " + UserPrincipal.getRawRole(principal)
@@ -105,7 +105,7 @@ public class CompanyService {
                 .updatedBy(actorUsername)
                 .build();
 
-        // Даты ставит Hibernate при flush; без него ответ ушёл бы с пустыми датами (Р-103).
+        // Нужен flush: без него даты в ответе будут пустыми.
         company = companyRepository.saveAndFlush(company);
 
         eventPublisher.publishEvent(AuditEvent.of(
@@ -121,8 +121,8 @@ public class CompanyService {
         return mapToResponse(company, actorRole);
     }
 
-    // Сортировка кончается id: имена не уникальны, и без него компания попадала бы то на обе соседние
-    // страницы, то ни на одну (P2-1). Фильтр удалённых и поиск — в запросе, не в памяти (P3-1).
+    // Сортировка заканчивается id: имена не уникальны, и компания попала бы на две страницы или ни на одну. Фильтры —
+    // в запросе, не в памяти.
     @Transactional(readOnly = true)
     public PagedResponse<CompanyResponse> listCompanies(Pageable pageable, UserPrincipal principal,
                                                         String search) {
@@ -145,8 +145,7 @@ public class CompanyService {
                 .collect(Collectors.toList()));
     }
 
-    // Список для формы — удобство: логин могут занять или выключить до сохранения, поэтому проверка
-    // при сохранении остаётся (Р-95).
+    // Логин могут занять до сохранения, поэтому проверку при сохранении не убирать.
     @Transactional(readOnly = true)
     public List<ProviderLoginOption> listFreeProviderLogins(UserPrincipal principal) {
         if (UserPrincipal.getRole(principal) != Role.SYSTEM_ADMIN) {
@@ -196,8 +195,7 @@ public class CompanyService {
             throw new BusinessException("Company not found");
         }
 
-        // Правкой ставятся только эти два: DELETED — это удаление со своей записью в журнале, а иное
-        // значение ни один экран не прочтёт.
+        // Правкой ставятся только эти два статуса: удаление идёт отдельно, со своей записью в журнале.
         if (request.status() != null && !request.status().isBlank()
                 && !STATUS_ACTIVE.equals(request.status()) && !STATUS_INACTIVE.equals(request.status())) {
             throw new BusinessException("Company status must be ACTIVE or INACTIVE");
@@ -221,18 +219,18 @@ public class CompanyService {
             changes.append("Provider login changed from '").append(company.getProviderLogin()).append("' to '").append(providerLogin).append("'. ");
             company.setProviderLogin(providerLogin);
         }
-        // Пустой VÖEN — «не менять», как у остальных полей: стирать реквизит чека правкой незачем.
+        // Пустой VÖEN — не менять: стереть его правкой нельзя.
         if (request.taxId() != null && !request.taxId().isBlank() && !request.taxId().equals(company.getTaxId())) {
             changes.append("Tax ID changed from '").append(company.getTaxId()).append("' to '").append(request.taxId()).append("'. ");
             company.setTaxId(request.taxId());
         }
-        // Сам пароль в журнал не пишется — только факт смены (Р-93).
+        // В журнал — только факт смены, сам пароль не писать.
         if (request.providerPassword() != null && !request.providerPassword().isBlank()) {
             changes.append("Provider password changed. ");
             company.setProviderPassword(credentialCipher.encrypt(request.providerPassword()));
         }
 
-        // PATCH без настоящих изменений — не событие: ни записи в журнале, ни updated_by (Р-108).
+        // Если ничего не изменилось, не пишем ни журнал, ни updated_by.
         if (changes.isEmpty()) {
             return mapToResponse(company, actorRole);
         }
@@ -249,8 +247,7 @@ public class CompanyService {
                 changes.toString()
         ));
 
-        // Смена статуса — отдельная запись BLOCK/UNBLOCK: ревизор ищет блокировки по действию, а не
-        // в тексте UPDATE (P3-2).
+        // Смена статуса — отдельная запись BLOCK или UNBLOCK: блокировки ищут по действию, а не в тексте.
         if (request.status() != null && !request.status().isBlank()
                 && !request.status().equals(previousStatus)) {
             boolean reactivated = STATUS_ACTIVE.equals(request.status());
@@ -302,7 +299,7 @@ public class CompanyService {
         if (actorRole == Role.SYSTEM_ADMIN || actorRole == Role.AUDITOR) {
             return;
         }
-        // Нераспознанной роли — отказ и в своей компании (AGENTS §6, NULL-ROLE-READ).
+        // Незнакомой роли отказываем и в своей компании.
         if (actorRole != null && targetCompanyId != null && targetCompanyId.equals(actorCompanyId)) {
             return;
         }
@@ -313,7 +310,7 @@ public class CompanyService {
         throw new InvalidStateException("Access denied");
     }
 
-    // Логин к провайдеру уникален (Р-93): две компании с одним логином ходили бы к провайдеру одним ключом.
+    // Логин уникален: иначе две компании ходили бы к провайдеру с одними данными.
     private void requireFreeProviderLogin(String providerLogin, String companyId) {
         boolean taken = companyId == null
                 ? companyRepository.existsByProviderLogin(providerLogin)
@@ -323,7 +320,7 @@ public class CompanyService {
         }
     }
 
-    // Только при сохранении — заведении или смене логина: уже сохранённые логины слепок не трогает (Р-94).
+    // Только при заведении и смене логина: уже сохранённые логины не проверяются.
     private void requireActiveMultiMerchantLogin(String providerLogin) {
         if (!providerLogin.startsWith(MULTI_MERCHANT_PREFIX) || providerLogin.length() == MULTI_MERCHANT_PREFIX.length()) {
             throw new BusinessException("Provider login must be a multimerchant login: " + MULTI_MERCHANT_PREFIX + "<login>");
@@ -346,9 +343,8 @@ public class CompanyService {
         }
     }
 
-    // Терминалы компании ходят к провайдеру с её логином (Р-93), выписка видит только мерчантов логина (Р-97):
-    // логин без мерчанта заведённого терминала оставил бы его без платежей, возвратов по старым и выписки
-    // (LOGIN-CHANGE-TERMINALS). Заблокированные — тоже: возврат идёт и по ним. Без merchant_rid не сверить.
+    // Новый логин должен покрывать мерчантов всех терминалов, и заблокированных: иначе у них пропадут платежи,
+    // возвраты и выписка.
     private void requireLoginCoversTerminals(String providerLogin, Company company) {
         Set<String> merchants = providerLogins.activeMerchantRidsOf(providerLogin.substring(MULTI_MERCHANT_PREFIX.length()));
         List<Integer> uncovered = terminalRepository.findAllByCompanyIdOrderByNameAscIdAsc(company.getId()).stream()
@@ -366,7 +362,7 @@ public class CompanyService {
         }
     }
 
-    // Логин к провайдеру видит только SYSTEM_ADMIN: он его и задаёт (Р-93).
+    // Логин к провайдеру видит только SYSTEM_ADMIN.
     private CompanyResponse mapToResponse(Company company, Role actorRole) {
         return new CompanyResponse(
                 company.getId(),

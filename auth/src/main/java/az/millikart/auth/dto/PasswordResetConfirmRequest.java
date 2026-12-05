@@ -5,8 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
-// Смена пароля по ссылке из письма (Р-144): токен ссылки, новый пароль и код второго фактора — 6 цифр из
-// приложения или резервный код, как на шаге входа.
+// Код — 6 цифр из приложения или резервный.
 public record PasswordResetConfirmRequest(
         @NotBlank(message = "Reset link token is required")
         @Size(max = 128, message = "Reset link token is malformed")

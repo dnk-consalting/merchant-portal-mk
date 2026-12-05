@@ -3,14 +3,14 @@ package az.millikart.auth.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
-// Подключение второго фактора по шагу входа, выданному после верного пароля (Р-141).
+// Токен шага входа выдаётся после верного пароля.
 public record MfaSetupRequest(
         @NotBlank(message = "Sign-in step token is required")
         @Size(max = 128, message = "Sign-in step token is malformed")
         String mfaToken
 ) {
 
-    // Токен шага — секрет: сгенерированный toString напечатал бы его в любой лог.
+    // Токен не должен попасть в лог через toString.
     @Override
     public String toString() {
         return "MfaSetupRequest[mfaToken=***]";

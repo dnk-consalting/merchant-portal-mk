@@ -44,7 +44,7 @@ public class TerminalController {
 
     private static final int MAX_PAGE_SIZE = 200;
 
-    // Приводятся, а не отвергаются: PageRequest.of бросает на page < 0 и size < 1, и клиент получил бы 500.
+    // Неверные page и size исправляем, а не отвергаем: иначе PageRequest.of упадёт и клиент получит 500.
     @GetMapping
     public PagedResponse<TerminalResponse> list(
             @RequestParam(defaultValue = "0") int page,
@@ -74,7 +74,7 @@ public class TerminalController {
         return terminalService.getTerminal(id, principal);
     }
 
-    // Блокировка — полем status; DELETE нет: на терминал ссылаются платёжные ссылки (Р-37).
+    // Блокировка — через поле status. Удалять терминал нельзя: на него ссылаются платёжные ссылки.
     @PatchMapping("/{id}")
     public TerminalResponse update(@PathVariable Integer id,
                                   @Valid @RequestBody UpdateTerminalRequest request,

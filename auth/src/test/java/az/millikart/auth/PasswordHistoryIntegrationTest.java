@@ -28,14 +28,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// PCI DSS 8.3.7 (Р-102): свой новый пароль не повторяет ни один из четырёх последних — текущий и три
-// прежних. Пятый назад уже можно. Сброс чужого пароля историю не проверяет: отказ был бы оракулом прежних
-// паролей пользователя для администратора.
+// Новый пароль не повторяет четыре последних (PCI DSS 8.3.7). При сбросе чужого не проверяем: отказ выдал бы старые
+// пароли.
 @SpringBootTest
 @AutoConfigureMockMvc
 class PasswordHistoryIntegrationTest {
 
-    // Своя сеть (TEST-NET-1): 198.51.100.x и 203.0.113.x заняты тестами, которые нарочно исчерпывают лимит.
+    // Свой адрес: 198.51.100.x и 203.0.113.x исчерпывают лимит в других тестах.
     private static final String CLIENT_ADDRESS = "192.0.2.102";
     private static final String RECENT = "The new password must differ from the last 4 passwords";
     private static final String ADMIN = "admin@millikart.az";
@@ -75,20 +74,20 @@ class PasswordHistoryIntegrationTest {
         for (int i = 1; i <= 3; i++) {
             changePassword(CLERK, PASSWORDS[i - 1], PASSWORDS[i]).andExpect(status().isOk());
         }
-        // Текущий — FourthPassword4!, прежние — Third, Second, First: все четыре под запретом.
+        // Текущий и три прежних пароля запрещены.
         for (int i = 0; i <= 3; i++) {
             changePassword(CLERK, PASSWORDS[3], PASSWORDS[i]).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message", is(RECENT)))
                     .andExpect(jsonPath("$.code", is("PASSWORD_RECENTLY_USED")));
         }
         changePassword(CLERK, PASSWORDS[3], PASSWORDS[4]).andExpect(status().isOk());
-        // Теперь First — пятый назад: снова можно.
+        // Первый пароль теперь пятый с конца, его снова можно.
         changePassword(CLERK, PASSWORDS[4], PASSWORDS[0]).andExpect(status().isOk());
         assertEquals(3, passwordHistoryRepository.findByUserIdOrderByReplacedAtDesc(user(CLERK).getId()).size(),
                 "nothing older than the three before the current one is kept");
     }
 
-    // Свой пароль через правку учётки — та же проверка.
+    // Смена своего пароля через правку учётки проверяет историю так же.
     @Test
     void yourOwnPasswordThroughTheUserApi_isCheckedToo() throws Exception {
         String adminToken = tokenOf(ADMIN, PASSWORDS[0]);
@@ -99,8 +98,7 @@ class PasswordHistoryIntegrationTest {
                 .andExpect(jsonPath("$.code", is("PASSWORD_RECENTLY_USED")));
     }
 
-    // Сброс чужого пароля истории не спрашивает — но пароль, который выдал администратор, владелец при
-    // обязательной смене повторить не сможет, как и свои прежние.
+    // При сбросе чужого пароля история не проверяется, но повторить выданный пароль владелец не сможет.
     @Test
     void anAdminReset_isNotCheckedAgainstTheHistory_butTheOwnersNextChangeIs() throws Exception {
         changePassword(CLERK, PASSWORDS[0], PASSWORDS[1]).andExpect(status().isOk());

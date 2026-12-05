@@ -10,9 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
 
-// Слепок provider_terminals пишет только ecom, здесь его только читают. Своего JPA-маппинга чужой
-// таблицы не заводить: он молча разойдётся с ней. Таблицы ещё нет (ecom не стартовал) — сверять не
-// с чем, и ни один статус не меняется.
+// Таблицу пишет только ecom, сущность для неё не заводить. Если таблицы ещё нет, ни один статус не меняется.
 @Repository
 public class ProviderTerminalStatusRepository {
 
@@ -33,7 +31,7 @@ public class ProviderTerminalStatusRepository {
         return !snapshotTableMissing();
     }
 
-    // Нет rid в карте — «не знаем», а не «выключен»: у нас что-то меняет только явный active = false.
+    // Нет rid в карте — «не знаем», а не «выключен». Меняет что-то только явный active = false.
     @SuppressWarnings("unchecked")
     public Map<String, Boolean> activityByRid() {
         if (snapshotTableMissing()) {
@@ -56,7 +54,7 @@ public class ProviderTerminalStatusRepository {
 
         static final String TERMINAL_OWNER_PREFIX = "TerminalSys/";
 
-        // В terminals логин лежит с префиксом владельца («TerminalSys/Admin»), слепок — без него (Р-83).
+        // В terminals логин с префиксом «TerminalSys/», в слепке — без него.
         public String gatewayLogin() {
             if (login == null || login.isBlank()) {
                 return null;
@@ -81,7 +79,7 @@ public class ProviderTerminalStatusRepository {
         return Optional.of(toRow(rows.getFirst()));
     }
 
-    // Сверке — переносить в terminals смену названия, логина и номера у провайдера (Р-67, Р-96).
+    // Для сверки: она переносит к нам новые название, логин и номер терминала.
     @SuppressWarnings("unchecked")
     public Map<String, ProviderTerminalRow> rowsByRid() {
         if (snapshotTableMissing()) {

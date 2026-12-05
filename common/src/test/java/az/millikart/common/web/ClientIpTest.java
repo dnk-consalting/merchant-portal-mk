@@ -7,14 +7,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
-// P3-Auth / P2-10: правила ClientIp — та самая разница между лимитом запросов и лимитом, который
-// обходится одним заголовком. Без Spring: MockHttpServletRequest для этого кода — полноценный
-// запрос, и весь смысл класса в том, что он больше ни от чего не зависит.
+// Поддельный заголовок не должен менять адрес клиента: иначе лимит попыток легко обойти.
 class ClientIpTest {
 
     private static final Set<String> LOOPBACK = Set.of("127.0.0.1", "::1");
 
-    // X-Real-IP пишет сам nginx, из $remote_addr — он побеждает всё остальное.
+    // X-Real-IP пишет сам nginx, он важнее остальных.
     @Test
     @DisplayName("1. trusted peer, X-Real-IP present → X-Real-IP")
     void trustedPeer_xRealIpWins() {
@@ -26,9 +24,7 @@ class ClientIpTest {
         assertEquals("203.0.113.7", ClientIp.resolve(request, LOOPBACK));
     }
 
-    // Сердце P2-10. $proxy_add_x_forwarded_for дописывает настоящего пира в КОНЕЦ списка и
-    // оставляет впереди то, что прислал клиент, поэтому первый элемент (здесь 9.9.9.9) — ровно
-    // тот, который выбрал атакующий.
+    // Берём последний адрес из X-Forwarded-For: первый мог подделать клиент.
     @Test
     @DisplayName("2. trusted peer, no X-Real-IP → the LAST element of X-Forwarded-For")
     void trustedPeer_forwardedForTakesTheLastElement() {
@@ -49,7 +45,7 @@ class ClientIpTest {
         assertEquals("203.0.113.7", ClientIp.resolve(request, LOOPBACK));
     }
 
-    // Запрос, пришедший не через наш прокси, не несёт ничего, чему есть причина верить.
+    // Запрос пришёл не через наш прокси: заголовкам не верим.
     @Test
     @DisplayName("3. untrusted peer with forged headers → the peer address")
     void untrustedPeer_headersIgnored() {
@@ -70,8 +66,7 @@ class ClientIpTest {
         assertEquals("127.0.0.1", ClientIp.resolve(request, LOOPBACK));
     }
 
-    // Значение становится ключом кэша в лимитере логина, поэтому заголовок, который не является
-    // адресом, туда попадать не должен. Откат к адресу пира — безопасный ответ, а не ошибка.
+    // В заголовке не адрес — берём адрес соединения.
     @Test
     @DisplayName("5. implausible X-Real-IP (empty, blanks, 500 chars, not an address) → the peer address")
     void implausibleHeader_peerAddress() {
@@ -81,12 +76,11 @@ class ClientIpTest {
         assertEquals("127.0.0.1", resolveWithRealIp("not-an-address"));
         assertEquals("127.0.0.1", resolveWithRealIp("1.2.3.4.5"));
         assertEquals("127.0.0.1", resolveWithRealIp("203.0.113.7 evil"));
-        // Имя, которое резолвится, — тоже не адрес. Без looksLikeLiteral getByName сходил бы в DNS и
-        // вернул «localhost» адресом клиента; строки выше этого не ловят — они просто не резолвятся.
+        // Имя хоста — не адрес, и искать его в DNS нельзя.
         assertEquals("127.0.0.1", resolveWithRealIp("localhost"));
     }
 
-    // Мусор в X-Real-IP не отключает запасной путь — X-Forwarded-For всё равно читается.
+    // Мусор в X-Real-IP не мешает прочитать X-Forwarded-For.
     @Test
     @DisplayName("5b. implausible X-Real-IP but a usable X-Forwarded-For → the last forwarded element")
     void implausibleRealIp_fallsThroughToForwardedFor() {
@@ -98,9 +92,7 @@ class ClientIpTest {
         assertEquals("203.0.113.7", ClientIp.resolve(request, LOOPBACK));
     }
 
-    // Контейнер может сообщить loopback в любом написании, а конфигурация написана в одном.
-    // Обе стороны сравниваются канонически, поэтому ::1 в списке совпадает с 0:0:0:0:0:0:0:1
-    // на проводе — иначе сервис, доступный по IPv6, молча перестал бы верить своему прокси.
+    // ::1 и 0:0:0:0:0:0:0:1 — один адрес, иначе прокси по IPv6 перестанет быть доверенным.
     @Test
     @DisplayName("6. ::1 in the trusted list works like 127.0.0.1, in either spelling")
     void ipv6Loopback_isTrustedTheSameWay() {
@@ -115,7 +107,7 @@ class ClientIpTest {
         assertEquals("203.0.113.7", ClientIp.resolve(longForm, LOOPBACK));
     }
 
-    // Верная настройка для сервиса, перед которым ничего нет: не верить ни одному заголовку.
+    // Без прокси перед сервисом не верим никаким заголовкам.
     @Test
     @DisplayName("7. empty trusted list → headers are never believed")
     void emptyTrustedList_headersNeverBelieved() {

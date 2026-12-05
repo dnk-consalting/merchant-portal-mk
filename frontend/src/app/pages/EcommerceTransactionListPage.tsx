@@ -57,7 +57,7 @@ import { getStatusColorScheme } from '../utils/statusColors';
 
 const PAGE_SIZES = [25, 50, 100];
 
-// Значение для <input type="datetime-local">: местное время браузера без пояса.
+// Местное время браузера без пояса, как ждёт datetime-local.
 const toLocalInput = (date: Date | null): string => {
   if (!date) return '';
   const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -70,8 +70,7 @@ const fromLocalInput = (value: string): Date | null => {
   return isNaN(parsed.getTime()) ? null : parsed;
 };
 
-// По умолчанию — последние семь суток целиком: выписку смотрят днями. Конец — конец сегодняшнего дня,
-// а не «сейчас»: иначе «Обновить» через час не показал бы заказы, созданные после открытия страницы.
+// Семь суток до конца сегодняшнего дня, а не до «сейчас»: иначе «Обновить» не покажет новые заказы.
 const defaultPeriod = (): { from: Date; to: Date } => {
   const from = new Date();
   from.setDate(from.getDate() - 6);
@@ -81,8 +80,8 @@ const defaultPeriod = (): { from: Date; to: Date } => {
   return { from, to };
 };
 
-// На экране — черновик, в запрос уходит только применённая копия (Р-88): каждый запрос — проход по
-// периоду на боевой базе провайдера, и отмена в браузере его там не останавливает.
+// Запрос уходит только по применённым фильтрам: каждый нагружает боевую базу провайдера, и отмена в браузере его там
+// не остановит.
 type Filters = {
   dateFrom: Date | null;
   dateTo: Date | null;
@@ -114,15 +113,11 @@ const sameFilters = (a: Filters, b: Filters): boolean =>
   && a.status === b.status
   && a.paymentType === b.paymentType;
 
-// Текст отказа сервера (400 за период, 403 без компании) или null — тогда на экране общая подпись.
+// null — сервер не дал текста, показываем общий.
 const serverMessage = (err: unknown): string | null =>
   axios.isAxiosError(err) && typeof err.response?.data?.message === 'string' ? err.response.data.message : null;
 
-/**
- * Выписка провайдера из сервиса `ecom` (Р-65, `project_docs/modules/ecom.md` §2). Всё считает сервер: итоги —
- * отдельным `/stats` по всему периоду, а не по загруженным строкам. Страница курсорная, «показать ещё»:
- * общего числа строк у выписки нет намеренно.
- */
+/** Итоги считает сервер за весь период, а не по загруженным строкам. Общего числа строк у выписки нет намеренно. */
 export const EcommerceTransactionListPage: React.FC = () => {
   const { tObj } = useLanguage();
   const navigate = useNavigate();
@@ -130,8 +125,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const t = tObj.ecommerce;
 
-  // Поля ниже — черновик; запросы идут только по `applied`. При открытии страницы оба совпадают,
-  // и выписка за период по умолчанию грузится один раз.
+  // Поля формы — черновик, запросы строим только из applied.
   const [initialFilters] = useState(defaultFilters);
   const [dateFrom, setDateFrom] = useState<Date | null>(initialFilters.dateFrom);
   const [dateTo, setDateTo] = useState<Date | null>(initialFilters.dateTo);
@@ -152,7 +146,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<{ message: string | null } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  // Номер выборки: «показать ещё», начатое до смены фильтров, не должно дописать строки старой выборки.
+  // Защита от позднего «показать ещё»: строки старой выборки не должны попасть в новую.
   const generation = useRef(0);
 
   const problem = periodProblem(dateFrom, dateTo);
@@ -163,7 +157,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
   );
   const dirty = !sameFilters(draft, applied);
 
-  // Период применённых фильтров всегда валиден: с ошибкой периода «Применить» недоступна.
+  // С ошибкой в периоде «Применить» недоступна, поэтому здесь период всегда верный.
   const query = useMemo<EcomQuery | null>(() => (
     !applied.dateFrom || !applied.dateTo
       ? null
@@ -174,8 +168,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
         }
   ), [applied]);
 
-  // Итоги зависят только от периода, терминалов и типа оплаты (`modules/ecom.md` §2.5): смена суммы,
-  // поиска и статуса их не перезапрашивает.
+  // Сумма, поиск и статус на итоги не влияют, поэтому их смена итоги не перезапрашивает.
   const { dateFrom: appliedFrom, dateTo: appliedTo, merchantRids: appliedRids, paymentType: appliedType } = applied;
   const statsQuery = useMemo(() => (
     !appliedFrom || !appliedTo
@@ -205,10 +198,9 @@ export const EcommerceTransactionListPage: React.FC = () => {
     [terminals]
   );
 
-  // Заказ — панелью поверх выписки, его номер — в адресе: «Назад» браузера закрывает панель, а фильтры и
-  // подгруженные строки остаются на месте, без нового прохода по базе шлюза.
+  // Заказ открываем панелью, а номер держим в адресе: «Назад» закроет её без нового запроса к базе шлюза.
   const openOrderId = searchParams.get('order') || null;
-  // Номер держится и на время закрытия, иначе панель уезжала бы пустой.
+  // Номер помним и во время закрытия, иначе панель уезжает пустой.
   const lastOrderId = useRef<string | null>(null);
   if (openOrderId) lastOrderId.current = openOrderId;
   const drawerOrderId = openOrderId ?? lastOrderId.current;
@@ -219,8 +211,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
     setSearchParams(next, { state: { orderFromList: true } });
   };
 
-  // Деньги в панели сдвинулись — после её закрытия выписка перечитывается, иначе строка останется со старым
-  // статусом. Без этого закрытие панели шлюз не трогает.
+  // Выписку перечитываем, только если в панели двигали деньги: лишний раз базу шлюза не трогаем.
   const moneyMoved = useRef(false);
   useEffect(() => {
     if (openOrderId === null && moneyMoved.current) {
@@ -229,8 +220,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
     }
   }, [openOrderId]);
 
-  // Открытую отсюда панель закрывает шаг назад: иначе «Назад» браузера открыл бы её снова. Открытую по
-  // ссылке — замена адреса.
+  // Открытую отсюда панель закрываем шагом назад, иначе «Назад» браузера откроет её снова.
   const closeOrder = () => {
     if ((location.state as { orderFromList?: boolean } | null)?.orderFromList) {
       navigate(-1);
@@ -250,8 +240,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
   useEffect(() => {
     generation.current += 1;
     if (!query) {
-      // Период невалиден: запроса не будет, и спиннер от прерванного предыдущего запроса
-      // нужно погасить здесь — его `finally` при отмене этого не делает.
+      // Запроса не будет, поэтому спиннер прерванного запроса гасим здесь: сам он этого не сделает.
       setOrders([]);
       setNextCursor(null);
       setLoading(false);
@@ -429,7 +418,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
             onChange={e => setMaxAmount(e.target.value)}
             sx={fieldSx}
           />
-          {/* Статус отбирает сервер после сборки заказа (Р-87): на экране ничего не отсеивается. */}
+          {/* Статус отбирает сервер, на экране ничего не отсеиваем. */}
           <TextField
             select
             label={t.statusFilter}
@@ -507,7 +496,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
               </Stack>
             ))}
           </Stack>
-          {/* Разбивка по статусам — цифры, не кнопки: фильтр статуса — в форме. */}
+          {/* Это только цифры, фильтр статуса стоит в форме. */}
           <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 3, rowGap: 1 }}>
             {ECOM_STATUSES.filter(value => stats.statusCounts[value] > 0).map(value => (
               <Box key={value} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -622,8 +611,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
               {orders.length === 0 && !loading && (
                 <TableRow>
                   <TableCell colSpan={8} align="center" sx={{ py: 6 }}>
-                    {/* С фильтром по статусу пустая страница с курсором — не «ничего нет», а «в просмотренной
-                        части нет»: сервер упёрся в потолок просмотра, дальше ищет «показать ещё». */}
+                    {/* Пустая страница с курсором — не «ничего нет»: сервер просмотрел только часть заказов. */}
                     <Typography color="text.secondary">{nextCursor ? t.noMatchesYet : t.empty}</Typography>
                   </TableCell>
                 </TableRow>
@@ -648,7 +636,7 @@ export const EcommerceTransactionListPage: React.FC = () => {
         anchor="right"
         open={openOrderId !== null}
         onClose={closeOrder}
-        // Тёмная схема осветляет Paper по высоте тени: панель стала бы светлее карточек заказа внутри (Р-146).
+        // В тёмной теме тень осветляет Paper, и панель стала бы светлее карточек внутри.
         slotProps={{ paper: { sx: { width: { xs: '100%', md: 'min(1100px, 92vw)' }, p: { xs: 2, md: 3 }, backgroundImage: 'none' } } }}
       >
         {drawerOrderId && (

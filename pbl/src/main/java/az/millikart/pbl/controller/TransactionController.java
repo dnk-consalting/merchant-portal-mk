@@ -40,7 +40,7 @@ public class TransactionController {
         return paymentLinkService.refund(transactionId, request, principal);
     }
 
-    // Только SYSTEM_ADMIN, после сверки с провайдером: executed — прошла ли неподтверждённая операция (Р-123).
+    // Только SYSTEM_ADMIN, после сверки с провайдером. executed — прошла ли операция.
     @PostMapping("/{transactionId}/resolve-outcome")
     public TransactionResponse resolveOutcome(@PathVariable UUID transactionId,
                                               @Valid @RequestBody ResolveOutcomeRequest request,
@@ -60,13 +60,13 @@ public class TransactionController {
         return paymentLinkService.checkAndStatusUpdate(identifier, principal);
     }
 
-    // id — уникальный хвост сортировки: без него строки переезжают между страницами (P2-1).
+    // Сортировка заканчивается на id, иначе строка попадёт на две страницы.
     @GetMapping
     public PagedResponse<TransactionResponse> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @AuthenticationPrincipal UserPrincipal principal) {
-        // Параметры приводятся, а не отвергаются: PageRequest.of бросает на page < 0 и size < 1 (P2-1).
+        // Неверные page и size исправляем: PageRequest.of на них бросает.
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
         return paymentLinkService.listTransactions(pageable, principal);

@@ -16,8 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// Резервные коды второго фактора вошедшего пользователя (Р-142) — только свои, по токену; чужих кодов нет ни у кого.
-// Под /users, а не /auth: /auth публичен (PublicEndpoints), а здесь нужен вошедший.
+// Только свои коды. Путь под /users, а не /auth: /auth открыт без входа.
 @RestController
 @RequestMapping("/api/v1/users/me/mfa-backup-codes")
 public class MfaBackupCodesController {
@@ -35,7 +34,7 @@ public class MfaBackupCodesController {
         return authService.backupCodesStatus(principal);
     }
 
-    // Адрес — для лимита попыток: неверный код из приложения считается неудачей входа.
+    // Адрес нужен для лимита: неверный код считается неудачным входом.
     @PostMapping
     public MfaBackupCodesResponse regenerate(@Valid @RequestBody MfaCodeRequest request,
                                              @AuthenticationPrincipal UserPrincipal principal,

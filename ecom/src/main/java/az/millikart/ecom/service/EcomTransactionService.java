@@ -35,7 +35,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-// Пустой скоуп — пустая выписка без похода в шлюз, а не чужие платежи (Р-97, AGENTS.md §10).
+// Нет доступных мерчантов — пустая выписка без запроса к шлюзу, а не чужие платежи.
 @Service
 public class EcomTransactionService {
 
@@ -71,7 +71,7 @@ public class EcomTransactionService {
                                                     BigDecimal minAmount, BigDecimal maxAmount, String query,
                                                     String status, String paymentType,
                                                     String cursor, Integer size, UserPrincipal principal) {
-        // Незнакомое значение фильтра — 400 до всякого похода в шлюз, а не молча пустой фильтр.
+        // Незнакомое значение фильтра — 400 до запроса к шлюзу, а не «без фильтра».
         EcomStatus wantedStatus = parseStatus(status);
         EcomPaymentType type = parsePaymentType(paymentType);
         EcomScope scoped = scope.scopeFor(principal);
@@ -103,15 +103,14 @@ public class EcomTransactionService {
 
         List<EcomTransactionResponse> orders =
                 EcomOrderAssembler.assemble(repository.findRows(pageIds, filter.merchantRids(), filter.dateFrom()));
-        // Курсор — последний номер страницы, а не последней собранной строки: заказ, пропавший
-        // между двумя запросами, не должен сдвинуть следующую страницу.
+        // Курсор — по номерам страницы, а не по собранным заказам: заказ, пропавший между запросами, не сдвинет
+        // следующую страницу.
         String nextCursor = hasMore ? encodeCursor(pageIds.get(pageIds.size() - 1)) : null;
         return new CursorPage<>(orders, nextCursor);
     }
 
-    // Статус считается в Java по операциям заказа, второго набора правил в SQL не заводить (Р-87).
-    // Просмотр ограничен status-scan-limit: страница бывает короче размера или пустой, но с курсором
-    // последнего просмотренного заказа. Курсор null — просмотрен весь период.
+    // Статус считается в Java, правила в SQL не копировать. Просмотр ограничен, и страница бывает короткой или пустой;
+    // конец — когда курсор null.
     private CursorPage<EcomTransactionResponse> pageOfStatus(EcomTransactionFilter filter, Long before,
                                                              int pageSize, EcomStatus wanted) {
         int limit = Math.max(properties.getStatusScanLimit(), pageSize);
@@ -154,7 +153,7 @@ public class EcomTransactionService {
         }
     }
 
-    // Фильтра статуса нет: итоги и так разложены по статусам.
+    // Фильтра по статусу нет: итоги и так разложены по статусам.
     public EcomStatsResponse stats(Instant dateFrom, Instant dateTo, List<String> merchantRids,
                                    String paymentType, UserPrincipal principal) {
         EcomPaymentType type = parsePaymentType(paymentType);
@@ -174,8 +173,7 @@ public class EcomTransactionService {
         return result;
     }
 
-    // Те же заказы и правила денег, что в итогах выписки, одним проходом: главная открывается чаще
-    // выписки, и второго запроса к боевой базе шлюза на неё быть не должно (Р-91).
+    // Всё одним проходом: второго запроса к боевой базе шлюза на главную быть не должно.
     public EcomDashboardResponse dashboard(Instant dateFrom, Instant dateTo, UserPrincipal principal) {
         EcomScope scoped = scope.scopeFor(principal);
         requireWindow(dateFrom, dateTo);
@@ -217,8 +215,7 @@ public class EcomTransactionService {
                 topTerminals);
     }
 
-    // Без похода в шлюз. Мерчант без строки в слепке терминалов остаётся с названием из слепка логинов:
-    // иначе свои платежи по нему не отфильтровать.
+    // Без запроса к шлюзу. Мерчант без терминала в слепке тоже в списке, иначе его платежи не отфильтровать.
     public List<EcomTerminalResponse> terminals(UserPrincipal principal) {
         List<String> rids = scope.scopeFor(principal).merchantRids();
         if (rids.isEmpty()) {
@@ -245,8 +242,8 @@ public class EcomTransactionService {
     public EcomTransactionResponse order(String orderId, UserPrincipal principal) {
         List<String> rids = scope.scopeFor(principal).merchantRids();
         Long id = parseOrderId(orderId);
-        // Чужой, несуществующий и незавершённый заказ неотличимы: подобранный номер не должен
-        // подтверждать, что такой заказ у провайдера есть.
+        // Чужой, несуществующий и незавершённый заказ дают один ответ, чтобы подбором номера нельзя было узнать о
+        // заказе.
         List<EcomTransactionResponse> orders = List.of();
         if (!rids.isEmpty() && id != null) {
             long started = System.nanoTime();
@@ -254,14 +251,13 @@ public class EcomTransactionService {
             log.info("Order card {}: found={}, merchants={}, took {} ms", id, !orders.isEmpty(), rids.size(), elapsedMillis(started));
         }
         if (orders.isEmpty()) {
-            // Номер из адреса отражается в ответ, только когда это число.
+            // Номер из адреса повторяем в ответе, только если это число.
             throw new ResourceNotFoundException(id != null ? "Transaction not found: " + id : "Transaction not found");
         }
         return withActions(orders.get(0), principal);
     }
 
-    // Кнопки возврата и списания (Р-124). Заказ, заведённый порталом, проводит pbl (решение 5 к MONEY-ACTIONS-ALL):
-    // вместо своих кнопок — номер его операции, и деньги учитываются в одном месте.
+    // Заказ портала проводит pbl: вместо кнопок отдаём номер его операции, чтобы деньги учитывались в одном месте.
     private EcomTransactionResponse withActions(EcomTransactionResponse order, UserPrincipal principal) {
         Optional<UUID> portalTransaction = portal.portalTransactionOf(order.orderId());
         if (portalTransaction.isPresent()) {
@@ -275,7 +271,6 @@ public class EcomTransactionService {
         boolean credentials = terminal.map(PortalPaymentsRepository.PortalTerminal::companyId)
                 .map(portal::hasProviderCredentials)
                 .orElse(false);
-        // DMS — по операциям заказа, как фильтр типа оплаты (Р-87): авторизация или списание.
         boolean dms = order.operations().stream()
                 .anyMatch(op -> EcomOperationKind.AUTHORIZATION.name().equals(op.kind())
                         || EcomOperationKind.CAPTURE.name().equals(op.kind()));
@@ -296,12 +291,12 @@ public class EcomTransactionService {
         }
     }
 
-    // Каждый запрос выписки — проход по боевой базе шлюза (Р-91): одна строка INFO с его ценой.
+    // Каждый запрос нагружает боевую базу шлюза, поэтому его время пишется в лог.
     private static long elapsedMillis(long startedNanos) {
         return (System.nanoTime() - startedNanos) / 1_000_000;
     }
 
-    // Фильтр только сужает скоуп: мерчант вне скоупа из запроса выпадает (Р-97).
+    // Фильтр только сужает доступное: чужой мерчант из запроса выпадает.
     private static List<String> narrow(List<String> scopeRids, List<String> requested) {
         if (requested == null || requested.isEmpty()) {
             return scopeRids;
@@ -309,8 +304,7 @@ public class EcomTransactionService {
         return scopeRids.stream().filter(requested::contains).distinct().toList();
     }
 
-    // Период обязателен и ограничен сверху: выписка «за всё время» — полный скан операционной
-    // базы шлюза на инстансе, который в этот момент проводит авторизации.
+    // Период обязателен и ограничен: иначе запрос прочитает всю базу, которая проводит платежи.
     private void requireWindow(Instant dateFrom, Instant dateTo) {
         if (dateFrom == null || dateTo == null) {
             throw new BusinessException("dateFrom and dateTo are required");
@@ -329,7 +323,7 @@ public class EcomTransactionService {
         return Math.clamp(value, 1, properties.getMaxPageSize());
     }
 
-    // Значения — ровно имена enum, регистрозависимо, как у parseRole: «success» — не SUCCESS.
+    // Сравнение с учётом регистра: «success» — не SUCCESS.
     private static EcomStatus parseStatus(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -365,8 +359,7 @@ public class EcomTransactionService {
         return id > 0 ? id : null;
     }
 
-    // Курсор — позиция, а не секрет: номер последнего заказа страницы. Base64 — чтобы клиент не
-    // собирал его сам; подделка не даёт ничего, скоуп подставляется в запрос отдельно.
+    // Курсор — не секрет: подделка ничего не даёт, права проверяются отдельно.
     private static String encodeCursor(long orderId) {
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(Long.toString(orderId).getBytes(StandardCharsets.UTF_8));
@@ -383,7 +376,7 @@ public class EcomTransactionService {
             orderId = null;
         }
         if (orderId == null) {
-            // 400, а не 500: курсор правит клиент. Само значение в ответ не отражается.
+            // 400, а не 500: курсор приходит от клиента. Его значение в ответ не возвращать.
             log.warn("Rejecting an unreadable statement cursor");
             throw new BusinessException("Invalid page cursor");
         }

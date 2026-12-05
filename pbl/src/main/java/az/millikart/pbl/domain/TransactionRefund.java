@@ -17,8 +17,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-// Подтверждённый возврат со временем возврата: по нему статистика вычитает возвраты (Р-89). Пишется
-// в одной транзакции с ростом refunded_amount; свидетельство для спора — provider_response.mpRefunds.
+// Писать в одной транзакции с refunded_amount. По этим строкам статистика вычитает возвраты.
 @Entity
 @Table(name = "transaction_refunds")
 @Getter
@@ -39,7 +38,7 @@ public class TransactionRefund {
     @Column(name = "amount", nullable = false, updatable = false)
     private BigDecimal amount;
 
-    // Тот же момент, что в mpRefunds[i].at: берётся один раз и пишется в оба места.
+    // То же время, что в mpRefunds.
     @Column(name = "refunded_at", nullable = false, updatable = false)
     private Instant refundedAt;
 

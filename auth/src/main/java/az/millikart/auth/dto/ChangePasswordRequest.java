@@ -4,7 +4,7 @@ import az.millikart.common.validation.ValidPassword;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
-// Смена пароля без сессии: ею кончается обязательная смена при первом входе (Р-100).
+// Смена пароля без сессии: обязательная при первом входе.
 public record ChangePasswordRequest(
         @NotBlank(message = "Username is required")
         @Email(message = "Username must be a valid email address")

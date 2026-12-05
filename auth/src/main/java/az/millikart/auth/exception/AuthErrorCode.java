@@ -1,7 +1,6 @@
 package az.millikart.auth.exception;
 
-// Коды отказов входа и восстановления пароля — поле code ответа (Р-145). Экран переводит их на язык
-// интерфейса: имя кода — контракт с фронтендом (frontend/src/app/utils/authError.ts), не переименовывать.
+// Имена кодов не менять: по ним фронтенд (authError.ts) переводит отказ.
 public enum AuthErrorCode {
     INVALID_CREDENTIALS,
     ACCOUNT_LOCKED,

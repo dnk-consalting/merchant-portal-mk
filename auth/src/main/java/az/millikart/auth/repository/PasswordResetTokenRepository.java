@@ -15,18 +15,18 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
 
     Optional<PasswordResetToken> findByTokenHash(String tokenHash);
 
-    // Условный UPDATE: 0 строк — ссылку уже израсходовал встречный запрос или она истекла, пароль по ней не
-    // меняется. Без clearAutomatically: правки пользователя в той же транзакции остаются в сессии.
+    // 0 строк — ссылка использована или истекла: пароль не менять. clearAutomatically не ставить: правки пользователя
+    // в этой транзакции не сохранятся.
     @Modifying(flushAutomatically = true)
     @Query("UPDATE PasswordResetToken t SET t.usedAt = :now WHERE t.id = :id AND t.usedAt IS NULL AND t.expiresAt > :now")
     int markUsedIfLive(@Param("id") UUID id, @Param("now") Instant now);
 
-    // Новый запрос и смена пароля гасят прежние ссылки пользователя.
+    // Новый запрос и смена пароля отключают прежние ссылки.
     @Modifying(flushAutomatically = true)
     @Query("UPDATE PasswordResetToken t SET t.usedAt = :now WHERE t.userId = :userId AND t.usedAt IS NULL")
     int voidAllOfUser(@Param("userId") UUID userId, @Param("now") Instant now);
 
-    // Гигиена: истёкшая ссылка и так отвергается.
+    // Только чистка таблицы: истёкшая ссылка и так не принимается.
     @Modifying(flushAutomatically = true)
     @Query("DELETE FROM PasswordResetToken t WHERE t.expiresAt < :now")
     int deleteAllExpiredBefore(@Param("now") Instant now);

@@ -5,8 +5,7 @@ import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-// Название и VÖEN компании для чека плательщика (Р-130). Строки пишет directory, pbl только читает —
-// поэтому запрос, а не сущность. VÖEN пуст у компаний, заведённых без него (Р-129).
+// Таблицу пишет directory, здесь только чтение. VÖEN бывает пуст.
 @Repository
 public class CompanyRequisitesRepository {
 

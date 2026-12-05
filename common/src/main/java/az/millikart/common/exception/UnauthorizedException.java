@@ -8,7 +8,7 @@ public class UnauthorizedException extends RuntimeException {
         this(null, message);
     }
 
-    // Код отказа для перевода на экране (Р-145).
+    // code — для перевода на экране.
     public UnauthorizedException(String code, String message) {
         super(message);
         this.code = code;

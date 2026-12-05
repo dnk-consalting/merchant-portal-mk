@@ -108,9 +108,9 @@ const buildTimeline = (link: PaymentLink): TimelineEvent[] => {
     },
   ];
 
-  // По дате оплаты, а не по статусу: статуса `paid` у бэкенда нет (Р-33).
+  // Смотрим на дату оплаты: статуса paid у бэкенда нет.
   if (link.paidAt) {
-    // Карту API по ссылке не отдаёт — она в операции; подставлять `Visa ···· 4242` нельзя (Р-48).
+    // Карты у ссылки в API нет, выдуманную не подставлять.
     events.push({
       label: 'Payment Received',
       time: formatDateTime(link.paidAt),
@@ -118,7 +118,7 @@ const buildTimeline = (link: PaymentLink): TimelineEvent[] => {
       color: '#2e7d32',
       detail: formatCurrency(link.amount, link.currency),
     });
-    // «Customer Redirected» не показывается: времени у события в API нет, выдумывать нельзя (Р-48).
+    // Перехода клиента здесь нет: его времени API не отдаёт, выдумывать нельзя.
   }
 
   if (link.status === 'EXPIRED') {
@@ -134,7 +134,7 @@ const buildTimeline = (link: PaymentLink): TimelineEvent[] => {
   if (link.status === 'CANCELED') {
     events.push({
       label: 'Link Cancelled',
-      // Момента отмены бэкенд не отдаёт, выдумывать его нельзя (Р-48).
+      // Времени отмены бэкенд не отдаёт, выдумывать нельзя.
       time: '—',
       icon: <CancelIcon sx={{ fontSize: 16 }} />,
       color: '#c62828',
@@ -145,12 +145,12 @@ const buildTimeline = (link: PaymentLink): TimelineEvent[] => {
   return events;
 };
 
-// Только ответ `GET /payment-links/{id}/transactions`: сочинять операции по полям ссылки нельзя (Р-48).
+// Только операции из ответа сервера, по полям ссылки их не выдумывать.
 const LinkedTransactions: React.FC<{ link: PaymentLink }> = ({ link }) => {
   const navigate = useNavigate();
   const { tObj } = useLanguage();
   const [transactions, setTransactions] = useState<any[]>([]);
-  // Отказ загрузки — отдельно от «платежей ещё нет»: 403 или 500 не значит, что никто не платил.
+  // Ошибка загрузки не значит, что никто не платил.
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
@@ -207,7 +207,7 @@ const LinkedTransactions: React.FC<{ link: PaymentLink }> = ({ link }) => {
             </TableHead>
             <TableBody>
               {displayTxns.map((txn: any) => {
-                // Незнакомый статус — серый и как есть, а не «PENDING» по умолчанию (P2-12).
+                // Незнакомый статус показываем серым и как есть, PENDING вместо него не подставлять.
                 const status = parseTransactionStatus(txn.status);
                 const statusRaw = txn.status === null || txn.status === undefined ? undefined : String(txn.status);
                 const scheme = getStatusColorScheme(status);
@@ -216,7 +216,7 @@ const LinkedTransactions: React.FC<{ link: PaymentLink }> = ({ link }) => {
                   <TableRow
                     key={txn.id}
                     hover
-                    // Без router state: карточка операции грузит себя сама (P3-7).
+                    // Карточка операции загрузит себя сама.
                     onClick={() => navigate(`/transactions/${txn.id}`)}
                     sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
                   >
@@ -235,7 +235,7 @@ const LinkedTransactions: React.FC<{ link: PaymentLink }> = ({ link }) => {
                         {txn.createdAt ? formatDateTime(new Date(txn.createdAt)) : '—'}
                       </Typography>
                     </TableCell>
-                    {/* Адрес и устройство плательщика бывают пусты — «не записано», ничего не подставлять (Р-48). */}
+                    {/* Пусто — адрес и устройство не записаны, ничего не подставлять. */}
                     <TableCell>
                       <Typography variant="caption" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
                         {txn.clientIp || '—'}
@@ -289,12 +289,10 @@ export const PayByLinkDetailPage: React.FC = () => {
   const stateLink = location.state?.link as PaymentLink | undefined;
 
   const [link, setLink] = useState<PaymentLink | null>(stateLink || null);
-  // «Не найдена» показывается только после ответа сервера. Пока запрос идёт — загрузка; при
-  // отказе (403, 500, сеть) — его текст, а не «ссылка не найдена».
+  // «Не найдена» — только после ответа сервера; при отказе показываем его текст.
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Терминалы берутся все, включая заблокированные: ссылка, созданная на снятом с обслуживания
-  // терминале, должна сохранить его подпись.
+  // Берём и заблокированные терминалы, чтобы у старой ссылки осталась подпись.
   const [terminalIndex, setTerminalIndex] = useState<Record<number, TerminalOptionDto>>({});
 
   useEffect(() => {
@@ -320,19 +318,19 @@ export const PayByLinkDetailPage: React.FC = () => {
             amount: l.amount,
             currency: l.currency || 'AZN',
             description: l.description || '',
-            // Пусто — не указано (Р-48): заглушка вроде «N/A» зажгла бы кнопки письма и WhatsApp.
+            // Пустое не заменять на «N/A»: загорятся кнопки письма и WhatsApp.
             customerName: l.customer?.fullName || l.customerName || '',
             customerEmail: l.customer?.email || l.customerEmail || '',
             customerPhone: l.customer?.phone || l.customerPhone || '',
             usageType: parseLinkUsageType(l.usageType),
             maxUses: l.maxPayments || 1,
             usedCount: l.currentPaymentsCount || 0,
-            // Сколько платежей возвращено (Р-50); usedCount возврат не уменьшает.
+            // Сколько платежей вернули; usedCount от этого не уменьшается.
             refundedCount: l.refundedPaymentsCount || 0,
             createdAt: new Date(l.createdAt),
             expiresAt: l.expiresAt ? new Date(l.expiresAt) : new Date(Date.now() + 86400000),
             paymentType: parsePaymentType(l.paymentType),
-            // Последний успешный платёж (P2-15), как в списке; пусто — платежей не было.
+            // Последний успешный платёж; пусто — платежей не было.
             paidAt: l.lastPaidAt ? new Date(l.lastPaidAt) : undefined,
             terminalId: typeof l.terminal === 'number' ? l.terminal : undefined,
           });
@@ -389,8 +387,7 @@ export const PayByLinkDetailPage: React.FC = () => {
     setSnackbar({ text: msg });
   };
 
-  // Локальной правки нет (Р-34): карточка перечитывается и после успеха, и после отказа —
-  // «отменена» на экране значит «отменена на бэкенде».
+  // Статус сами не меняем, а перечитываем и после успеха, и после отказа.
   const handleCancel = async () => {
     if (!link) return;
     setCancelBusy(true);
@@ -403,15 +400,14 @@ export const PayByLinkDetailPage: React.FC = () => {
         error: true,
       });
     } finally {
-      // Окно закрывается и после отказа — текст отказа виден в snackbar.
+      // Окно закрываем и после отказа: его текст виден в уведомлении.
       setCancelBusy(false);
       setCancelDialogOpen(false);
       fetchLink();
     }
   };
 
-  // ПС-06: сервер разрешает CANCELED → ACTIVE, пока срок не истёк; просроченную отменённую ссылку
-  // восстанавливать нечем — для неё «создать такую же». Как отмена: перечитываем карточку при любом исходе.
+  // Восстановить можно, только пока срок не истёк. Для просроченной есть «создать такую же».
   const canRestore = link.status === 'CANCELED' && link.expiresAt.getTime() > Date.now();
   const handleRestore = async () => {
     if (!link) return;
@@ -615,8 +611,7 @@ export const PayByLinkDetailPage: React.FC = () => {
                     </Box>
                   }
                 />
-                {/* Стадии DMS, номера операции, карты и IP плательщика API по ссылке не отдаёт (Р-48): они — в
-                    таблице операций ниже, списание холда — с карточки операции. */}
+                {/* Карты, стадии DMS и IP у ссылки в API нет: они в таблице операций ниже. */}
                 <Divider sx={{ opacity: 0.5 }} />
                 <InfoRow label="Paid At" value={formatDateTime(link.paidAt)} />
                 <Divider sx={{ opacity: 0.5 }} />
@@ -691,7 +686,7 @@ export const PayByLinkDetailPage: React.FC = () => {
                             sx={{ width: 80, height: 6, borderRadius: 3 }}
                           />
                         </Box>
-                        {/* Возврат не отменяет использование (Р-49): возвращённые — отдельной строкой (Р-50). */}
+                        {/* Возвраты — отдельной строкой: использование ссылки они не отменяют. */}
                         {link.refundedCount > 0 && (
                           <Typography variant="caption" color="text.secondary">
                             {tObj.payByLinkDetail.summary.refundedOfUsed}: {link.refundedCount}
@@ -884,7 +879,7 @@ export const PayByLinkDetailPage: React.FC = () => {
               <Paper elevation={0} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 3 }}>
                 <Typography variant="h6" sx={{ fontWeight: 700, fontSize: '1rem', mb: 2 }}>{tObj.payByLinkDetail.quickActions}</Typography>
                 <Divider sx={{ mb: 2 }} />
-                {/* `prefill` читает `PayByLinkPage`: открывает форму создания с полями этой ссылки. */}
+                {/* Откроет форму создания с данными этой ссылки. */}
                 <Button
                   fullWidth
                   variant="contained"
@@ -918,7 +913,7 @@ export const PayByLinkDetailPage: React.FC = () => {
         </DialogActions>
       </Dialog>
 
-      {/* То же окно, что в списке ссылок (P3-5a). */}
+      {/* Окно то же, что в списке ссылок. */}
       <ConfirmDialog
         open={cancelDialogOpen}
         maxWidth="xs"

@@ -6,14 +6,12 @@ import java.math.BigDecimal;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-// Статус эквайрингового заказа: по статусу провайдера, а по деньгам — у DMS со списаниями и там, где
-// статус ничего не говорит (Р-92). Правило денег — тесты byMoney; код заказа в нём нужен в одном месте —
-// отличить холд, который ещё можно списать, от снятого провайдером.
+// Статус заказа: по данным провайдера, а по деньгам — только у DMS со списаниями и когда статус ничего не говорит.
 class EcomStatusResolverTest {
 
     private static final BigDecimal HUNDRED = new BigDecimal("100.00");
 
-    // Требование заказчика (Р-92): FullyPaid — успех без сверки суммы, у SMS и у DMS, со списаниями или без.
+    // FullyPaid — всегда успех, сумма не сверяется.
     @Test
     void fullyPaid_isSuccess_whateverTheMoneySays() {
         for (boolean dms : new boolean[] {false, true}) {
@@ -31,8 +29,7 @@ class EcomStatusResolverTest {
                 EcomStatusResolver.resolve(EcomStatus.FAILED, EcomStatus.REFUNDED, false, true));
     }
 
-    // 175246 со стенда: DMS Rejected после Refused, списано и возвращено 12. Пока в истории есть clearamt,
-    // DMS читается по деньгам: мультиклиринг держит заказ Authorized и после списания (Р-76).
+    // Заказ 175246 со стенда: DMS со списаниями читается по деньгам, а не по статусу провайдера.
     @Test
     void holdOrderWithClearedMoney_takesTheMoney() {
         Assertions.assertEquals(EcomStatus.REFUNDED,
@@ -41,14 +38,14 @@ class EcomStatusResolverTest {
                 EcomStatusResolver.resolve(EcomStatus.AUTHORIZED, EcomStatus.PARTIALLY_PAID, true, true));
     }
 
-    // 175378 со стенда: холд одобрен, не списан, заказ Rejected. clearamt пуст — берётся статус провайдера.
+    // Заказ 175378 со стенда: холд не списан, clearamt пуст — берётся статус провайдера.
     @Test
     void holdOrderWithoutClearedMoney_takesTheProviderStatus() {
         Assertions.assertEquals(EcomStatus.FAILED,
                 EcomStatusResolver.resolve(EcomStatus.FAILED, EcomStatus.CANCELED, true, false));
     }
 
-    // Preparing, пустой и незнакомый статус ничего не говорят — остаются деньги, у SMS тоже.
+    // Preparing, пустой и незнакомый статус ничего не говорят — решают деньги, у SMS тоже.
     @Test
     void silentProviderStatus_fallsBackToTheMoney() {
         for (boolean dms : new boolean[] {false, true}) {
@@ -69,15 +66,14 @@ class EcomStatusResolverTest {
         }
     }
 
-    // PartPaid по контракту — частично отменён или возвращён. Отличаем по наличию возврата, не по суммам.
+    // PartPaid различаем по наличию возврата, а не по суммам.
     @Test
     void partPaidWithARefund_isPartiallyRefunded() {
         Assertions.assertEquals(EcomStatus.PARTIALLY_REFUNDED,
                 EcomStatusResolver.byProviderStatus("PartPaid", "FullyPaid", true));
     }
 
-    // Closed — закрытие, а не результат: на стенде 39 заказов Closed после FullyPaid. Результат — в
-    // предыдущем статусе; Closed после Authorized — провайдер сам снял несписанный холд.
+    // Closed — не результат, он в предыдущем статусе. Closed после Authorized — провайдер снял несписанный холд.
     @Test
     void closedOrder_isReadByItsPreviousStatus() {
         Assertions.assertEquals(EcomStatus.SUCCESS, EcomStatusResolver.byProviderStatus("Closed", "FullyPaid", false));
@@ -88,7 +84,7 @@ class EcomStatusResolverTest {
         Assertions.assertNull(EcomStatusResolver.byProviderStatus("Closed", null, false));
     }
 
-    // Незнакомая форма статуса — не отказ и не успех (Р-20): сверка точная и регистрозависимая.
+    // Незнакомый статус — не отказ и не успех; регистр важен.
     @Test
     void unknownProviderStatus_saysNothing() {
         for (String status : new String[] {"Preparing", "fullypaid", " FullyPaid", "Chargeback", ""}) {
@@ -103,8 +99,7 @@ class EcomStatusResolverTest {
                 EcomStatusResolver.byMoney(BigDecimal.ZERO, BigDecimal.ZERO, HUNDRED, false, false, "Preparing"));
     }
 
-    // Операции были, ни одна не одобрена — это отказ, и мерчанту он нужен: именно с ним приходят
-    // разбираться, когда «клиент говорит, что платил».
+    // Ни одна операция не одобрена — это отказ.
     @Test
     void operationsButNoneApproved_isFailed() {
         Assertions.assertEquals(EcomStatus.FAILED,
@@ -117,23 +112,21 @@ class EcomStatusResolverTest {
                 EcomStatusResolver.byMoney(BigDecimal.ZERO, BigDecimal.ZERO, HUNDRED, true, false, "Authorized"));
     }
 
-    // Closed после Authorized: провайдер сам снял холд, по которому не списали (ответ провайдера
-    // 14.09.2026). Ни «успешно», ни «отказ» — банк карту одобрил, денег не взяли.
+    // Провайдер снял несписанный холд: это не успех и не отказ.
     @Test
     void approvedAuthorizationWithoutCapture_afterTheProviderClosedTheOrder_isCanceled() {
         Assertions.assertEquals(EcomStatus.CANCELED,
                 EcomStatusResolver.byMoney(BigDecimal.ZERO, BigDecimal.ZERO, HUNDRED, true, false, "Closed"));
     }
 
-    // Реверсал холда может нести отрицательную сумму — возвращать при этом нечего.
+    // Отмена холда может прийти с минусом, но возвращать нечего.
     @Test
     void releasedHoldCarryingAReturnedAmount_isCanceledNotRefunded() {
         Assertions.assertEquals(EcomStatus.CANCELED,
                 EcomStatusResolver.byMoney(BigDecimal.ZERO, HUNDRED, HUNDRED, true, false, "Cancelled"));
     }
 
-    // Покупка, отменённая реверсалом: списанное после реверсала — ноль, одобренная покупка была.
-    // У провайдера это Cancelled, не Refused (Р-77).
+    // Отменённая покупка — отмена, а не возврат.
     @Test
     void purchaseReversedInFull_isCanceled() {
         Assertions.assertEquals(EcomStatus.CANCELED,
@@ -146,22 +139,21 @@ class EcomStatusResolverTest {
                 EcomStatusResolver.byMoney(HUNDRED, BigDecimal.ZERO, HUNDRED, true, false, "FullyPaid"));
     }
 
-    // Р-78: списано меньше суммы заказа — у провайдера PartPaid (оплата 10 при заказе на 16, снятая
-    // часть холда). Раньше такой заказ выходил просто «успешно», и недоплата пряталась.
+    // Списано меньше суммы заказа — частичная оплата, а не успех.
     @Test
     void capturedLessThanTheOrder_isPartiallyPaid() {
         Assertions.assertEquals(EcomStatus.PARTIALLY_PAID,
                 EcomStatusResolver.byMoney(BigDecimal.TEN, BigDecimal.ZERO, new BigDecimal("16"), true, false, "PartPaid"));
     }
 
-    // Мультиклиринг бывает сверх суммы заказа (175533: 15 при заказе на 10) — это не недоплата.
+    // Списано больше суммы заказа — это не недоплата.
     @Test
     void capturedBeyondTheOrder_isSuccess() {
         Assertions.assertEquals(EcomStatus.SUCCESS,
                 EcomStatusResolver.byMoney(new BigDecimal("15"), BigDecimal.ZERO, BigDecimal.TEN, true, false, "Closed"));
     }
 
-    // Возврат важнее недоплаты: 175202 — списано 100 из 120 и возвращено 10.
+    // Возврат важнее недоплаты: списано 100 из 120 и возвращено 10.
     @Test
     void partlyPaidAndPartlyRefunded_isPartiallyRefunded() {
         Assertions.assertEquals(EcomStatus.PARTIALLY_REFUNDED,
@@ -186,16 +178,14 @@ class EcomStatusResolverTest {
                 EcomStatusResolver.byMoney(HUNDRED, new BigDecimal("100.00"), HUNDRED, true, false, "Refused"));
     }
 
-    // Списали 500 из авторизованных 1500 и вернули эти же 500: возврат полный, потому что мерится
-    // он со списанным, а не с суммой заказа. Та же дыра, что закрывал P0-8 у платёжных ссылок.
+    // Списали 500 из 1500 и вернули 500 — возврат полный: он сравнивается со списанным, а не с суммой заказа.
     @Test
     void refundIsMeasuredAgainstWhatWasCaptured_notAgainstTheOrder() {
         Assertions.assertEquals(EcomStatus.REFUNDED,
                 EcomStatusResolver.byMoney(new BigDecimal("500.00"), new BigDecimal("500.00"), new BigDecimal("1500.00"), true, false, "Refused"));
     }
 
-    // Возврат больше списанного бывает от расхождения словаря операций: строка всё равно должна
-    // читаться как возвращённая, а не молча стать частичной.
+    // Возврат больше списанного — это полный возврат, а не частичный.
     @Test
     void refundLargerThanTheCapture_stillReadsAsRefunded() {
         Assertions.assertEquals(EcomStatus.REFUNDED,

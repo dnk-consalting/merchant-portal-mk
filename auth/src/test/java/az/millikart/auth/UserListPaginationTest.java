@@ -26,16 +26,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-// Список аккаунтов после P2-1: страницы приходят из базы, порядок стабилен между запросами
-// страниц, а ролевые правила — ровно те же, что были у эндпоинта с голым списком.
-//
-// Сортировка строк в PostgreSQL зависит от локали базы, а H2 сравнивает побайтово: порядок
-// страниц и результат поиска через LIKE — ровно те вопросы, на которые эмуляция отвечает
-// за себя, а не за прод.
+// Список пользователей по страницам. Нужна PostgreSQL: у H2 другие сортировка строк и поиск.
 @PostgresIntegrationTest
 public class UserListPaginationTest {
 
-    // UserController.MAX_PAGE_SIZE — потолок, общий для всех страничных списков.
+    // То же значение, что UserController.MAX_PAGE_SIZE.
     private static final int MAX_PAGE_SIZE = 200;
 
     @Autowired
@@ -95,8 +90,6 @@ public class UserListPaginationTest {
         return usernames;
     }
 
-    // 3. Соседние страницы не пересекаются, а totalElements говорит правду.
-
     @Test
     public void pages_doNotOverlap_andTotalIsCorrect() throws Exception {
         for (int i = 0; i < 7; i++) {
@@ -124,7 +117,7 @@ public class UserListPaginationTest {
         Assertions.assertEquals(1, third.size(), "the last page carries the remainder");
     }
 
-    // 5. Значения page/size вне диапазона поджимаются, а не отвергаются.
+    // Неверные page и size исправляются, а не дают ошибку.
 
     @Test
     public void sizeAboveCeiling_isClampedToCeiling() throws Exception {
@@ -149,10 +142,7 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.size", is(1)));
     }
 
-    // Мягко удалённые аккаунты не попадают ни в страницу, ни в счётчик.
-
-    // Раньше фильтр работал в Java после чтения всей таблицы. Теперь он часть запроса — именно
-    // поэтому totalElements совпадает с тем, что вызывающий реально может пролистать.
+    // Удалённых пользователей отсекает сам запрос, иначе счётчик был бы больше списка.
     @Test
     public void deletedAccounts_areAbsentFromContentAndTotal() throws Exception {
         seed("alive@comp1.com", "comp-01", "ACTIVE");
@@ -165,8 +155,6 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.totalElements", is(1)))
                 .andExpect(jsonPath("$.content[0].username", is("alive@comp1.com")));
     }
-
-    // 6. Ролевые правила не сдвинулись.
 
     @Test
     public void companyHead_seesOnlyOwnCompany_acrossPages() throws Exception {
@@ -185,7 +173,7 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.content[0].companyId", is("comp-01")))
                 .andExpect(jsonPath("$.content[3].companyId", is("comp-01")));
 
-        // При мелкой странице чужие аккаунты тоже не должны всплыть ни на одной из них.
+        // Чужих учёток нет и на остальных страницах.
         List<String> all = new ArrayList<>();
         all.addAll(usernamesOnPage(headTokenCompany1, 0, 2));
         all.addAll(usernamesOnPage(headTokenCompany1, 1, 2));
@@ -204,8 +192,6 @@ public class UserListPaginationTest {
                 .andExpect(status().isForbidden());
     }
 
-    // P3-1: поиск серверный, поэтому видит дальше текущей страницы.
-
     private ResultActions search(String token, String search) throws Exception {
         return mockMvc.perform(get("/api/v1/users")
                         .param("size", "10")
@@ -214,8 +200,7 @@ public class UserListPaginationTest {
                 .andExpect(status().isOk());
     }
 
-    // Ради чего фича и появилась: запись лежит далеко за первой страницей, и поиск — в отличие
-    // от клиентского фильтра, который он заменил, — обязан найти её на странице 0.
+    // Поиск находит запись не только с текущей страницы.
     @Test
     public void search_findsARecordThatIsNotOnTheFirstPage() throws Exception {
         for (int i = 0; i < 25; i++) {
@@ -229,7 +214,7 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.content[0].username", is("acct22@comp1.com")));
     }
 
-    // SEARCH-CASE: «İ» Java и PostgreSQL понижают по-разному, и поиск «İlham» не находил «İlham …».
+    // Поиск находит «İlham»: Java и PostgreSQL по-разному переводят «İ» в нижний регистр.
     @Test
     public void search_findsAzerbaijaniCapitals() throws Exception {
         User ilham = seed("ilham@comp1.com", "comp-01", "ACTIVE");
@@ -251,7 +236,7 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.content[0].username", is("acct22@comp1.com")));
     }
 
-    // Пустой и состоящий из пробелов поиск значат "поиска нет": полный список, а не пустой.
+    // Пустой поиск возвращает весь список.
     @Test
     public void blankSearch_isTheSameAsNoSearch() throws Exception {
         seed("one@comp1.com", "comp-01", "ACTIVE");
@@ -261,9 +246,7 @@ public class UserListPaginationTest {
         search(adminToken, "   ").andExpect(jsonPath("$.totalElements", is(2)));
     }
 
-    // Самая вероятная дыра: введённые пользователем % и _ — подстановочные знаки LIKE, если их
-    // не экранировать. % не должен вернуть всю таблицу, а _ не должен значить "любой один
-    // символ" — оба ищутся буквально.
+    // % и _ ищутся буквально: иначе «%» вернул бы всю таблицу.
     @Test
     public void percentAndUnderscore_areSearchedLiterally() throws Exception {
         userRepository.saveAndFlush(User.builder()
@@ -282,17 +265,14 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.content[0].username", is("snake@comp1.com")));
     }
 
-    // P3-1a: страж для COMPANY_HEAD без компании. Пустой ответ значит "запрос не выполнялся", а
-    // не "ничего не нашлось": в нативном запросе P3-1 :companyId IS NULL значит "фильтра нет" —
-    // все; без явной ветки с пустой страницей в listUsers этот вызывающий увидел бы всю таблицу.
-    // Потому это не дубль search_doesNotBypassTheCompanyScope (там компания есть). 200, не 403.
+    // Руководитель без компании видит пустой список: в запросе пустая companyId означает всех пользователей.
     @Test
     public void companyHeadWithoutCompany_seesNobody_notEveryone() throws Exception {
         String headWithoutCompany = "Bearer " + jwtProvider.generateToken(
                 "222", "head-nocompany@millikart.az", "COMPANY_HEAD", null);
         seed("one@comp1.com", "comp-01", "ACTIVE");
         seed("two@comp2.com", "comp-02", "ACTIVE");
-        // Аккаунт вовсе без компании: доказывает, что пустая страница — не совпадение NULL с NULL.
+        // Учётка без компании: она тоже не должна попасть в список.
         seed("orphan@nowhere.com", null, "ACTIVE");
 
         mockMvc.perform(get("/api/v1/users")
@@ -301,7 +281,7 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.content", hasSize(0)))
                 .andExpect(jsonPath("$.totalElements", is(0)));
 
-        // Два пути, добавленных P3-1, не должны стать обходом того же стража.
+        // Поиск и фильтр по роли это правило не обходят.
         mockMvc.perform(get("/api/v1/users")
                         .param("search", "one@comp1")
                         .header(HttpHeaders.AUTHORIZATION, headWithoutCompany))
@@ -315,7 +295,7 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.totalElements", is(0)));
     }
 
-    // Скоуп компании — условие запроса, и поиск не должен его расширять.
+    // Поиск не выходит за пределы своей компании.
     @Test
     public void search_doesNotBypassTheCompanyScope() throws Exception {
         seed("own@comp1.com", "comp-01", "ACTIVE");
@@ -326,7 +306,7 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.totalElements", is(0)));
     }
 
-    // Десять страниц на три попадания — это когда счётчик игнорирует фильтр.
+    // Счётчик страниц учитывает поиск.
     @Test
     public void totalElements_countsTheFilteredSet_notTheTable() throws Exception {
         for (int i = 0; i < 20; i++) {
@@ -341,23 +321,19 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.totalPages", is(1)));
     }
 
-    // Единственное поле из таблицы другого модуля: совпадение идёт по НАЗВАНИЮ компании, которое
-    // есть только в companies (схема directory) — в строке пользователя его нет.
+    // Поиск идёт и по названию компании, которого в строке пользователя нет.
     @Test
     public void search_findsAUserByCompanyNameAlone() throws Exception {
         seed("bob@comp2.com", "comp-02", "ACTIVE");
         seed("alice@comp1.com", "comp-01", "ACTIVE");
 
-        // "Other LLC" — название comp-02; ни логин, ни ФИО, ни company id не содержат "other".
+        // «Other» есть только в названии компании comp-02.
         search(adminToken, "Other")
                 .andExpect(jsonPath("$.content", hasSize(1)))
                 .andExpect(jsonPath("$.content[0].username", is("bob@comp2.com")));
     }
 
-    // P3-1: фильтр по роли тоже серверный.
-
-    // На клиенте он был бы хуже бесполезного: серверный поиск находит аккаунт на любой странице,
-    // а клиентский фильтр по роли снова спрятал бы его, окажись страница не текущей.
+    // Фильтр по роли работает на сервере, иначе найденное на другой странице пропало бы.
     @Test
     public void roleFilter_filtersOnTheServer_andIsCaseInsensitive() throws Exception {
         seed("emp@comp1.com", "comp-01", "ACTIVE");
@@ -373,7 +349,7 @@ public class UserListPaginationTest {
                 .andExpect(jsonPath("$.content[0].username", is("auditor@comp1.com")));
     }
 
-    // Неизвестная роль вырождается в "фильтра нет": устаревший список не должен давать 400 или 500.
+    // Неизвестная роль значит «без фильтра», а не ошибка.
     @Test
     public void unknownRole_meansNoRoleFilter() throws Exception {
         seed("one@comp1.com", "comp-01", "ACTIVE");

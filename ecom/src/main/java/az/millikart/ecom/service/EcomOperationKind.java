@@ -3,25 +3,22 @@ package az.millikart.ecom.service;
 import az.millikart.ecom.repository.TxpgStatementRow;
 import java.util.List;
 
-// Вид операции — по trantype, phase и voidkind вместе: у всех покупок trantype = Purchase, списание
-// отличает phase (Р-75); DMS пишется и парами Authorization/Auth, Capture/Charge (Р-86). Сверка точная;
-// незнакомое и пустое — UNKNOWN, а не исключение, которое уронило бы всю выписку.
+// Смотрим trantype, phase и voidkind вместе: у всех покупок trantype = Purchase. Незнакомое — UNKNOWN, а не
+// исключение: оно уронило бы выписку.
 public enum EcomOperationKind {
     // Холд, денег не списывает.
     AUTHORIZATION,
-    // Списание холда; их может быть несколько — мультиклиринг.
+    // Списание холда, их может быть несколько.
     CAPTURE,
     // Оплата одним сообщением (SMS).
     PURCHASE,
-    // voidkind Full или Partial (контракт §5.6): с phase Auth снимает холд или его часть, с Single или
-    // Clearing — отменяет покупку или списание.
+    // С phase Auth снимает холд или его часть, с Single или Clearing отменяет покупку или списание.
     REVERSAL,
     REFUND,
     // Не разобрано: в истории видна, в деньги заказа не входит.
     UNKNOWN;
 
-    // Из этих же списков SQL строит фильтр типа оплаты (Р-87): второго
-    // словаря в SQL не заводить, новая пара добавляется только сюда.
+    // Из этих списков строится и SQL-фильтр. Новую пару добавлять только сюда.
     public static final List<TypePhase> AUTHORIZATION_SIGNS = List.of(
             new TypePhase("Purchase", "Auth"),
             new TypePhase("Authorization", "Auth"));
@@ -31,10 +28,10 @@ public enum EcomOperationKind {
 
     public static final List<TypePhase> CAPTURE_SIGNS = List.of(
             new TypePhase("Purchase", "Clearing"),
-            // Словарь контура, устроенного как прод (Р-86); clearamt положительный.
+            // Так списание пишет шлюз, устроенный как прод; clearamt положительный.
             new TypePhase("Capture", "Charge"));
 
-    // record: equals сравнивает и пустые поля, поэтому contains не падает на null.
+    // record сравнивает и пустые поля, поэтому contains не падает на null.
     public record TypePhase(String type, String phase) {
     }
 

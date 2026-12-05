@@ -17,9 +17,7 @@ import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-// traceId связывает строки одного запроса в логе и отдаётся в X-Trace-Id (deployment_guide, раздел о логах).
-// Из MDC он обязан уйти и после сбоя: поток Tomcat переиспользуется, и оставшийся traceId приписал бы
-// строки следующего запроса этому.
+// traceId убирается и после сбоя, иначе попадёт в лог следующего запроса.
 class TraceIdFilterTest {
 
     private final TraceIdFilter filter = new TraceIdFilter();
@@ -58,8 +56,7 @@ class TraceIdFilterTest {
         assertNotEquals(first, second);
     }
 
-    // Поля строки лога позиционные ([traceId] [адрес] [пользователь]): значение со скобками подделало бы адрес
-    // и пользователя, и разбор инцидента grep'ом приписал бы попытки чужим. Такое заменяется своим id.
+    // traceId со скобками заменяется своим: он подделал бы адрес и пользователя в строке лога.
     @ParameterizedTest
     @ValueSource(strings = {"x] [10.0.0.1] [admin@millikart.az", "trace id", "tab\there", "трасса", ""})
     void anUnsafeTraceId_isReplacedWithOurOwn(String unsafe) throws Exception {
@@ -73,7 +70,7 @@ class TraceIdFilterTest {
         assertEquals(used, response.getHeader(TraceIdFilter.TRACE_ID_HEADER));
     }
 
-    // Длина ограничена: иначе каждая строка лога этого запроса несла бы килобайты от клиента.
+    // Слишком длинный traceId раздул бы каждую строку лога.
     @Test
     void sixtyFourCharactersIsTheLongestAcceptedTraceId() throws Exception {
         MockHttpServletRequest longest = new MockHttpServletRequest();

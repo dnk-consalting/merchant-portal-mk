@@ -116,22 +116,20 @@ class PaymentLinkIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    // Эквайер подменён моком, который по умолчанию делегирует StubAcquiringClient: поведение дубля
-    // сохраняется, а тесты, которым нужен свой ответ, переопределяют один метод. Зарегистрирован
-    // здесь, а не выбирается свойством: стаб перестал быть продакшн-бином 20.08.2026.
+    // По умолчанию эквайер отвечает успехом, тест может задать свой ответ.
     @Autowired
     private AcquiringClient acquiringClient;
 
     private static final int TERMINAL_ID = 123456789;
-    // Р-131: сотрудник видит только назначенные терминалы, назначения ищутся по UUID пользователя из токена.
+    // Терминалы сотрудника ищутся по этому id из токена.
     private static final String EMPLOYEE_ID = "55555555-5555-5555-5555-555555555555";
     private static final int SIBLING_TERMINAL_ID = 123456790;
     private static final int FOREIGN_TERMINAL_ID = 987654321;
 
-    // Повторяет pbl.link.default-ttl тестового профиля, который повторяет продакшн.
+    // Должно совпадать с pbl.link.default-ttl в тестовом yaml.
     private static final Duration DEFAULT_TTL = Duration.ofHours(24);
 
-    // Accept, с которым браузер отправляет форму: text/html весом 1.0, всё прочее — 0.8 (Р-143).
+    // Такой Accept браузер отправляет вместе с формой.
     private static final String BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 
     private String adminToken;
@@ -145,8 +143,7 @@ class PaymentLinkIntegrationTest {
 
     @BeforeEach
     void cleanUp() {
-        // Бин провайдера объявлен этим классом, а не @MockBean, поэтому слушатель Mockito не
-        // сбрасывает его между методами и вызовы утекли бы в verify(..., never()) следующего теста.
+        // Сам Mockito этот мок не сбрасывает: вызовы попали бы в проверки следующего теста.
         Mockito.reset(acquiringClient);
 
         transactionRepository.deleteAll();
@@ -183,7 +180,7 @@ class PaymentLinkIntegrationTest {
         unknownRoleToken = createMockJwtToken("hacker-user", "HACKER", "test-company");
     }
 
-    // С правом на DMS-ссылки (Р-132): validCreateRequest — DMS, а тесты здесь не про это право.
+    // С правом на DMS-ссылки: validCreateRequest создаёт именно такую.
     private String createMockJwtToken(String userId, String role, String companyId) {
         return "Bearer " + jwtProvider.generateToken(userId, userId + "@test.com", role, companyId, true);
     }
@@ -192,7 +189,7 @@ class PaymentLinkIntegrationTest {
         return builder.header(HttpHeaders.AUTHORIZATION, token);
     }
 
-    // Многоразовая ссылка — без клиента: у неё его не бывает (Р-96).
+    // У многоразовой ссылки клиента не бывает.
     private ObjectNode validCreateRequest() {
         ObjectNode metadata = objectMapper.createObjectNode();
         metadata.put("campaign", "summer_sale");
@@ -231,14 +228,11 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.terminal", is(123456789)))
                 .andExpect(jsonPath("$.status", is("ACTIVE")))
                 .andExpect(jsonPath("$.link", containsString("/open")))
-                // P1-9: созданная ссылка всегда несёт момент, когда перестаёт быть оплачиваемой.
+                // У ссылки всегда должен быть срок.
                 .andExpect(jsonPath("$.expiresAt", notNullValue()));
     }
 
-    // Р-131: сотрудник видит и трогает только назначенные терминалы своей компании — список ссылок и операций,
-    // ссылку и операцию по номеру, создание ссылки, статус и списание. Соседний терминал той же компании
-    // ему чужой: 403 (статус — 404, как у чужой компании) и отказ в журнале с его компанией. Руководитель
-    // видит всё.
+    // Сотрудник работает только с назначенными терминалами. Соседний терминал своей компании для него чужой.
     @Test
     void employee_seesAndActsOnlyOnAssignedTerminals() throws Exception {
         terminalRepository.save(Terminal.builder()
@@ -297,9 +291,8 @@ class PaymentLinkIntegrationTest {
         Assertions.assertTrue(denials != null && denials >= 1, "the head sees the employee's refused attempts");
     }
 
-    // Р-132: DMS-ссылку создаёт только пользователь с правом на неё (claim dmsLinks) и только на терминале, где
-    // DMS разрешён. Пользователю без права — 403 с отказом в журнале под его компанией, терминалу без DMS — 400.
-    // SMS запрет не трогает; администратор правом пользователя не ограничен, запретом терминала — ограничен.
+    // Для DMS-ссылки нужны и право пользователя, и разрешение терминала. Администратору право не нужно, разрешение —
+    // нужно.
     @Test
     void dmsLinks_needTheUsersRightAndATerminalThatAllowsDms() throws Exception {
         String withoutRight = "Bearer " + jwtProvider.generateToken("head-no-dms", "head-no-dms@test.com",
@@ -370,7 +363,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
-    // Р-93: без кредов компании ссылка родилась бы нерабочей — отказ при создании, а не при открытии.
+    // Без логина и пароля компании ссылка не заработает, поэтому отказываем сразу при создании.
     @Test
     void createPaymentLink_companyWithoutCredentials_returns400() throws Exception {
         jdbcTemplate.update("UPDATE companies SET provider_login = NULL, provider_password = NULL WHERE id = 'test-company'");
@@ -382,8 +375,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.message", containsString("has no acquirer credentials")));
     }
 
-    // LINK-AMOUNT-SCALE: numeric(19,2) молча округлял третий знак — ответ и журнал говорили 10.555, база и
-    // эквайер — 10.56, а 0.004 проходил @Positive и давал ссылку на 0.00. Отказ, как у списания и возврата.
+    // Третий знак после точки — отказ: база молча округлила бы сумму.
     @ParameterizedTest
     @ValueSource(strings = {"10.555", "0.004"})
     void createPaymentLink_amountWithMoreThanTwoDecimals_returns400(String amount) throws Exception {
@@ -399,7 +391,6 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(0, paymentLinkRepository.count());
     }
 
-    // Та же граница у правки суммы.
     @Test
     void updateAmount_withMoreThanTwoDecimals_returns400() throws Exception {
         PaymentLink link = linkFixture(UsageType.MULTIPLE, 5);
@@ -411,7 +402,7 @@ class PaymentLinkIntegrationTest {
                 paymentLinkRepository.findById(link.getId()).orElseThrow().getAmount()));
     }
 
-    // DB-CONSTRAINT-500: описание длиннее колонки проходило проверку DTO и роняло вставку — 500 и ERROR.
+    // Слишком длинное описание — ошибка клиента (400), а не сбой базы (500).
     @Test
     void createPaymentLink_descriptionLongerThanTheColumn_returns400() throws Exception {
         ObjectNode request = validCreateRequest();
@@ -426,7 +417,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(0, paymentLinkRepository.count());
     }
 
-    // Клиент — только у одноразовой ссылки (Р-96): у многоразовой отказ, а не молчаливый пропуск.
+    // Отказ, а не молчаливый пропуск данных клиента.
     @Test
     void createPaymentLink_multiUseWithACustomer_returns400() throws Exception {
         ObjectNode request = validCreateRequest();
@@ -439,7 +430,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.message", is("customer can only be set on a single-use link")));
     }
 
-    // Телефон — только азербайджанский и хранится как +994XXXXXXXXX: провайдер ждёт код и номер раздельно.
+    // Храним как +994XXXXXXXXX: провайдеру код страны и номер нужны отдельно.
     @Test
     void createPaymentLink_customerPhone_isNormalizedOrRefused() throws Exception {
         ObjectNode request = smsSingleCreateRequest();
@@ -462,7 +453,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.message", is("customer.phone must be an Azerbaijani number: +994 and 9 digits")));
     }
 
-    // Без номера терминала у провайдера ссылка родилась бы нерабочей: заказ создаётся на терминале (Р-96).
+    // Заказ создаётся на терминале провайдера: без его номера ссылка не заработает.
     @Test
     void createPaymentLink_terminalWithoutProviderNumber_returns400() throws Exception {
         jdbcTemplate.update("UPDATE terminals SET terminal_rid = NULL WHERE id = ?", TERMINAL_ID);
@@ -514,8 +505,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.totalElements", is(1)));
     }
 
-    // Параметры страницы приводятся, а не отвергаются (P2-1): size=0 и page=-1 давали 500 из
-    // PageRequest.of, а размер без потолка вытягивал таблицу одним запросом.
+    // Неверные page и size исправляем: они не должны давать 500 или выгружать всю таблицу.
     @Test
     void listPaymentLinks_outOfRangePageParameters_areClamped() throws Exception {
         createLinkAndGetId(headToken);
@@ -560,11 +550,9 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.status", is("CANCELED")));
     }
 
-    // ---------------------------------------------------------------------------------------
-    // P2-9: что правка может и чего не может сделать со ссылкой, уже ушедшей в мир.
-    // ---------------------------------------------------------------------------------------
+    // --- Правка созданной ссылки ---
 
-    // Ссылка, которую никто не пытался оплатить, — всё ещё черновик, и её цена свободна.
+    // Пока ссылку не пытались оплатить, сумму можно менять.
     @Test
     void updateAmount_onLinkWithoutTransactions_isApplied() throws Exception {
         PaymentLink link = linkFixture(UsageType.MULTIPLE, 5, Instant.now().plus(DEFAULT_TTL));
@@ -577,8 +565,7 @@ class PaymentLinkIntegrationTest {
                 .compareTo(paymentLinkRepository.findById(link.getId()).orElseThrow().getAmount()));
     }
 
-    // Главный случай: любой статус, в котором деньги были в игре, замораживает сумму. PENDING тоже:
-    // это плательщик, стоящий на странице оплаты прямо сейчас, и показанную ему цену менять нельзя.
+    // После попытки оплаты сумму менять нельзя, даже при PENDING: плательщик уже видит цену.
     @ParameterizedTest(name = "amount is frozen by a {0} attempt")
     @EnumSource(value = TransactionStatus.class,
             names = {"PENDING", "AUTHORIZED", "SUCCESS", "PARTIALLY_REFUNDED", "REFUNDED"})
@@ -594,7 +581,7 @@ class PaymentLinkIntegrationTest {
                 .compareTo(paymentLinkRepository.findById(link.getId()).orElseThrow().getAmount()));
     }
 
-    // Неудавшаяся попытка — не договорённость о цене, она ничего не блокирует.
+    // Неудавшаяся попытка сумму не замораживает.
     @Test
     void updateAmount_onLinkWithOnlyFailedAttempts_isApplied() throws Exception {
         PaymentLink link = linkFixture(UsageType.MULTIPLE, 5, Instant.now().plus(DEFAULT_TTL));
@@ -606,8 +593,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.amount", is(250.00)));
     }
 
-    // Портал PATCH'ит форму целиком, вместе с суммой. Присланная прежняя сумма — не правка и не
-    // должна ронять заморозку.
+    // Портал присылает всю форму: та же сумма — не правка и не повод для отказа.
     @Test
     void updateAmount_withTheSameValueOnAPaidLink_returns200() throws Exception {
         PaymentLink link = linkFixture(UsageType.MULTIPLE, 5, Instant.now().plus(DEFAULT_TTL));
@@ -621,7 +607,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.description", is("Edited while paid")));
     }
 
-    // Снятие отмены — единственный путь обратно в ACTIVE, и только пока у ссылки есть время.
+    // Вернуть в ACTIVE можно только отменённую ссылку, пока её срок не истёк.
     @Test
     void updateStatus_canceledToActive_withFutureExpiry_returns200() throws Exception {
         PaymentLink link = linkFixtureInStatus(PaymentLinkStatus.CANCELED, Instant.now().plus(DEFAULT_TTL));
@@ -634,8 +620,7 @@ class PaymentLinkIntegrationTest {
                 paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus());
     }
 
-    // Снять отмену со ссылки с прошедшим сроком значило бы получить ACTIVE-ссылку, которую никто не
-    // может оплатить, пока свёртка снова не пометит её EXPIRED. В отказе сказано, как это чинить.
+    // Иначе появится активная ссылка, которую нельзя оплатить.
     @Test
     void updateStatus_canceledToActive_withPastExpiry_returns400() throws Exception {
         PaymentLink link = linkFixtureInStatus(PaymentLinkStatus.CANCELED, Instant.now().minus(Duration.ofMinutes(1)));
@@ -648,8 +633,7 @@ class PaymentLinkIntegrationTest {
                 paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus());
     }
 
-    // Тот самый способ, подсказанный отказом выше, в одном запросе: expiresAt применяется до
-    // статуса, поэтому реактивация судится уже по новому сроку.
+    // Новый срок применяется раньше статуса, поэтому хватает одного запроса.
     @Test
     void updateStatus_canceledToActive_withANewExpiryInTheSameRequest_returns200() throws Exception {
         PaymentLink link = linkFixtureInStatus(PaymentLinkStatus.CANCELED, Instant.now().minus(Duration.ofMinutes(1)));
@@ -667,8 +651,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(revived, stored.getExpiresAt());
     }
 
-    // Срок и лимит использований, которые один PATCH мог бы отменить, не ограничивали бы ничего,
-    // поэтому ни истёкшая, ни исчерпанная ссылка не возвращается в ACTIVE.
+    // Иначе срок и лимит платежей можно было бы обойти одной правкой.
     @ParameterizedTest(name = "{0} -> ACTIVE is refused")
     @EnumSource(value = PaymentLinkStatus.class, names = {"EXPIRED", "COMPLETED"})
     void updateStatus_toActive_fromADeadStatus_returns400(PaymentLinkStatus from) throws Exception {
@@ -681,7 +664,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(from, paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus());
     }
 
-    // COMPLETED — факт о случившемся, а не настройка: из него не ведёт ничего, включая отмену.
+    // Из COMPLETED ссылка никуда не переходит, отменить её тоже нельзя.
     @Test
     void updateStatus_completedToCanceled_returns400() throws Exception {
         PaymentLink link = linkFixtureInStatus(PaymentLinkStatus.COMPLETED, Instant.now().plus(DEFAULT_TTL));
@@ -694,7 +677,7 @@ class PaymentLinkIntegrationTest {
                 paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus());
     }
 
-    // Отмена доступна из обоих живых состояний — истёкшая ссылка это мусор мерчанта.
+    // Отменить можно и активную, и истёкшую ссылку.
     @ParameterizedTest(name = "{0} -> CANCELED is allowed")
     @EnumSource(value = PaymentLinkStatus.class, names = {"ACTIVE", "EXPIRED"})
     void updateStatus_toCanceled_returns200(PaymentLinkStatus from) throws Exception {
@@ -708,7 +691,7 @@ class PaymentLinkIntegrationTest {
                 paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus());
     }
 
-    // Присланный текущий статус — не правка, в том числе из тупикового статуса.
+    // Тот же статус — не правка, даже если из него нельзя выйти.
     @ParameterizedTest(name = "{0} -> {0} is a no-op")
     @EnumSource(PaymentLinkStatus.class)
     void updateStatus_toTheCurrentStatus_returns200(PaymentLinkStatus current) throws Exception {
@@ -721,7 +704,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(current, paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus());
     }
 
-    // Лимит ниже уже принятых платежей оставил бы ссылку с надписью "использовано 3 из 2".
+    // Иначе ссылка показала бы «использовано 3 из 2».
     @Test
     void updateMaxPayments_belowTheSuccessfulPayments_returns400() throws Exception {
         PaymentLink link = linkFixture(UsageType.MULTIPLE, 5, Instant.now().plus(DEFAULT_TTL));
@@ -740,7 +723,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(5, paymentLinkRepository.findById(link.getId()).orElseThrow().getMaxPayments());
     }
 
-    // Закрыть ссылку ровно на том, что она уже приняла, — законный способ её вывести.
+    // Так мерчант может закрыть ссылку на уже принятых платежах.
     @Test
     void updateMaxPayments_equalToTheSuccessfulPayments_returns200() throws Exception {
         PaymentLink link = linkFixture(UsageType.MULTIPLE, 5, Instant.now().plus(DEFAULT_TTL));
@@ -755,8 +738,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.maxPayments", is(2)));
     }
 
-    // Руководитель чужой компании не правит и не отменяет ссылку: отмена обрывала бы чужие продажи, правка
-    // суммы меняла бы то, что платит чужой клиент. Ловит validateAccess в update, пропускающий чужой терминал.
+    // Чужую ссылку нельзя ни править, ни отменять.
     @Test
     void headOfAnotherCompany_cannotEditOrCancelALink() throws Exception {
         UUID id = createLinkAndGetId(headToken);
@@ -774,8 +756,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(0, new BigDecimal("1500.50").compareTo(after.getAmount()));
     }
 
-    // Холд чужой компании не списывается: отказ до опроса эквайера и до клиринга. Ловит validateAccess в
-    // completeDms, поставленный после похода к эквайеру или пропускающий чужой терминал.
+    // Чужой холд списать нельзя: отказ должен быть до обращения к эквайеру.
     @Test
     void headOfAnotherCompany_cannotCaptureAHold() throws Exception {
         Transaction hold = createTransaction(TERMINAL_ID, "TX-FOREIGN-CAPTURE", TransactionStatus.AUTHORIZED);
@@ -810,13 +791,11 @@ class PaymentLinkIntegrationTest {
         return update;
     }
 
-    // Плательщик уходит на страницу оплаты с номером и паролем заказа — адрес сравнивается целиком:
-    // проверка подстроки ловила бы то, что вернула заглушка, а не то, что собрал сервис.
+    // Сравниваем адрес целиком: проверка по части не заметила бы ошибку в его сборке.
     @Test
     void openPaymentLink_redirectsToProvider() throws Exception {
         UUID id = createLinkAndGetId(headToken);
 
-        // Публичный эндпоинт, авторизация не нужна.
         String location = mockMvc.perform(post("/api/v1/payment-links/{id}/open", id))
                 .andExpect(status().isSeeOther())
                 .andReturn().getResponse().getHeader("Location");
@@ -826,9 +805,7 @@ class PaymentLinkIntegrationTest {
                 + "&password=" + attempt.getProviderPassword(), location);
     }
 
-    // Р-143: адрес ссылки запрашивают боты превью Telegram и WhatsApp. GET и HEAD только показывают страницу:
-    // заказ бота делал одноразовую ссылку «открытой», и плательщик получал 409 на время его жизни (Р-112).
-    // Что POST по той же ссылке заказ заводит, проверяет openPaymentLink_redirectsToProvider.
+    // Адрес открывают и боты мессенджеров: GET и HEAD не должны создавать заказ, иначе плательщик получит отказ.
     @Test
     void paymentPage_forPreviewBots_createsNoOrderAndNoAttempt() throws Exception {
         UUID id = createLinkAndGetId(headToken);
@@ -847,8 +824,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(0, transactionRepository.count());
     }
 
-    // Р-143: страница только читает. Просроченную ссылку она показывает недоступной, но EXPIRED ставит лишь
-    // кнопка (Р-113) — иначе статус и запись журнала делал бы бот превью.
+    // Просмотр страницы не меняет статус: его меняет только кнопка оплаты.
     @Test
     void paymentPage_ofAnExpiredLink_isUnavailableAndChangesNothing() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null, Instant.now().minus(Duration.ofHours(1)));
@@ -862,8 +838,7 @@ class PaymentLinkIntegrationTest {
                 paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus());
     }
 
-    // Р-143: страницу читают боты превью и любой, кому переслали адрес: данных клиента одноразовой ссылки на ней
-    // нет, сумма и назначение платежа — есть.
+    // Страница открыта всем, у кого есть адрес, поэтому данных клиента на ней быть не должно.
     @Test
     void paymentPage_showsTheAmountButNoCustomerData() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null);
@@ -881,8 +856,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(content().string(not(containsString("501234567"))));
     }
 
-    // DB-CONSTRAINT-500: User-Agent длиннее transactions.user_agent (512) ронял вставку попытки уже после
-    // заказа у провайдера — плательщик получал 500 вместо платёжной страницы. Теперь он обрезается.
+    // Длинный User-Agent обрезается: иначе запись падает, когда заказ у провайдера уже создан.
     @Test
     void openPaymentLink_withAnOverlongUserAgent_stillRedirects() throws Exception {
         UUID id = createLinkAndGetId(headToken);
@@ -895,8 +869,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(userAgent.substring(0, 512), attempt.getUserAgent());
     }
 
-    // Р-103: circuit breaker к эквайеру открыт — вызов не ушёл, это 503 «попробуйте позже», а не 500
-    // «сбой у нас» со стектрейсом.
+    // Вызов к эквайеру не ушёл: это 503 «попробуйте позже», а не 500.
     @Test
     void openPaymentLink_withTheCircuitOpen_isServiceUnavailable() throws Exception {
         UUID id = createLinkAndGetId(headToken);
@@ -910,7 +883,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.message", containsString("nothing was sent")));
     }
 
-    // Р-103: кривой параметр — ошибка клиента, 400 с именем параметра, а не 500.
+    // Неверный параметр — ошибка клиента: 400 с именем параметра, а не 500.
     @Test
     void aParameterOfTheWrongType_isABadRequest() throws Exception {
         mockMvc.perform(get("/api/v1/transactions/not-a-uuid")
@@ -923,7 +896,6 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.message", is("Parameter 'status' has an invalid value")));
     }
 
-    // Р-93: заказ у провайдера заводится от имени компании терминала — её расшифрованными кредами.
     @Test
     void openPaymentLink_sendsTheCompanyCredentialsToTheProvider() throws Exception {
         UUID id = createLinkAndGetId(headToken);
@@ -937,11 +909,9 @@ class PaymentLinkIntegrationTest {
                 eq("TID-Admin"), any(), anyString());
     }
 
-    // --- P0-9: order password не попадает ни в provider_response, ни в лог ------------------
+    // --- Пароль заказа не попадает в лог и в ответ эквайера в базе ---
 
-    // Открытие ссылки пишет ответ эквайера в provider_response. У order password своя колонка,
-    // provider_password, из которой читают последующие вызовы; JSON-колонка — след для разборов и
-    // не должна нести пароль второй раз. Проверяем сырую колонку, чтобы ничто по пути не спрятало.
+    // Пароль хранится только в provider_password. Смотрим саму колонку provider_response, чтобы его ничто не скрыло.
     @Test
     void openPaymentLink_storesThePasswordInItsOwnColumnOnly() throws Exception {
         UUID id = createLinkAndGetId(headToken);
@@ -964,8 +934,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertFalse(rawColumn.contains(pending.getProviderPassword()), "raw provider_response: " + rawColumn);
     }
 
-    // Плательщика редиректят на HPP с паролем в query — так и открывается страница оплаты, — но сам
-    // редирект логировать как есть нельзя. Ловим на root-логгере: контроллер, сервис и провайдер.
+    // Адрес перехода содержит пароль, поэтому в лог целиком его писать нельзя.
     @Test
     void openPaymentLink_redirectCarriesThePassword_butNoLogLineDoes() throws Exception {
         UUID id = createLinkAndGetId(headToken);
@@ -988,7 +957,7 @@ class PaymentLinkIntegrationTest {
                     .filter(message -> message.contains(password))
                     .toList();
             Assertions.assertTrue(offending.isEmpty(), "the order password reached the log: " + offending);
-            // Открытие описывает одна строка INFO (Р-98); без неё проверка выше прошла бы на пустом логе.
+            // Запись в логе должна быть: на пустом логе проверка выше ничего не значит.
             Assertions.assertTrue(logEvents.list.stream().map(ILoggingEvent::getFormattedMessage)
                             .anyMatch(message -> message.startsWith("Link " + id + " opened: ")
                                     && message.contains(pending.getProviderOrderId())),
@@ -998,8 +967,7 @@ class PaymentLinkIntegrationTest {
         }
     }
 
-    // Каждый опрос статуса сохраняет order-payload эквайера, а при orderDetailLevel=2 в нём есть
-    // password (§5.8.3). Срезать его надо на каждом опросе, а не только при создании.
+    // Пароль приходит с каждым ответом о статусе, и вырезать его нужно каждый раз.
     @Test
     void checkStatus_payloadWithPassword_storesItWithoutThePassword() throws Exception {
         Transaction pending = createTransaction(TERMINAL_ID, "TX-POLL-PASSWORD", TransactionStatus.PENDING);
@@ -1029,9 +997,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertFalse(rawColumn.contains("1h1pq153fk8xk"), "raw provider_response: " + rawColumn);
     }
 
-    // Пустой ответ опроса сохраняет прежний payload (P1-8a), а строка, записанная до P0-9, может ещё
-    // нести password тех времён. Сохраняемый payload идёт через ту же чистку, и старая утечка
-    // закрывается на следующем опросе, а не копируется вперёд вечно.
+    // В старых записях пароль мог остаться: следующая проверка статуса должна его убрать.
     @Test
     void checkStatus_emptyAnswer_keepsThePreviousPayloadWithoutThePassword() throws Exception {
         Transaction pending = createTransaction(TERMINAL_ID, "TX-LEGACY-PASSWORD", TransactionStatus.PENDING);
@@ -1054,10 +1020,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals("UNKNOWN", stored.get("mpStatusOutcome"));
     }
 
-    // P1-8a: PENDING-capture сначала опрашивает эквайера; неизвестное сервису слово статуса обязано
-    // отклонить capture (400) и не отправлять клиринг — ради этого опрос и существует. Та же форма,
-    // что у MoneyOperationsIntegrationTest.completeDms_stillPendingAtProvider_returns400, но со
-    // словом вне словаря, а не с известным нефинальным.
+    // Если статус у эквайера незнакомый, списывать нельзя.
     @Test
     void completeDms_pendingAndProviderSaysUnknownStatus_returns400AndDoesNotCapture() throws Exception {
         Transaction pending = createTransaction(TERMINAL_ID, "DMS-UNKNOWN", TransactionStatus.PENDING);
@@ -1110,8 +1073,7 @@ class PaymentLinkIntegrationTest {
                         .content(objectMapper.writeValueAsString(refund)))
                 .andExpect(status().isForbidden());
 
-        // Head/Admin возврат может. Это единственный путь, который гоняет реальный стаб (P1-8b):
-        // он обязан отвечать в форме контракта, чтобы подтверждение было на месте.
+        // Руководителю возврат доступен. Заглушка эквайера должна прислать подтверждение, иначе возврат не пройдёт.
         mockMvc.perform(authed(post("/api/v1/transactions/{id}/refund", pending.getId()), headToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(refund)))
@@ -1142,7 +1104,6 @@ class PaymentLinkIntegrationTest {
 
         Transaction pending = transactionRepository.findAll().getFirst();
 
-        // Мерчант опрашивает статус: эндпоинт аутентифицирован и ограничен компанией.
         mockMvc.perform(authed(get("/api/v1/transactions/{identifier}/status", pending.getProviderOrderId()), headToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status", is("SUCCESS")));
@@ -1199,7 +1160,6 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.content.length()", is(0)));
     }
 
-    // То же приведение, что у списка ссылок (P2-1).
     @Test
     void listTransactions_outOfRangePageParameters_areClamped() throws Exception {
         createTransaction(TERMINAL_ID, "TX-OWN");
@@ -1231,10 +1191,9 @@ class PaymentLinkIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
-    // --- P0-4: GET /payment-links/{id}/transactions читает компания-владелец -----------------
+    // --- Операции по ссылке ---
 
-    // Раньше здесь был 403 для всех, кроме SYSTEM_ADMIN: эндпоинт стерегли роли MERCHANT_ADMIN и
-    // MERCHANT_USER, которых в этой системе не существует.
+    // Руководитель должен видеть операции своей компании, а не получать 403.
     @Test
     void getLinkTransactions_asCompanyHead_returnsTransactions() throws Exception {
         Transaction tx = createTransaction(TERMINAL_ID, "TX-LINK-OWN");
@@ -1254,7 +1213,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    // У системного аудитора нет companyId; он читает поперёк компаний, как SYSTEM_ADMIN.
+    // У аудитора нет компании, он видит операции всех.
     @Test
     void getLinkTransactions_asGlobalAuditor_returnsTransactions() throws Exception {
         Transaction tx = createTransaction(FOREIGN_TERMINAL_ID, "TX-LINK-FOREIGN");
@@ -1273,7 +1232,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    // --- P0-2: /transactions/{id}/status доступен только мерчанту ---------------------------
+    // --- Статус операции доступен только мерчанту ---
 
     @Test
     void checkStatus_withoutToken_returns401() throws Exception {
@@ -1282,14 +1241,12 @@ class PaymentLinkIntegrationTest {
         mockMvc.perform(get("/api/v1/transactions/{identifier}/status", tx.getId()))
                 .andExpect(status().isUnauthorized());
 
-        // Через этот эндпоинт раньше можно было перебирать и provider order id.
+        // Без входа статус не узнать и по номеру заказа провайдера.
         mockMvc.perform(get("/api/v1/transactions/{identifier}/status", tx.getProviderOrderId()))
                 .andExpect(status().isUnauthorized());
     }
 
-    // STATUS-ORACLE (Р-114): чужой заказ отвечал 403 «Access denied to terminal: N», несуществующий — 404,
-    // и перебор номеров заказов провайдера выдавал портальные заказы и номера чужих терминалов. Теперь
-    // ответы одинаковы до символа, кроме самого номера, и эквайера не спрашивают.
+    // Чужой и несуществующий заказ отвечают одинаково, иначе перебором можно найти чужие заказы и терминалы.
     @Test
     void checkStatus_asForeignCompany_looksExactlyLikeAMissingOrder() throws Exception {
         Transaction tx = createTransaction(TERMINAL_ID, "TX-OWN");
@@ -1314,9 +1271,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.status", is("SUCCESS")));
     }
 
-    // P1-8b: эквайер говорит, почему отказал (custAttrs, §5.8.7), и мерчант получает эту причину
-    // как failureReason вместо голого FAILED. Payload повторяет §5.8.3, включая PmoResultCode,
-    // который нельзя принять за причину.
+    // Мерчант видит причину отказа. PmoResultCode причиной здесь не считается.
     @Test
     void checkStatus_rejectedWithDeclineDescription_returnsFailureReason() throws Exception {
         Transaction pending = createTransaction(TERMINAL_ID, "TX-DECLINED", TransactionStatus.PENDING);
@@ -1338,13 +1293,13 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(TransactionStatus.FAILED, failed.getStatus());
         Assertions.assertEquals("Invalid PAN", failed.getProviderResponse().get("mpDeclineReason"));
 
-        // Второе чтение отдаёт сохранённую причину: FAILED финален, эквайера больше не спрашивают.
+        // Сохранённая причина отдаётся без нового запроса к эквайеру.
         mockMvc.perform(authed(get("/api/v1/transactions/{identifier}/status", pending.getId()), headToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.failureReason", is("Invalid PAN")));
     }
 
-    // У прошедшего платежа причины отказа нет, даже когда в payload лежит PmoResultCode: Approved.
+    // PmoResultCode: Approved у оплаченного платежа — не причина отказа.
     @Test
     void checkStatus_paidWithApprovedResultCode_hasNoFailureReason() throws Exception {
         Transaction pending = createTransaction(TERMINAL_ID, "TX-APPROVED", TransactionStatus.PENDING);
@@ -1365,9 +1320,7 @@ class PaymentLinkIntegrationTest {
                 "a paid transaction has no failure reason, got: " + failureReason);
     }
 
-    // P1-16: маскированный номер карты, RRN и approvalCode берутся оттуда, где их держит контракт —
-    // order.srcToken.displayName и запись покупки в order.trans[] (§5.8.6), — а не с верхнего уровня
-    // payload, где их никогда не было. Payload — это §5.8.6 так, как его отдаёт реальный клиент.
+    // Карта, RRN и код авторизации лежат внутри заказа, а не на верхнем уровне ответа.
     @Test
     void checkStatus_fullPayload_returnsMaskedCardRrnAndApprovalCode() throws Exception {
         Transaction pending = createTransaction(TERMINAL_ID, "TX-CARD-FACTS", TransactionStatus.PENDING);
@@ -1381,8 +1334,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.rrn", is("629677123123123123")))
                 .andExpect(jsonPath("$.approvalCode", is("629677")));
 
-        // Второе чтение отдаёт сохранённый payload: SUCCESS финален, эквайера не спрашивают снова,
-        // а три факта читаются на лету из provider_response — ответ тот же.
+        // Второе чтение берёт те же данные из базы, не спрашивая эквайера.
         mockMvc.perform(authed(get("/api/v1/transactions/{identifier}/status", pending.getId()), headToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cardNumberMasked", is("426863******3689")))
@@ -1391,9 +1343,7 @@ class PaymentLinkIntegrationTest {
         verify(acquiringClient, times(1)).getOrderStatus(anyString(), anyString(), any());
     }
 
-    // P1-16: список и карточка читают один и тот же сохранённый payload одним парсером, поэтому
-    // строка в GET /api/v1/transactions показывает ровно то же, что /status: мерчант не должен
-    // видеть карту на одном экране и пустое поле на другом.
+    // В списке и в карточке операции данные карты должны совпадать.
     @Test
     void listTransactions_showsTheSameCardFactsAsTheStatusCard() throws Exception {
         Transaction pending = createTransaction(TERMINAL_ID, "TX-CARD-FACTS-LIST", TransactionStatus.PENDING);
@@ -1430,7 +1380,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.id", is(tx.getId().toString())));
     }
 
-    // --- P0-2: страница возврата плательщика рендерится на сервере --------------------------
+    // --- Страница возврата плательщика ---
 
     @Test
     void redirectPage_forSuccessfulPayment_rendersReceipt() throws Exception {
@@ -1441,15 +1391,13 @@ class PaymentLinkIntegrationTest {
                 .andExpect(content().string(containsString("Transaction Receipt")))
                 .andExpect(content().string(containsString("100.00 AZN")))
                 .andExpect(content().string(containsString("ORDER-RECEIPT")))
-                // Никакого клиентского кода: страница не должна сама никуда ходить.
+                // На странице не должно быть скриптов: сама она никуда не обращается.
                 .andExpect(content().string(not(containsString("<script"))))
                 .andExpect(content().string(not(containsString("/api/v1/transactions"))));
     }
 
-    // Р-130: чек по закону о платёжных услугах (ст. 17.1) и правилам ЦБ АР № 12/3 (п. 14.1, 15.5) —
-    // провайдер с VÖEN, продавец с VÖEN, терминал, номер чека, RRN, код авторизации, платёжная система и
-    // карта, данные ссылки и клиента. Страница открывается без входа: первых шести цифр карты, пароля
-    // заказа и внутреннего id операции на ней нет.
+    // На чеке все реквизиты по закону. Страница открыта всем: первых шести цифр карты, пароля заказа и внутреннего id
+    // на ней нет.
     @Test
     void redirectPage_rendersTheLawfulReceiptRequisites() throws Exception {
         jdbcTemplate.update("UPDATE companies SET tax_id = '2000000002' WHERE id = 'test-company'");
@@ -1480,8 +1428,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertTrue(page.contains("name=\"referrer\" content=\"no-referrer\""));
     }
 
-    // Р-129: у компании, заведённой без VÖEN, строки VÖEN продавца нет — выдумывать реквизит нельзя (Р-48).
-    // VÖEN провайдера на месте: он из настроек и обязателен.
+    // Если VÖEN продавца неизвестен, строки на чеке нет: выдумывать реквизит нельзя.
     @Test
     void redirectPage_companyWithoutTaxId_omitsOnlyTheMerchantTaxIdLine() throws Exception {
         Transaction tx = createTransaction(TERMINAL_ID, "ORDER-NO-VOEN", TransactionStatus.SUCCESS);
@@ -1498,7 +1445,7 @@ class PaymentLinkIntegrationTest {
 
     @Test
     void redirectPage_forPendingPayment_rendersPendingState() throws Exception {
-        // Провайдер ещё не рассчитал заказ: одна проверка, дальше просто говорим об этом.
+        // Заказ ещё не оплачен: проверяем один раз и сообщаем об этом.
         doReturn(Map.of("status", "Preparing"))
                 .when(acquiringClient).getOrderStatus(anyString(), anyString(), any());
 
@@ -1535,8 +1482,7 @@ class PaymentLinkIntegrationTest {
         Transaction shown = createTransaction(TERMINAL_ID, "TX-ONE", TransactionStatus.SUCCESS);
         Transaction other = createTransaction(TERMINAL_ID, "TX-TWO", TransactionStatus.PENDING);
 
-        // Провайдер дописывает свои ID/PASSWORD/STATUS; они под контролем атакующего и не должны ни
-        // выбирать транзакцию, ни запускать обновление статуса на чужой.
+        // Параметры адреса может подделать кто угодно: выбирать по ним операцию или менять её статус нельзя.
         mockMvc.perform(get("/api/v1/payment-links/redirect/{tx}", shown.getRidByMerchant())
                         .param("ID", other.getProviderOrderId())
                         .param("PASSWORD", "provider-password")
@@ -1549,12 +1495,9 @@ class PaymentLinkIntegrationTest {
                 transactionRepository.findById(other.getId()).orElseThrow().getStatus());
     }
 
-    // --- P1-6: переоткрытие ссылки не должно трогать деньги, уже захолдированные на карте ----
+    // --- Повторное открытие ссылки ---
 
-    // Главный тест P1-6. AUTHORIZED-транзакция — это холд на карте плательщика; старый путь
-    // переоткрытия помечал её FAILED ради новой сессии, что у эквайера не меняло ничего: холд жил,
-    // деньги оставались заморожены, а снять их мерчант уже не мог — портал показывал платёж
-    // неуспешным.
+    // Холд нельзя помечать неуспешным: деньги на карте остались бы заморожены, а списать их было бы нельзя.
     @Test
     void reopen_withAuthorizedTransaction_doesNotMarkItFailed() throws Exception {
         PaymentLink link = linkFixture(UsageType.MULTIPLE, 25);
@@ -1565,18 +1508,16 @@ class PaymentLinkIntegrationTest {
 
         Assertions.assertEquals(TransactionStatus.AUTHORIZED,
                 transactionRepository.findById(held.getId()).orElseThrow().getStatus());
-        // Новая попытка регистрируется рядом с холдом, а не поверх него.
+        // Новая попытка создаётся рядом с холдом, а не вместо него.
         Assertions.assertEquals(2, transactionRepository.findByLinkIdOrderByCreatedAtDesc(link.getId()).size());
     }
 
-    // Холд занимает единственный слот одноразовой ссылки: снять его мы не можем (операции Void
-    // нет), поэтому повторное открытие означало бы два платежа по ссылке на один. В сообщении
-    // сказано, какой из двух отказов это.
+    // Холд занимает место единственного платежа: второе открытие дало бы вторую оплату.
     @Test
     void reopen_singleUseLink_withAuthorizedTransaction_isRefused() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null);
         Transaction held = attemptFixture(link, TransactionStatus.AUTHORIZED);
-        // Открытие спрашивает эквайера о холде, прежде чем отказать: холд жив.
+        // Перед отказом сервис спрашивает эквайера: холд ещё жив.
         doReturn(Map.of("id", 11338, "status", "Authorized"))
                 .when(acquiringClient).getOrderStatus(anyString(), anyString(), any());
 
@@ -1589,9 +1530,7 @@ class PaymentLinkIntegrationTest {
                 transactionRepository.findById(held.getId()).orElseThrow().getStatus());
     }
 
-    // Неоплаченная PENDING-попытка при переоткрытии не гасится вслепую: заказ у эквайера ещё живёт, и
-    // оплату по нему потеряли бы. Она остаётся PENDING (её закроет сверка). У многоразовой ссылки это
-    // сессия другого плательщика, и новая регистрируется рядом; одноразовую — ниже (OPEN-DOUBLE-PAY).
+    // Неоплаченную попытку не закрываем: её ещё могут оплатить. У многоразовой ссылки это другой плательщик.
     @Test
     void reopen_withUnpaidPendingTransaction_keepsItPendingAndProceeds() throws Exception {
         PaymentLink link = linkFixture(UsageType.MULTIPLE, 5);
@@ -1610,8 +1549,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(TransactionStatus.PENDING, attempts.getFirst().getStatus());
     }
 
-    // OPEN-DOUBLE-PAY (Р-112): заказ одноразовой ссылки ещё жив (Preparing), а повторное открытие заводило
-    // второй — около 10 минут оба можно было оплатить. Теперь отказ, второго заказа нет.
+    // Пока первый заказ ещё можно оплатить, второй создавать нельзя: ссылку оплатят дважды.
     @Test
     void reopen_singleUseWithALiveSession_isRefusedAndOpensNoSecondOrder() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null);
@@ -1631,8 +1569,7 @@ class PaymentLinkIntegrationTest {
                 transactionRepository.findById(live.getId()).orElseThrow().getStatus());
     }
 
-    // Р-143: отказ кнопки оплаты браузер получает страницей, со статусом и решением общих обработчиков. Без Accept
-    // браузера — прежний JSON, его проверяет тест выше; текст отказа на страницу не попадает.
+    // Браузер получает отказ страницей, остальные — JSON. Текста ошибки на странице нет.
     @Test
     void reopen_singleUseWithALiveSession_fromTheBrowser_isRefusedWithAPage() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null);
@@ -1649,7 +1586,7 @@ class PaymentLinkIntegrationTest {
         verify(acquiringClient, never()).createEcomOrder(any(), any(), any(), any(), anyString());
     }
 
-    // Р-143: просроченная ссылка и сбой у эквайера — свои страницы; 403 и 503 остаются статусами ответа.
+    // У истёкшей ссылки и сбоя эквайера свои страницы, но статусы ответа прежние: 403 и 503.
     @Test
     void open_fromTheBrowser_refusalsAndFailuresArePages() throws Exception {
         PaymentLink expired = linkFixture(UsageType.SINGLE, null, Instant.now().minus(Duration.ofHours(1)));
@@ -1667,7 +1604,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(content().string(not(containsString("nothing was sent"))));
     }
 
-    // Р-143: страница отказа — только по адресу ссылки. Браузер с токеном на другом пути получает прежний JSON.
+    // По другим адресам браузер тоже получает JSON.
     @Test
     void errorPage_isOnlyForTheLinkAddress() throws Exception {
         mockMvc.perform(get("/api/v1/transactions/not-a-uuid")
@@ -1677,9 +1614,8 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.message", is("Parameter 'id' has an invalid value")));
     }
 
-    // OPEN-DOUBLE-PAY: эквайера спрашивали только о последней попытке. Ранняя, оплаченная без возврата на
-    // страницу, слот не занимала, последняя истекла — и ссылку открывали ещё раз. Теперь спрашивают о всех,
-    // и найденное остаётся после отказа (Р-113).
+    // Спрашивать нужно обо всех попытках: оплаченной может быть не последняя. Найденная оплата сохраняется и при
+    // отказе.
     @Test
     void reopen_singleUse_anEarlierAttemptPaidAtTheAcquirer_refusesTheOpen() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null);
@@ -1704,8 +1640,7 @@ class PaymentLinkIntegrationTest {
                 transactionRepository.findById(expired.getId()).orElseThrow().getStatus());
     }
 
-    // Эквайер не ответил о свежей попытке одноразовой ссылки: она может быть жива или оплачена, и второй
-    // заказ поверх — риск двойной оплаты. Отказ «повторите», а не новый заказ (Р-112).
+    // Эквайер не ответил о свежей попытке: её могли оплатить, поэтому второй заказ не создаём.
     @Test
     void reopen_singleUseWhoseRecentSessionCouldNotBeChecked_isRefused() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null);
@@ -1721,8 +1656,7 @@ class PaymentLinkIntegrationTest {
         verify(acquiringClient, never()).createEcomOrder(any(), any(), any(), any(), anyString());
     }
 
-    // Обратная сторона окна: попытка старше получаса живой быть не может (провайдер закрывает заказ через
-    // 10 минут, Р-71), и молчание эквайера о ней ссылку не запирает.
+    // Попытку старше получаса оплатить уже нельзя, поэтому молчание эквайера о ней ссылку не блокирует.
     @Test
     void reopen_singleUseWhoseUncheckableSessionIsOlderThanAnOrderLives_proceeds() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null);
@@ -1737,9 +1671,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(2, transactionRepository.findByLinkIdOrderByCreatedAtDesc(link.getId()).size());
     }
 
-    // Плательщик оплатил старую страницу, но на страницу возврата не попал и открыл ссылку снова:
-    // эквайер говорит «оплачено», одноразовая ссылка занята, второго заказа нет. OPEN-ROLLBACK (Р-113):
-    // отказ откатывал и сам опрос — оплаченная попытка оставалась PENDING, ссылка ACTIVE до сверки.
+    // Плательщик оплатил и открыл ссылку снова: второго заказа нет, а найденная оплата сохраняется и при отказе.
     @Test
     void reopen_withPendingTransactionPaidAtAcquirer_refusesSecondPayment() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null);
@@ -1758,8 +1690,7 @@ class PaymentLinkIntegrationTest {
                 paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus());
     }
 
-    // Холд одноразовой ссылки банк снял сам, ничего не списав (Closed ← Authorized, Р-75): слот
-    // свободен, и ссылка снова открывается, а не отвечает «ждёт списания» вечно.
+    // Банк сам снял холд без списания: ссылку снова можно оплатить.
     @Test
     void reopen_singleUseLink_whoseHoldWasReleasedByTheBank_opensAgain() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null);
@@ -1775,7 +1706,7 @@ class PaymentLinkIntegrationTest {
                 transactionRepository.findById(held.getId()).orElseThrow().getStatus());
     }
 
-    // Та же арифметика слотов на многоразовой ссылке: холд занимает слот так же, как платёж.
+    // Холд занимает место в лимите, как и оплата.
     @Test
     void multiUseLink_authorizedCountsTowardsLimit() throws Exception {
         PaymentLink link = linkFixture(UsageType.MULTIPLE, 1);
@@ -1790,11 +1721,9 @@ class PaymentLinkIntegrationTest {
         verify(acquiringClient, never()).createEcomOrder(any(), any(), any(), any(), anyString());
     }
 
-    // --- P1-7: рассчитанный платёж должен считаться один раз --------------------------------
+    // --- Платёж считается один раз ---
 
-    // Регресс-тест P1-7. refreshStatus считал только что рассчитанный платёж дважды — Hibernate
-    // автофлашит смену статуса перед запросом подсчёта, а код прибавлял ещё единицу, — и ссылка на
-    // два платежа закрывалась после первого.
+    // Hibernate сохраняет новый статус перед подсчётом: лишняя единица закрыла бы ссылку раньше времени.
     @Test
     void refreshStatus_onMultiUseLink_doesNotCompleteAfterFirstPayment() throws Exception {
         UUID id = createMultiUseLinkAndGetId(2);
@@ -1806,7 +1735,6 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(1, link.getCurrentPaymentsCount());
     }
 
-    // ...а платёж, который действительно упирается в лимит, ссылку по-прежнему закрывает.
     @Test
     void refreshStatus_onMultiUseLink_completesAfterLastPayment() throws Exception {
         UUID id = createMultiUseLinkAndGetId(2);
@@ -1819,10 +1747,9 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(2, link.getCurrentPaymentsCount());
     }
 
-    // --- P1-9: у каждой ссылки есть срок жизни, и он ограничен ------------------------------
+    // --- Срок жизни ссылки ---
 
-    // Значение по умолчанию из pbl.link.default-ttl. Ссылки создавались с expires_at NULL — ничего
-    // никогда не истекало, а портал рисовал поверх них 24-часовой обратный отсчёт.
+    // Ссылка без срока не истекла бы никогда.
     @Test
     void createLink_withoutExpiresAt_getsDefaultTtl() throws Exception {
         Instant beforeCreate = Instant.now();
@@ -1862,7 +1789,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertTrue(paymentLinkRepository.findAll().isEmpty(), "the refused link must not be persisted");
     }
 
-    // Потолок — это pbl.link.max-ttl, и отказ обязан его назвать.
+    // В отказе должен быть назван максимальный срок.
     @Test
     void createLink_withExpiresAtBeyondMaxTtl_returns400() throws Exception {
         ObjectNode request = validCreateRequest();
@@ -1894,10 +1821,7 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(before, paymentLinkRepository.findById(id).orElseThrow().getExpiresAt());
     }
 
-    // Главный случай для потолка: он отсчитывается от created_at самой ссылки, а не от момента
-    // PATCH. От "сейчас" мерчант мог бы продлевать ссылку ещё на 90 дней каждый день, и потолок не
-    // ограничивал бы ничего. Ссылка создана 80 дней назад, запаса осталось 10 дней — и ещё 30 дней
-    // отвергаются, хотя от сегодня это заметно внутри 90 дней.
+    // Максимальный срок считается от создания ссылки: иначе её можно продлевать бесконечно.
     @Test
     void updateLink_onAnOldLink_cannotExtendBeyondMaxTtlFromCreation() throws Exception {
         UUID id = createLinkAndGetId(headToken);
@@ -1911,8 +1835,7 @@ class PaymentLinkIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", containsString("90 days")));
 
-        // В пределах остатка тот же PATCH принимается — значит, отказ выше это потолок, а не запрет
-        // продлевать старую ссылку вообще.
+        // В пределах максимума старую ссылку продлить можно.
         Instant withinCeiling = Instant.now().plus(Duration.ofDays(5)).truncatedTo(ChronoUnit.SECONDS);
         ObjectNode allowed = objectMapper.createObjectNode();
         allowed.put("expiresAt", withinCeiling.toString());
@@ -1942,7 +1865,6 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(extended, paymentLinkRepository.findById(id).orElseThrow().getExpiresAt());
     }
 
-    // Теперь, когда ссылки действительно истекают, пути открытия есть что отклонять.
     @Test
     void expiredLink_cannotBeOpened() throws Exception {
         PaymentLink link = linkFixture(UsageType.SINGLE, null, Instant.now().minus(Duration.ofMinutes(1)));
@@ -1952,20 +1874,17 @@ class PaymentLinkIntegrationTest {
                 .andExpect(jsonPath("$.message", is("Payment link has expired")));
 
         verify(acquiringClient, never()).createEcomOrder(any(), any(), any(), any(), anyString());
-        // Отказ коммитит открытие (Р-113): ссылка истекла сразу, а не со следующим проходом планировщика.
+        // Ссылка истекает сразу при открытии, а не при следующем проходе планировщика.
         Assertions.assertEquals(PaymentLinkStatus.EXPIRED,
                 paymentLinkRepository.findById(link.getId()).orElseThrow().getStatus());
     }
 
-    // Свёртка PaymentLinkScheduler ходит раз в пять минут. Она была верна и P1-9 её не трогал —
-    // просто находить было нечего, пока все ссылки создавались без срока.
     @Test
     void scheduler_marksExpiredLinksAsExpired() {
         PaymentLink overdue = linkFixture(UsageType.SINGLE, null, Instant.now().minus(Duration.ofMinutes(1)));
         PaymentLink live = linkFixture(UsageType.SINGLE, null, Instant.now().plus(DEFAULT_TTL));
 
-        // Сам планировщик, а не его запрос: ловит и сломанный планировщик, и сломанный запрос. Бин в тестах
-        // выключен (pbl.link-expiry.enabled), поэтому метод зовётся на своём экземпляре в транзакции, как у прокси.
+        // В тестах планировщик выключен, поэтому вызываем его сами, в транзакции.
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->
                 new PaymentLinkScheduler(paymentLinkRepository, statusChangeAudit).cleanupExpiredLinksAndSessions());
 
@@ -1975,8 +1894,7 @@ class PaymentLinkIntegrationTest {
                 paymentLinkRepository.findById(live.getId()).orElseThrow().getStatus());
     }
 
-    // Журнал аудита, этап 2: каждая ссылка, переведённая планировщиком в EXPIRED, — своя запись STATUS_CHANGE от
-    // system с traceId прогона; живая ссылка записи не получает.
+    // Каждая истёкшая ссылка — отдельная запись в журнале от имени system.
     @Test
     void expiredLinks_areJournaledOneByOne_bySystem() {
         PaymentLink overdue = linkFixture(UsageType.SINGLE, null, Instant.now().minus(Duration.ofMinutes(1)));
@@ -1998,9 +1916,7 @@ class PaymentLinkIntegrationTest {
                 "SELECT COUNT(*) FROM audit_logs WHERE entity_id = ?", Integer.class, live.getId().toString()));
     }
 
-    // Журнал аудита, этап 2: смена статуса по ответу эквайера — запись STATUS_CHANGE под компанией терминала;
-    // исполнитель — вошедший, нажавший «Проверить статус», traceId — его запроса. Одноразовая ссылка, закрытая
-    // оплатой, — своя запись. Повторный опрос без перемены записей не добавляет.
+    // В журнале — тот, кто запросил статус. Повторная проверка без изменений записей не добавляет.
     @Test
     void aStatusChangeFromTheAcquirer_isJournaledUnderWhoeverAskedForIt() throws Exception {
         Transaction pending = createTransaction(TERMINAL_ID, "TX-JOURNAL", TransactionStatus.PENDING);
@@ -2028,8 +1944,7 @@ class PaymentLinkIntegrationTest {
                         + "AND entity_id = ? AND action = 'STATUS_CHANGE'", String.class, pending.getLink().getId().toString()));
     }
 
-    // Истечение поднимает версию: ссылка, прочитанная до него, при сохранении получает конфликт, а не
-    // возвращает себе ACTIVE, пока её не догонит следующий проход.
+    // Ссылка, прочитанная до истечения, при сохранении не должна снова стать ACTIVE.
     @Test
     void aLinkReadBeforeItExpired_cannotBeSavedBackAsActive() {
         PaymentLink overdue = linkFixture(UsageType.SINGLE, null, Instant.now().minus(Duration.ofMinutes(1)));
@@ -2044,11 +1959,10 @@ class PaymentLinkIntegrationTest {
                 paymentLinkRepository.findById(overdue.getId()).orElseThrow().getStatus());
     }
 
-    // Контексты тестов живут весь прогон: задача по расписанию сработала бы посреди чужого теста. Новый
-    // планировщик без выключателя в тестовом yaml уронит этот тест.
+    // Задача по расписанию сработала бы посреди чужого теста: у каждой должен быть выключатель.
     @Test
     void noTaskRunsByTheClockInTests() {
-        // Держатель задач есть всегда (@EnableScheduling): без него проверка прошла бы впустую.
+        // Без этой проверки тест прошёл бы впустую.
         java.util.Collection<ScheduledTaskHolder> holders = applicationContext.getBeansOfType(ScheduledTaskHolder.class).values();
         org.junit.jupiter.api.Assertions.assertFalse(holders.isEmpty());
         List<String> tasks = holders.stream()
@@ -2058,7 +1972,6 @@ class PaymentLinkIntegrationTest {
         Assertions.assertTrue(tasks.isEmpty(), "scheduled in tests: " + tasks);
     }
 
-    // Создаёт ссылку через API и возвращает разобранное тело ответа.
     private JsonNode createLinkExpectingSuccess(ObjectNode request) throws Exception {
         String response = mockMvc.perform(authed(post("/api/v1/payment-links"), headToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -2078,8 +1991,7 @@ class PaymentLinkIntegrationTest {
         return UUID.fromString(linkResponse.get("id").asText());
     }
 
-    // Сдвигает created_at ссылки в прошлое. Это колонка @CreationTimestamp с updatable = false,
-    // поэтому обычным save её не подвинуть.
+    // Обычный save не меняет created_at, поэтому отдельный запрос.
     private void backdateCreatedAt(UUID linkId, Duration age) {
         int rows = jdbcTemplate.update(
                 "UPDATE payment_links SET created_at = TIMESTAMPADD(SECOND, ?, created_at) WHERE id = ?",
@@ -2094,7 +2006,6 @@ class PaymentLinkIntegrationTest {
         Assertions.assertEquals(1, rows, "backdating helper must touch exactly one row");
     }
 
-    // Открывает ссылку и один раз опрашивает статус; стаб провайдера отвечает FullyPaid.
     private void settleOnePaymentThroughProvider(UUID linkId) throws Exception {
         mockMvc.perform(post("/api/v1/payment-links/{id}/open", linkId))
                 .andExpect(status().isSeeOther());
@@ -2120,12 +2031,10 @@ class PaymentLinkIntegrationTest {
         return UUID.fromString(objectMapper.readTree(response).get("id").asText());
     }
 
-    // Фикстура ссылки с явной политикой использования, минуя API.
     private PaymentLink linkFixture(UsageType usageType, Integer maxPayments) {
         return linkFixture(usageType, maxPayments, null);
     }
 
-    // Та же фикстура со своим сроком жизни — прошедший expiresAt даёт просроченную ссылку.
     private PaymentLink linkFixture(UsageType usageType, Integer maxPayments, Instant expiresAt) {
         return paymentLinkRepository.save(PaymentLink.builder()
                 .expiresAt(expiresAt)
@@ -2143,15 +2052,13 @@ class PaymentLinkIntegrationTest {
                 .build());
     }
 
-    // Та же фикстура, припаркованная в заданном статусе, для таблицы переходов правки (P2-9).
-    // Статус ставится после вставки: путь билдера всегда стартует со ссылки ACTIVE, как и create.
+    // Статус меняем после вставки: новая ссылка всегда создаётся ACTIVE.
     private PaymentLink linkFixtureInStatus(PaymentLinkStatus status, Instant expiresAt) {
         PaymentLink link = linkFixture(UsageType.MULTIPLE, 5, expiresAt);
         link.setStatus(status);
         return paymentLinkRepository.save(link);
     }
 
-    // Попытка оплаты на фикстуре ссылки, в том состоянии, которое нужно сценарию.
     private Transaction attemptFixture(PaymentLink link, TransactionStatus status) {
         return transactionRepository.save(Transaction.builder()
                 .link(link)
@@ -2164,7 +2071,6 @@ class PaymentLinkIntegrationTest {
                 .build());
     }
 
-    // Пара ссылка + транзакция напрямую, чтобы тесты листингов не зависели от стаба эквайринга.
     private Transaction createTransaction(int terminalId, String merchantOrderId) {
         return createTransaction(terminalId, merchantOrderId, TransactionStatus.SUCCESS);
     }
@@ -2194,10 +2100,7 @@ class PaymentLinkIntegrationTest {
                 .build());
     }
 
-    // Объект order из §5.8.6 — оплаченный SMS-заказ, прочитанный со всеми тремя уровнями детализации,
-    // как его запрашивает TxpgAcquiringClient.getOrderStatus: trans[] с записью покупки, srcToken с
-    // маскированной картой и password, который несёт реальный payload (P0-9 срезает его перед
-    // сохранением). Значения — из контракта.
+    // Оплаченный заказ из контракта. Пароль оставлен намеренно: он есть и в настоящем ответе.
     private static Map<String, Object> contractOrderPayload() {
         Map<String, Object> purchase = new LinkedHashMap<>();
         purchase.put("approvalCode", "629677");
