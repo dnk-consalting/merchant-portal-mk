@@ -13,10 +13,16 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      // Документация для мерчантов лежит вне frontend/, страница берёт её текстом при сборке.
+      '@docs': path.resolve(__dirname, '../project_docs/public'),
     },
   },
   server: {
     port: 3000,
+    // Список заменяет умолчание Vite, поэтому корень фронтенда назван явно.
+    fs: {
+      allow: [__dirname, path.resolve(__dirname, '../project_docs/public')],
+    },
     proxy: {
       '/api/v1/auth': {
         target: 'http://localhost:8081',

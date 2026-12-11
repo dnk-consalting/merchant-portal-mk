@@ -370,7 +370,7 @@ TOTP по RFC 6238 — 6 цифр, шаг 30 секунд, HMAC-SHA1: Google Aut
 ### 4.1.9. Токен клиента внешнего API (Р-151)
 -   **Метод**: `POST /api/v1/auth/token` — публичный (`/api/v1/auth/**`), без заголовка `Authorization`. Для
     программы мерчанта: вместо пароля и второго фактора — секрет клиента (§4.3). Контракт для мерчанта —
-    `pay-by-link-external.md` §4.2.
+    `../public/pay-by-link-api.md` §4.2.
 -   **Тело запроса**: `{ "clientId": "mpc_3f2a9c1b7d4e5a60", "clientSecret": "<43 символа>" }`. `clientId` перед
     поиском обрезается по краям; регистр значим у обоих полей.
 -   **Ответ (200 OK)**: `{ "token": "eyJ…", "tokenType": "Bearer", "expiresIn": 900 }`. `token` — обычный
@@ -559,7 +559,7 @@ TOTP по RFC 6238 — 6 цифр, шаг 30 секунд, HMAC-SHA1: Google Aut
 ### 4.3. Клиенты внешнего API (Р-151)
 
 Клиент внешнего API — программа мерчанта, которая по `clientId` и секрету получает токен (§4.1.9) и работает со
-ссылками по `/api/ext/v1` (`pay-by-link-external.md`). Это не пользователь: роль `API_CLIENT` учётке не дать —
+ссылками по `/api/ext/v1` (`../public/pay-by-link-api.md`). Это не пользователь: роль `API_CLIENT` учётке не дать —
 `POST` и `PATCH /api/v1/users` с ней отвечают `400 Role API_CLIENT is not a user role`.
 
 **Доступ — только `SYSTEM_ADMIN`.** Остальные роли на любой эндпоинт получают `403 Access denied` с записью

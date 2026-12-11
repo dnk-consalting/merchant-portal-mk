@@ -56,6 +56,7 @@ export interface TranslationDictionary {
     users: string;
     auditLogs: string;
     apiClients: string;
+    docs: string;
     settings: string;
   };
   header: {
@@ -853,6 +854,14 @@ export interface TranslationDictionary {
     /** Число и единица показываются отдельно от этой фразы. */
     lockedRetryIn: string;
   };
+  /** Сам текст документации — на английском, отдельными файлами: в словарь он не входит. */
+  docs: {
+    title: string;
+    subtitle: string;
+    contents: string;
+    englishOnly: string;
+    tabs: { links: string; nonPsp: string };
+  };
   errors: {
     forbiddenTitle: string;
     forbiddenText: string;
@@ -942,6 +951,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       users: 'Users',
       auditLogs: 'Audit Logs',
       apiClients: 'API clients',
+      docs: 'Documentation',
       settings: 'Settings',
     },
     header: {
@@ -1720,6 +1730,13 @@ export const translations: Record<Language, TranslationDictionary> = {
       },
       lockedRetryIn: 'You can try again in',
     },
+    docs: {
+      title: 'Documentation',
+      subtitle: 'API for connecting a merchant system',
+      contents: 'Contents',
+      englishOnly: 'The documentation is in English.',
+      tabs: { links: 'API for links', nonPsp: 'API for NON-PSP' },
+    },
     errors: {
       forbiddenTitle: 'Access denied',
       forbiddenText: 'Your role does not allow you to open this page.',
@@ -1777,6 +1794,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       users: 'İstifadəçilər',
       auditLogs: 'Audit Jurnalı',
       apiClients: 'API müştəriləri',
+      docs: 'Sənədlər',
       settings: 'Tənzimləmələr',
     },
     header: {
@@ -2555,6 +2573,13 @@ export const translations: Record<Language, TranslationDictionary> = {
       },
       lockedRetryIn: 'Növbəti cəhd üçün gözləmə vaxtı',
     },
+    docs: {
+      title: 'Sənədlər',
+      subtitle: 'Merçant sisteminin qoşulması üçün API',
+      contents: 'Mündəricat',
+      englishOnly: 'Sənədlər ingilis dilindədir.',
+      tabs: { links: 'Linklər üçün API', nonPsp: 'NON-PSP üçün API' },
+    },
     errors: {
       forbiddenTitle: 'Giriş qadağandır',
       forbiddenText: 'Rolunuz bu səhifəni açmağa imkan vermir.',
@@ -2612,6 +2637,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       users: 'Пользователи',
       auditLogs: 'Журнал аудита',
       apiClients: 'API-клиенты',
+      docs: 'Документация',
       settings: 'Настройки',
     },
     header: {
@@ -3389,6 +3415,13 @@ export const translations: Record<Language, TranslationDictionary> = {
         MFA_NOT_SET_UP: 'Сначала подключите второй фактор.',
       },
       lockedRetryIn: 'Повторить можно через',
+    },
+    docs: {
+      title: 'Документация',
+      subtitle: 'API для подключения системы мерчанта',
+      contents: 'Содержание',
+      englishOnly: 'Документация ведётся на английском языке.',
+      tabs: { links: 'API для ссылок', nonPsp: 'API для NON-PSP' },
     },
     errors: {
       forbiddenTitle: 'Нет доступа',
