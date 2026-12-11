@@ -40,12 +40,14 @@ public final class AuditAction {
     // Восстановление пароля по почте: запрос ссылки и смена пароля.
     public static final String PASSWORD_RESET_REQUEST = "PASSWORD_RESET_REQUEST";
     public static final String PASSWORD_RESET = "PASSWORD_RESET";
+    // Клиенту внешнего API выдан новый секрет, прежний перестал действовать.
+    public static final String SECRET_CHANGE = "SECRET_CHANGE";
 
     private static final Set<String> KNOWN = Set.of(
             CREATE, READ, UPDATE, DELETE, LIST, BLOCK, UNBLOCK,
             LOGIN, LOGOUT, LOCKOUT, RATE_LIMIT, TOKEN_REUSE, PASSWORD_CHANGE,
             CAPTURE, REFUND, CANCEL, RESOLVE, STATUS_CHANGE, START, STOP, EXPORT, VERIFY, MFA_ENROLL, MFA_RESET,
-            MFA_BACKUP_CODES, PASSWORD_RESET_REQUEST, PASSWORD_RESET);
+            MFA_BACKUP_CODES, PASSWORD_RESET_REQUEST, PASSWORD_RESET, SECRET_CHANGE);
 
     private AuditAction() {
     }

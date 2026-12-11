@@ -434,6 +434,36 @@ class TxpgAcquiringClientTest {
         assertNoLogLineContains(ORDER_PASSWORD);
     }
 
+    // Молчание и сбой эквайера на опросе статуса отличимы от его отказа: первое — «спросить позже», второе — нет.
+    @Test
+    void getOrderStatus_tellsNoAnswerFromARefusal() {
+        server.expect(requestTo(Matchers.containsString("/order/" + ORDER_ID)))
+                .andRespond(request -> {
+                    throw new IOException("Read timed out");
+                });
+        Assertions.assertThrows(AcquirerUnreachableException.class,
+                () -> client.getOrderStatus(ORDER_ID, ORDER_PASSWORD, COMPANY_CREDENTIALS));
+
+        server.reset();
+        server.expect(requestTo(Matchers.containsString("/order/" + ORDER_ID))).andRespond(withServerError());
+        Assertions.assertThrows(AcquirerUnreachableException.class,
+                () -> client.getOrderStatus(ORDER_ID, ORDER_PASSWORD, COMPANY_CREDENTIALS));
+
+        server.reset();
+        server.expect(requestTo(Matchers.containsString("/order/" + ORDER_ID)))
+                .andRespond(withBadRequest().contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"errorDescription\":\"Unknown order\"}"));
+        Assertions.assertThrows(AcquirerDeclinedException.class,
+                () -> client.getOrderStatus(ORDER_ID, ORDER_PASSWORD, COMPANY_CREDENTIALS));
+
+        server.reset();
+        server.expect(requestTo(Matchers.containsString("/order/" + ORDER_ID)))
+                .andRespond(withSuccess("{\"errorCode\":\"116\",\"errorDescription\":\"Unknown order\"}",
+                        MediaType.APPLICATION_JSON));
+        Assertions.assertThrows(AcquirerDeclinedException.class,
+                () -> client.getOrderStatus(ORDER_ID, ORDER_PASSWORD, COMPANY_CREDENTIALS));
+    }
+
     // Списанию и возврату пароль заказа не нужен: он не должен уходить в адресе.
     @Test
     void moneyCalls_sendNoOrderPassword() {

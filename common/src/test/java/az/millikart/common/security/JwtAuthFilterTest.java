@@ -35,6 +35,7 @@ class JwtAuthFilterTest {
     private static final String SECRET = "test-only-jwt-secret-not-used-anywhere-else-0123456789";
     private static final String OTHER_SECRET = "another-test-only-jwt-secret-0123456789-abcdef";
     private static final String SECURE_PATH = "/api/v1/payment-links";
+    private static final String EXTERNAL_PATH = "/api/ext/v1/payment-links";
 
     private final JwtProvider provider = new JwtProvider(SECRET, 60_000);
     private Logger filterLogger;
@@ -180,8 +181,67 @@ class JwtAuthFilterTest {
         }
     }
 
+    // Токен клиента внешнего API действует только на его адресах.
+    @Test
+    void anApiClientToken_passesOnTheExternalApi_andIsRefusedEverywhereElse() throws Exception {
+        String client = provider.generateToken("7", "mpc_3f2a9c1b7d4e5a60", "API_CLIENT", "comp-01");
+        AtomicReference<UserPrincipal> seen = new AtomicReference<>();
+
+        MockHttpServletResponse accepted = runAt(EXTERNAL_PATH, client, (request, ignored) ->
+                seen.set((UserPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal()));
+        assertEquals(200, accepted.getStatus());
+        assertEquals(Role.API_CLIENT, UserPrincipal.getRole(seen.get()));
+        assertEquals("mpc_3f2a9c1b7d4e5a60", seen.get().getUsername());
+
+        for (String path : new String[] {SECURE_PATH, "/api/v1/users", "/api/v1/ecom/transactions", "/api/extra/v1"}) {
+            MockHttpServletResponse refused = runAt(path, client, (request, ignored) -> {
+                throw new AssertionError("an API client token must not reach " + path);
+            });
+            assertEquals(403, refused.getStatus(), path);
+        }
+    }
+
+    // Токен пользователя, статический токен и токен с незнакомой ролью на внешнем API не принимаются.
+    @Test
+    void onlyAnApiClientToken_isAcceptedOnTheExternalApi() throws Exception {
+        for (String role : new String[] {"SYSTEM_ADMIN", "COMPANY_HEAD", "AUDITOR", "api_client", "ROLE_API_CLIENT"}) {
+            MockHttpServletResponse refused = runAt(EXTERNAL_PATH,
+                    provider.generateToken("1", "user@comp1.com", role, "comp-01"), (request, ignored) -> {
+                        throw new AssertionError("role " + role + " must not reach the external API");
+                    });
+            assertEquals(403, refused.getStatus(), role);
+        }
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", EXTERNAL_PATH);
+        request.addHeader("Authorization", "Bearer static-integration-token");
+        MockHttpServletResponse byStaticToken = new MockHttpServletResponse();
+        filter("static-integration-token", true).doFilter(request, byStaticToken, (ignoredRequest, ignored) -> {
+            throw new AssertionError("the static token must not reach the external API");
+        });
+        assertEquals(403, byStaticToken.getStatus());
+    }
+
+    // Без токена внешний API отвечает 401, как любой закрытый путь.
+    @Test
+    void theExternalApi_withoutAToken_is401() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter("", false).doFilter(new MockHttpServletRequest("GET", EXTERNAL_PATH), response, (request, ignored) -> {
+            throw new AssertionError("a request without a token must not reach the external API");
+        });
+
+        assertEquals(401, response.getStatus());
+    }
+
     private MockHttpServletResponse run(String token, FilterChain chain) throws Exception {
         return run(filter("", false), token, chain);
+    }
+
+    private MockHttpServletResponse runAt(String path, String token, FilterChain chain) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+        request.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter("", false).doFilter(request, response, chain);
+        return response;
     }
 
     private JwtAuthFilter filter(String staticToken, boolean staticTokenEnabled) {

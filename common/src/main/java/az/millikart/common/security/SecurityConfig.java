@@ -56,6 +56,8 @@ public class SecurityConfig {
                     if (swaggerEnabled) {
                         auth.requestMatchers(PublicEndpoints.SWAGGER).permitAll();
                     }
+                    // Второй слой границы внешнего API: сверяет адрес после декодирования, как и маршрутизация.
+                    auth.requestMatchers(ExternalApi.PATTERN).hasAuthority(ExternalApi.CLIENT_AUTHORITY);
                     auth.anyRequest().authenticated();
                 })
                 // Формат ошибки тот же, что у фильтра.

@@ -267,7 +267,7 @@ public class TxpgAcquiringClient implements AcquiringClient {
             throw acquirerError(e);
         } catch (Exception e) {
             log.warn("PROVIDER REQ [getOrderStatus] <- no answer for ProviderOrderId: {}: {}", providerOrderId, e.getMessage());
-            throw new BusinessException("Order status check failed: " + e.getMessage());
+            throw new AcquirerUnreachableException("Order status check failed: " + e.getMessage());
         }
     }
 
@@ -471,7 +471,7 @@ public class TxpgAcquiringClient implements AcquiringClient {
         String message = "Acquirer error: " + extractErrorDescription(e.getResponseBodyAsString());
         return e.getStatusCode().is4xxClientError()
                 ? new AcquirerDeclinedException(message)
-                : new BusinessException(message);
+                : new AcquirerUnreachableException(message);
     }
 
     private String extractErrorDescription(String body) {

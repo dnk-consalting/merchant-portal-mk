@@ -26,5 +26,6 @@
     <include file="changes/019-terminal-dms-allowed.xml" relativeToChangelogFile="true"/>
     <include file="changes/020-audit-log-trace-id.xml" relativeToChangelogFile="true"/>
     <include file="changes/021-audit-chain.xml" relativeToChangelogFile="true"/>
+    <include file="changes/022-api-clients.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

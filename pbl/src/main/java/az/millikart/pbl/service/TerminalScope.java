@@ -3,6 +3,7 @@ package az.millikart.pbl.service;
 import az.millikart.common.security.Role;
 import az.millikart.common.security.UserPrincipal;
 import az.millikart.pbl.domain.Terminal;
+import az.millikart.pbl.repository.ApiClientAccessRepository;
 import az.millikart.pbl.repository.EmployeeTerminalRepository;
 import az.millikart.pbl.repository.TerminalRepository;
 import java.util.List;
@@ -16,10 +17,13 @@ public class TerminalScope {
 
     private final TerminalRepository terminalRepository;
     private final EmployeeTerminalRepository employeeTerminals;
+    private final ApiClientAccessRepository apiClients;
 
-    public TerminalScope(TerminalRepository terminalRepository, EmployeeTerminalRepository employeeTerminals) {
+    public TerminalScope(TerminalRepository terminalRepository, EmployeeTerminalRepository employeeTerminals,
+                         ApiClientAccessRepository apiClients) {
         this.terminalRepository = terminalRepository;
         this.employeeTerminals = employeeTerminals;
+        this.apiClients = apiClients;
     }
 
     // Для тех, кто видит все компании, не вызывать. Нет компании — пустой список, а не «все».
@@ -35,14 +39,19 @@ public class TerminalScope {
                 .toList();
     }
 
-    // Проверяет только назначения сотрудника; компанию проверяет вызывающий.
+    // Проверяет только назначения сотрудника и клиента внешнего API; компанию проверяет вызывающий.
     public boolean allows(UserPrincipal principal, Terminal terminal) {
         Set<Integer> assigned = assignedOrNull(principal, terminal.getCompanyId());
         return assigned == null || assigned.contains(terminal.getId());
     }
 
+    // null — роль видит все терминалы компании. Клиенту внешнего API null не возвращать: он видел бы всю компанию.
     private Set<Integer> assignedOrNull(UserPrincipal principal, String companyId) {
-        if (UserPrincipal.getRole(principal) != Role.COMPANY_EMPLOYEE) {
+        Role role = UserPrincipal.getRole(principal);
+        if (role == Role.API_CLIENT) {
+            return apiClients.assignedTerminalIds(UserPrincipal.getUserId(principal), companyId);
+        }
+        if (role != Role.COMPANY_EMPLOYEE) {
             return null;
         }
         return employeeTerminals.assignedTerminalIds(UserPrincipal.getUserId(principal), companyId);

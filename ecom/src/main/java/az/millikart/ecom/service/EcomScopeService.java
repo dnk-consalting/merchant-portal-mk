@@ -37,10 +37,11 @@ public class EcomScopeService {
     @Transactional(readOnly = true)
     public EcomScope scopeFor(UserPrincipal principal) {
         Role role = UserPrincipal.getRole(principal);
-        if (role == null) {
+        // Клиент внешнего API работает только со своими ссылками: с компанией в токене он получил бы всю её выписку.
+        if (role == null || role == Role.API_CLIENT) {
             auditLogService.logDenied(AuditEntity.TERMINAL, "ALL", AuditAction.LIST,
                     UserPrincipal.getUsername(principal), UserPrincipal.getCompanyId(principal),
-                    "Denied: unrecognised role " + UserPrincipal.getRawRole(principal)
+                    "Denied: " + (role == null ? "unrecognised role " + UserPrincipal.getRawRole(principal) : "role " + role)
                             + " asked for acquiring transactions");
             throw new InvalidStateException("Access denied");
         }

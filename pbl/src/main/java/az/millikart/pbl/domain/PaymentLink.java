@@ -108,6 +108,17 @@ public class PaymentLink {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
+    // Клиент внешнего API, создавший ссылку; у ссылок портала пусто. Видит и отменяет её только он.
+    @Column(name = "api_client_id", updatable = false)
+    private UUID apiClientId;
+
+    // Ключ идемпотентности клиента и хэш его запроса: повтор с тем же ключом возвращает эту ссылку.
+    @Column(name = "idempotency_key", updatable = false, length = 64)
+    private String idempotencyKey;
+
+    @Column(name = "request_hash", updatable = false, length = 64)
+    private String requestHash;
+
 
     @OneToMany(mappedBy = "link", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     @Builder.Default

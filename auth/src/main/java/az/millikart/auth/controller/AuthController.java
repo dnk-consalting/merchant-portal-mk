@@ -1,5 +1,7 @@
 package az.millikart.auth.controller;
 
+import az.millikart.auth.dto.ApiTokenRequest;
+import az.millikart.auth.dto.ApiTokenResponse;
 import az.millikart.auth.dto.ChangePasswordRequest;
 import az.millikart.auth.dto.LoginRequest;
 import az.millikart.auth.dto.LoginResponse;
@@ -11,6 +13,7 @@ import az.millikart.auth.dto.PasswordResetConfigResponse;
 import az.millikart.auth.dto.PasswordResetConfirmRequest;
 import az.millikart.auth.dto.PasswordResetRequest;
 import az.millikart.auth.dto.RefreshRequest;
+import az.millikart.auth.service.ApiClientTokenService;
 import az.millikart.auth.service.AuthService;
 import az.millikart.auth.service.PasswordResetService;
 import az.millikart.common.web.ClientIp;
@@ -33,11 +36,14 @@ public class AuthController {
     private final AuthService authService;
     private final TrustedProxies trustedProxies;
     private final PasswordResetService passwordReset;
+    private final ApiClientTokenService apiClientTokens;
 
-    public AuthController(AuthService authService, TrustedProxies trustedProxies, PasswordResetService passwordReset) {
+    public AuthController(AuthService authService, TrustedProxies trustedProxies, PasswordResetService passwordReset,
+                          ApiClientTokenService apiClientTokens) {
         this.authService = authService;
         this.trustedProxies = trustedProxies;
         this.passwordReset = passwordReset;
+        this.apiClientTokens = apiClientTokens;
     }
 
     // Адрес брать только через ClientIp: иначе лимит входа обойдут подделкой X-Forwarded-For.
@@ -83,6 +89,12 @@ public class AuthController {
     public void confirmPasswordReset(@Valid @RequestBody PasswordResetConfirmRequest request,
                                      HttpServletRequest httpRequest) {
         authService.confirmPasswordReset(request, ClientIp.resolve(httpRequest, trustedProxies.addresses()));
+    }
+
+    // Токен клиенту внешнего API: вместо пароля и второго фактора — секрет клиента. Лимит адреса тот же, что у входа.
+    @PostMapping("/token")
+    public ApiTokenResponse token(@Valid @RequestBody ApiTokenRequest request, HttpServletRequest httpRequest) {
+        return apiClientTokens.issue(request, ClientIp.resolve(httpRequest, trustedProxies.addresses()));
     }
 
     @PostMapping("/refresh")

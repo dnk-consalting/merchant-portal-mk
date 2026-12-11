@@ -45,6 +45,11 @@ public class SecurityErrorResponder implements AuthenticationEntryPoint, AccessD
                        HttpServletResponse response,
                        AccessDeniedException accessDeniedException) throws IOException {
         log.warn("Access denied: {} {}", request.getMethod(), request.getRequestURI());
+        writeForbidden(request, response);
+    }
+
+    // Для JwtAuthFilter: тот же ответ, что у Spring Security, чтобы не выдавать, какой слой отказал.
+    public void writeForbidden(HttpServletRequest request, HttpServletResponse response) throws IOException {
         write(request, response, HttpStatus.FORBIDDEN, "Access denied");
     }
 

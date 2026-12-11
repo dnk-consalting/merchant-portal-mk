@@ -1,0 +1,1833 @@
+{
+	"info": {
+		"_postman_id": "c3d9a6f2-5b1e-4f7a-9d0c-2e8b7a416f30",
+		"name": "Pay-By-Link External API",
+		"description": "External API of Pay by Link for merchant systems (`/api/ext/v1`). Contract - project_docs/modules/pay-by-link-external.md.\n\nGet Token is served by `auth`, the rest by `pbl`. Behind nginx both live on the portal host and the request limits apply (`429 RATE_LIMITED`); on the service ports - the defaults of `authUrl` and `baseUrl` - there are no limits. The saved examples of every request show the agreed answers; the `test` scripts check a running service against the same contract.\n\nSet `clientId`, `clientSecret` and `terminalId` (issued by the portal's system administrator), then run in order: Get Token -> Create Payment Link -> the two repeats -> Get Payment Link -> List Payment Links -> open `link` in a browser and pay -> List Payments of a Link -> Refresh a Payment -> Cancel Payment Link (on an unpaid link).\n\nKeep `clientSecret` in a Postman environment or vault, not in the collection: a collection is shared, a secret is not.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Token",
+			"item": [
+				{
+					"name": "Get Token",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('200 and a token', function () {",
+									"    pm.response.to.have.status(200);",
+									"    const body = pm.response.json();",
+									"    pm.expect(body.token).to.be.a('string').and.not.empty;",
+									"    pm.expect(body.tokenType).to.eql('Bearer');",
+									"    pm.expect(body.expiresIn).to.be.above(0);",
+									"    pm.collectionVariables.set('extToken', body.token);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{authUrl}}/api/v1/auth/token",
+							"host": [
+								"{{authUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"auth",
+								"token"
+							]
+						},
+						"description": "Exchanges the API client's `clientId` and `clientSecret` for an access token (contract §4.2). Served by `auth`, no Authorization header. The `test` script saves `token` to the collection variable `extToken`.\n\nThe token lives `expiresIn` seconds (900). Keep it until it expires: ask for a new one shortly before that or after a 401, not before every call. There is no refresh token.\n\nA wrong secret does not lock the client; refused attempts count against the address like a sign-in.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"clientId\": \"{{clientId}}\",\n  \"clientSecret\": \"{{clientSecret}}\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"auth": {
+							"type": "noauth"
+						}
+					},
+					"response": [
+						{
+							"name": "200 Token issued",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{authUrl}}/api/v1/auth/token",
+									"host": [
+										"{{authUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"token"
+									]
+								},
+								"description": "Exchanges the API client's `clientId` and `clientSecret` for an access token (contract §4.2). Served by `auth`, no Authorization header. The `test` script saves `token` to the collection variable `extToken`.\n\nThe token lives `expiresIn` seconds (900). Keep it until it expires: ask for a new one shortly before that or after a 401, not before every call. There is no refresh token.\n\nA wrong secret does not lock the client; refused attempts count against the address like a sign-in.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"clientId\": \"{{clientId}}\",\n  \"clientSecret\": \"{{clientSecret}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							},
+							"status": "OK",
+							"code": 200,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"token\": \"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJtcGNfM2YyYTljMWI3ZDRlNWE2MCJ9.signature\",\n  \"tokenType\": \"Bearer\",\n  \"expiresIn\": 900\n}"
+						},
+						{
+							"name": "401 Invalid client credentials",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{authUrl}}/api/v1/auth/token",
+									"host": [
+										"{{authUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"token"
+									]
+								},
+								"description": "Exchanges the API client's `clientId` and `clientSecret` for an access token (contract §4.2). Served by `auth`, no Authorization header. The `test` script saves `token` to the collection variable `extToken`.\n\nThe token lives `expiresIn` seconds (900). Keep it until it expires: ask for a new one shortly before that or after a 401, not before every call. There is no refresh token.\n\nA wrong secret does not lock the client; refused attempts count against the address like a sign-in.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"clientId\": \"{{clientId}}\",\n  \"clientSecret\": \"{{clientSecret}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							},
+							"status": "Unauthorized",
+							"code": 401,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 401,\n  \"error\": \"Unauthorized\",\n  \"message\": \"Invalid client credentials\",\n  \"path\": \"/api/v1/auth/token\",\n  \"code\": \"INVALID_CLIENT\"\n}"
+						},
+						{
+							"name": "429 Too many refused attempts",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{authUrl}}/api/v1/auth/token",
+									"host": [
+										"{{authUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"token"
+									]
+								},
+								"description": "Exchanges the API client's `clientId` and `clientSecret` for an access token (contract §4.2). Served by `auth`, no Authorization header. The `test` script saves `token` to the collection variable `extToken`.\n\nThe token lives `expiresIn` seconds (900). Keep it until it expires: ask for a new one shortly before that or after a 401, not before every call. There is no refresh token.\n\nA wrong secret does not lock the client; refused attempts count against the address like a sign-in.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"clientId\": \"{{clientId}}\",\n  \"clientSecret\": \"{{clientSecret}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							},
+							"status": "Too Many Requests",
+							"code": 429,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								},
+								{
+									"key": "Retry-After",
+									"value": "540"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 429,\n  \"error\": \"Too Many Requests\",\n  \"message\": \"Too many login attempts. Please try again later.\",\n  \"path\": \"/api/v1/auth/token\",\n  \"code\": \"TOO_MANY_ATTEMPTS\"\n}"
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "Payment Links",
+			"item": [
+				{
+					"name": "Create Payment Link",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"pm.collectionVariables.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));",
+									"pm.collectionVariables.set('merchantOrderId', 'ORDER-' + Date.now());"
+								],
+								"type": "text/javascript"
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"const LINK_FIELDS = [\"amount\", \"createdAt\", \"currency\", \"currentPaymentsCount\", \"customer\", \"description\", \"expiresAt\", \"id\", \"lastPaidAt\", \"link\", \"maxPayments\", \"merchantOrderId\", \"metadata\", \"paymentType\", \"status\", \"terminal\", \"usageType\"];",
+									"function expectLink(link) {",
+									"    pm.expect(Object.keys(link).sort(), 'every field is present, empty ones are null').to.eql(LINK_FIELDS);",
+									"    pm.expect(link.link).to.include('/api/v1/payment-links/' + link.id + '/open');",
+									"}",
+									"pm.test('201 and a new ACTIVE link', function () {",
+									"    pm.response.to.have.status(201);",
+									"    const link = pm.response.json();",
+									"    expectLink(link);",
+									"    pm.expect(link.status).to.eql('ACTIVE');",
+									"    pm.expect(pm.response.headers.has('Idempotent-Replayed'), 'not a replay').to.be.false;",
+									"    pm.collectionVariables.set('linkId', link.id);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotencyKey}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"ext",
+								"v1",
+								"payment-links"
+							]
+						},
+						"description": "Creates a payment link (contract §5.1). `Idempotency-Key` is required. The pre-request script makes a new key and a new `merchantOrderId` for every run and keeps them in collection variables; the `test` script saves the link's `id` to `linkId`.\n\n`terminal` is the portal's terminal id from the client's list (`{{terminalId}}`). `customer` is for a SINGLE link only; MULTIPLE needs `maxPayments`. `expiresAt` is optional: left out, the link lives 24 hours. DMS needs the client's DMS right and a terminal that allows DMS.\n\nGive `link` from the answer to the payer; it needs no token.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1500.50,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": [
+						{
+							"name": "201 Created",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Idempotency-Key",
+										"value": "{{idempotencyKey}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									]
+								},
+								"description": "Creates a payment link (contract §5.1). `Idempotency-Key` is required. The pre-request script makes a new key and a new `merchantOrderId` for every run and keeps them in collection variables; the `test` script saves the link's `id` to `linkId`.\n\n`terminal` is the portal's terminal id from the client's list (`{{terminalId}}`). `customer` is for a SINGLE link only; MULTIPLE needs `maxPayments`. `expiresAt` is optional: left out, the link lives 24 hours. DMS needs the client's DMS right and a terminal that allows DMS.\n\nGive `link` from the answer to the payer; it needs no token.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1500.50,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Created",
+							"code": 201,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"merchantOrderId\": \"ORDER-12345\",\n  \"terminal\": 17,\n  \"amount\": 1500.5,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order #12345\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994509771884\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"maxPayments\": null,\n  \"currentPaymentsCount\": 0,\n  \"status\": \"ACTIVE\",\n  \"link\": \"https://pay.example.az/api/v1/payment-links/550e8400-e29b-41d4-a716-446655440000/open\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  },\n  \"expiresAt\": \"2026-12-12T09:30:00Z\",\n  \"lastPaidAt\": null,\n  \"createdAt\": \"2026-12-11T09:30:00Z\"\n}"
+						},
+						{
+							"name": "400 Idempotency-Key is missing",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Idempotency-Key",
+										"value": "{{idempotencyKey}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									]
+								},
+								"description": "Creates a payment link (contract §5.1). `Idempotency-Key` is required. The pre-request script makes a new key and a new `merchantOrderId` for every run and keeps them in collection variables; the `test` script saves the link's `id` to `linkId`.\n\n`terminal` is the portal's terminal id from the client's list (`{{terminalId}}`). `customer` is for a SINGLE link only; MULTIPLE needs `maxPayments`. `expiresAt` is optional: left out, the link lives 24 hours. DMS needs the client's DMS right and a terminal that allows DMS.\n\nGive `link` from the answer to the payer; it needs no token.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1500.50,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Bad Request",
+							"code": 400,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 400,\n  \"error\": \"Bad Request\",\n  \"message\": \"Idempotency-Key header is required: 1 to 64 characters of A-Z, a-z, 0-9, dot, underscore, dash\",\n  \"path\": \"/api/ext/v1/payment-links\",\n  \"code\": \"IDEMPOTENCY_KEY_REQUIRED\"\n}"
+						},
+						{
+							"name": "400 Body validation",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Idempotency-Key",
+										"value": "{{idempotencyKey}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									]
+								},
+								"description": "Creates a payment link (contract §5.1). `Idempotency-Key` is required. The pre-request script makes a new key and a new `merchantOrderId` for every run and keeps them in collection variables; the `test` script saves the link's `id` to `linkId`.\n\n`terminal` is the portal's terminal id from the client's list (`{{terminalId}}`). `customer` is for a SINGLE link only; MULTIPLE needs `maxPayments`. `expiresAt` is optional: left out, the link lives 24 hours. DMS needs the client's DMS right and a terminal that allows DMS.\n\nGive `link` from the answer to the payer; it needs no token.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1500.50,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Bad Request",
+							"code": 400,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 400,\n  \"error\": \"Bad Request\",\n  \"message\": \"amount must be positive\",\n  \"path\": \"/api/ext/v1/payment-links\"\n}"
+						},
+						{
+							"name": "403 Terminal is not in the client's list",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Idempotency-Key",
+										"value": "{{idempotencyKey}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									]
+								},
+								"description": "Creates a payment link (contract §5.1). `Idempotency-Key` is required. The pre-request script makes a new key and a new `merchantOrderId` for every run and keeps them in collection variables; the `test` script saves the link's `id` to `linkId`.\n\n`terminal` is the portal's terminal id from the client's list (`{{terminalId}}`). `customer` is for a SINGLE link only; MULTIPLE needs `maxPayments`. `expiresAt` is optional: left out, the link lives 24 hours. DMS needs the client's DMS right and a terminal that allows DMS.\n\nGive `link` from the answer to the payer; it needs no token.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1500.50,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Forbidden",
+							"code": 403,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 403,\n  \"error\": \"Forbidden\",\n  \"message\": \"Access denied to terminal: 99\",\n  \"path\": \"/api/ext/v1/payment-links\",\n  \"code\": \"TERMINAL_NOT_ALLOWED\"\n}"
+						},
+						{
+							"name": "403 DMS without the right",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Idempotency-Key",
+										"value": "{{idempotencyKey}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									]
+								},
+								"description": "Creates a payment link (contract §5.1). `Idempotency-Key` is required. The pre-request script makes a new key and a new `merchantOrderId` for every run and keeps them in collection variables; the `test` script saves the link's `id` to `linkId`.\n\n`terminal` is the portal's terminal id from the client's list (`{{terminalId}}`). `customer` is for a SINGLE link only; MULTIPLE needs `maxPayments`. `expiresAt` is optional: left out, the link lives 24 hours. DMS needs the client's DMS right and a terminal that allows DMS.\n\nGive `link` from the answer to the payer; it needs no token.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1500.50,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Forbidden",
+							"code": 403,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 403,\n  \"error\": \"Forbidden\",\n  \"message\": \"You are not allowed to create DMS links\",\n  \"path\": \"/api/ext/v1/payment-links\",\n  \"code\": \"DMS_NOT_ALLOWED\"\n}"
+						},
+						{
+							"name": "401 Token expired",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Idempotency-Key",
+										"value": "{{idempotencyKey}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									]
+								},
+								"description": "Creates a payment link (contract §5.1). `Idempotency-Key` is required. The pre-request script makes a new key and a new `merchantOrderId` for every run and keeps them in collection variables; the `test` script saves the link's `id` to `linkId`.\n\n`terminal` is the portal's terminal id from the client's list (`{{terminalId}}`). `customer` is for a SINGLE link only; MULTIPLE needs `maxPayments`. `expiresAt` is optional: left out, the link lives 24 hours. DMS needs the client's DMS right and a terminal that allows DMS.\n\nGive `link` from the answer to the payer; it needs no token.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1500.50,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Unauthorized",
+							"code": 401,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 401,\n  \"error\": \"Unauthorized\",\n  \"message\": \"Invalid or expired JWT token\",\n  \"path\": \"/api/ext/v1/payment-links\"\n}"
+						},
+						{
+							"name": "429 Rate limited",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Idempotency-Key",
+										"value": "{{idempotencyKey}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									]
+								},
+								"description": "Creates a payment link (contract §5.1). `Idempotency-Key` is required. The pre-request script makes a new key and a new `merchantOrderId` for every run and keeps them in collection variables; the `test` script saves the link's `id` to `linkId`.\n\n`terminal` is the portal's terminal id from the client's list (`{{terminalId}}`). `customer` is for a SINGLE link only; MULTIPLE needs `maxPayments`. `expiresAt` is optional: left out, the link lives 24 hours. DMS needs the client's DMS right and a terminal that allows DMS.\n\nGive `link` from the answer to the payer; it needs no token.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1500.50,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Too Many Requests",
+							"code": 429,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								},
+								{
+									"key": "Retry-After",
+									"value": "12"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 429,\n  \"error\": \"Too Many Requests\",\n  \"message\": \"Too many requests. Please try again later.\",\n  \"path\": \"/api/ext/v1/payment-links\",\n  \"code\": \"RATE_LIMITED\"\n}"
+						}
+					]
+				},
+				{
+					"name": "Create Payment Link (repeat, same key)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('201, the same link, marked as a replay', function () {",
+									"    pm.response.to.have.status(201);",
+									"    pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('linkId'));",
+									"    pm.expect(pm.response.headers.get('Idempotent-Replayed')).to.eql('true');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotencyKey}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"ext",
+								"v1",
+								"payment-links"
+							]
+						},
+						"description": "Repeats Create Payment Link with the same `Idempotency-Key` and the same body (contract §5.1.1): the answer is 201 with the link created the first time and the header `Idempotent-Replayed: true`. Nothing new is created. Run it right after Create Payment Link - it reuses `idempotencyKey` and `merchantOrderId`.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1500.50,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": [
+						{
+							"name": "201 Replayed",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Idempotency-Key",
+										"value": "{{idempotencyKey}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									]
+								},
+								"description": "Repeats Create Payment Link with the same `Idempotency-Key` and the same body (contract §5.1.1): the answer is 201 with the link created the first time and the header `Idempotent-Replayed: true`. Nothing new is created. Run it right after Create Payment Link - it reuses `idempotencyKey` and `merchantOrderId`.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1500.50,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Created",
+							"code": 201,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								},
+								{
+									"key": "Idempotent-Replayed",
+									"value": "true"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"merchantOrderId\": \"ORDER-12345\",\n  \"terminal\": 17,\n  \"amount\": 1500.5,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order #12345\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994509771884\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"maxPayments\": null,\n  \"currentPaymentsCount\": 0,\n  \"status\": \"ACTIVE\",\n  \"link\": \"https://pay.example.az/api/v1/payment-links/550e8400-e29b-41d4-a716-446655440000/open\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  },\n  \"expiresAt\": \"2026-12-12T09:30:00Z\",\n  \"lastPaidAt\": null,\n  \"createdAt\": \"2026-12-11T09:30:00Z\"\n}"
+						}
+					]
+				},
+				{
+					"name": "Create Payment Link (same key, other body)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('409 IDEMPOTENCY_KEY_REUSED', function () {",
+									"    pm.response.to.have.status(409);",
+									"    pm.expect(pm.response.json().code).to.eql('IDEMPOTENCY_KEY_REUSED');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotencyKey}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"ext",
+								"v1",
+								"payment-links"
+							]
+						},
+						"description": "Sends the same `Idempotency-Key` with another amount (contract §5.1.1): 409 `IDEMPOTENCY_KEY_REUSED`, nothing is created. A key built from a constant would otherwise return the first link to every later order.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1600.00,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": [
+						{
+							"name": "409 Key reused",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Idempotency-Key",
+										"value": "{{idempotencyKey}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									]
+								},
+								"description": "Sends the same `Idempotency-Key` with another amount (contract §5.1.1): 409 `IDEMPOTENCY_KEY_REUSED`, nothing is created. A key built from a constant would otherwise return the first link to every later order.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"merchantOrderId\": \"{{merchantOrderId}}\",\n  \"terminal\": {{terminalId}},\n  \"amount\": 1600.00,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order {{merchantOrderId}}\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994 50 977 18 84\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  }\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Conflict",
+							"code": 409,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 409,\n  \"error\": \"Conflict\",\n  \"message\": \"Idempotency-Key was already used with a different request\",\n  \"path\": \"/api/ext/v1/payment-links\",\n  \"code\": \"IDEMPOTENCY_KEY_REUSED\"\n}"
+						}
+					]
+				},
+				{
+					"name": "Get Payment Link",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"const LINK_FIELDS = [\"amount\", \"createdAt\", \"currency\", \"currentPaymentsCount\", \"customer\", \"description\", \"expiresAt\", \"id\", \"lastPaidAt\", \"link\", \"maxPayments\", \"merchantOrderId\", \"metadata\", \"paymentType\", \"status\", \"terminal\", \"usageType\"];",
+									"function expectLink(link) {",
+									"    pm.expect(Object.keys(link).sort(), 'every field is present, empty ones are null').to.eql(LINK_FIELDS);",
+									"    pm.expect(link.link).to.include('/api/v1/payment-links/' + link.id + '/open');",
+									"}",
+									"pm.test('200 and the link', function () {",
+									"    pm.response.to.have.status(200);",
+									"    expectLink(pm.response.json());",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"ext",
+								"v1",
+								"payment-links",
+								"{{linkId}}"
+							]
+						},
+						"description": "One link (contract §5.2). A plain read: the acquirer is not asked. A link the client did not create, or one on a terminal no longer in its list, answers 404 like an id that does not exist."
+					},
+					"response": [
+						{
+							"name": "200 Active",
+							"originalRequest": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links",
+										"{{linkId}}"
+									]
+								},
+								"description": "One link (contract §5.2). A plain read: the acquirer is not asked. A link the client did not create, or one on a terminal no longer in its list, answers 404 like an id that does not exist."
+							},
+							"status": "OK",
+							"code": 200,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"merchantOrderId\": \"ORDER-12345\",\n  \"terminal\": 17,\n  \"amount\": 1500.5,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order #12345\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994509771884\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"maxPayments\": null,\n  \"currentPaymentsCount\": 0,\n  \"status\": \"ACTIVE\",\n  \"link\": \"https://pay.example.az/api/v1/payment-links/550e8400-e29b-41d4-a716-446655440000/open\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  },\n  \"expiresAt\": \"2026-12-12T09:30:00Z\",\n  \"lastPaidAt\": null,\n  \"createdAt\": \"2026-12-11T09:30:00Z\"\n}"
+						},
+						{
+							"name": "200 Paid",
+							"originalRequest": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links",
+										"{{linkId}}"
+									]
+								},
+								"description": "One link (contract §5.2). A plain read: the acquirer is not asked. A link the client did not create, or one on a terminal no longer in its list, answers 404 like an id that does not exist."
+							},
+							"status": "OK",
+							"code": 200,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"merchantOrderId\": \"ORDER-12345\",\n  \"terminal\": 17,\n  \"amount\": 1500.5,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order #12345\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994509771884\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"maxPayments\": null,\n  \"currentPaymentsCount\": 1,\n  \"status\": \"COMPLETED\",\n  \"link\": \"https://pay.example.az/api/v1/payment-links/550e8400-e29b-41d4-a716-446655440000/open\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  },\n  \"expiresAt\": \"2026-12-12T09:30:00Z\",\n  \"lastPaidAt\": \"2026-12-11T09:41:00Z\",\n  \"createdAt\": \"2026-12-11T09:30:00Z\"\n}"
+						},
+						{
+							"name": "404 Not found or not the client's",
+							"originalRequest": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links",
+										"{{linkId}}"
+									]
+								},
+								"description": "One link (contract §5.2). A plain read: the acquirer is not asked. A link the client did not create, or one on a terminal no longer in its list, answers 404 like an id that does not exist."
+							},
+							"status": "Not Found",
+							"code": 404,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 404,\n  \"error\": \"Not Found\",\n  \"message\": \"Payment link not found: 550e8400-e29b-41d4-a716-446655440000\",\n  \"path\": \"/api/ext/v1/payment-links/550e8400-e29b-41d4-a716-446655440000\"\n}"
+						}
+					]
+				},
+				{
+					"name": "List Payment Links",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"const LINK_FIELDS = [\"amount\", \"createdAt\", \"currency\", \"currentPaymentsCount\", \"customer\", \"description\", \"expiresAt\", \"id\", \"lastPaidAt\", \"link\", \"maxPayments\", \"merchantOrderId\", \"metadata\", \"paymentType\", \"status\", \"terminal\", \"usageType\"];",
+									"function expectLink(link) {",
+									"    pm.expect(Object.keys(link).sort(), 'every field is present, empty ones are null').to.eql(LINK_FIELDS);",
+									"    pm.expect(link.link).to.include('/api/v1/payment-links/' + link.id + '/open');",
+									"}",
+									"pm.test('200 and a page of links', function () {",
+									"    pm.response.to.have.status(200);",
+									"    const body = pm.response.json();",
+									"    pm.expect(body).to.have.all.keys('content', 'totalElements', 'totalPages', 'size', 'number');",
+									"    body.content.forEach(expectLink);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/ext/v1/payment-links?page=0&size=20&merchantOrderId={{merchantOrderId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"ext",
+								"v1",
+								"payment-links"
+							],
+							"query": [
+								{
+									"key": "page",
+									"value": "0"
+								},
+								{
+									"key": "size",
+									"value": "20"
+								},
+								{
+									"key": "merchantOrderId",
+									"value": "{{merchantOrderId}}"
+								},
+								{
+									"key": "status",
+									"value": "ACTIVE",
+									"disabled": true
+								},
+								{
+									"key": "terminal",
+									"value": "{{terminalId}}",
+									"disabled": true
+								}
+							]
+						},
+						"description": "The client's links, newest first (contract §5.3). Filters: `terminal`, `status` (ACTIVE, EXPIRED, COMPLETED, CANCELED, SUSPENDED), `merchantOrderId` (exact match). `size` is clamped to 1...200. Every element is the full link."
+					},
+					"response": [
+						{
+							"name": "200 Page",
+							"originalRequest": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links?page=0&size=20&merchantOrderId={{merchantOrderId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									],
+									"query": [
+										{
+											"key": "page",
+											"value": "0"
+										},
+										{
+											"key": "size",
+											"value": "20"
+										},
+										{
+											"key": "merchantOrderId",
+											"value": "{{merchantOrderId}}"
+										},
+										{
+											"key": "status",
+											"value": "ACTIVE",
+											"disabled": true
+										},
+										{
+											"key": "terminal",
+											"value": "{{terminalId}}",
+											"disabled": true
+										}
+									]
+								},
+								"description": "The client's links, newest first (contract §5.3). Filters: `terminal`, `status` (ACTIVE, EXPIRED, COMPLETED, CANCELED, SUSPENDED), `merchantOrderId` (exact match). `size` is clamped to 1...200. Every element is the full link."
+							},
+							"status": "OK",
+							"code": 200,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"content\": [\n    {\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"merchantOrderId\": \"ORDER-12345\",\n      \"terminal\": 17,\n      \"amount\": 1500.5,\n      \"currency\": \"AZN\",\n      \"description\": \"Payment for order #12345\",\n      \"customer\": {\n        \"fullName\": \"John Doe\",\n        \"email\": \"test@test.com\",\n        \"phone\": \"+994509771884\"\n      },\n      \"paymentType\": \"SMS\",\n      \"usageType\": \"SINGLE\",\n      \"maxPayments\": null,\n      \"currentPaymentsCount\": 0,\n      \"status\": \"ACTIVE\",\n      \"link\": \"https://pay.example.az/api/v1/payment-links/550e8400-e29b-41d4-a716-446655440000/open\",\n      \"metadata\": {\n        \"campaign\": \"winter_sale\"\n      },\n      \"expiresAt\": \"2026-12-12T09:30:00Z\",\n      \"lastPaidAt\": null,\n      \"createdAt\": \"2026-12-11T09:30:00Z\"\n    }\n  ],\n  \"totalElements\": 1,\n  \"totalPages\": 1,\n  \"size\": 20,\n  \"number\": 0\n}"
+						},
+						{
+							"name": "400 Unknown status",
+							"originalRequest": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links?page=0&size=20&merchantOrderId={{merchantOrderId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links"
+									],
+									"query": [
+										{
+											"key": "page",
+											"value": "0"
+										},
+										{
+											"key": "size",
+											"value": "20"
+										},
+										{
+											"key": "merchantOrderId",
+											"value": "{{merchantOrderId}}"
+										},
+										{
+											"key": "status",
+											"value": "ACTIVE",
+											"disabled": true
+										},
+										{
+											"key": "terminal",
+											"value": "{{terminalId}}",
+											"disabled": true
+										}
+									]
+								},
+								"description": "The client's links, newest first (contract §5.3). Filters: `terminal`, `status` (ACTIVE, EXPIRED, COMPLETED, CANCELED, SUSPENDED), `merchantOrderId` (exact match). `size` is clamped to 1...200. Every element is the full link."
+							},
+							"status": "Bad Request",
+							"code": 400,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 400,\n  \"error\": \"Bad Request\",\n  \"message\": \"Parameter 'status' has an invalid value\",\n  \"path\": \"/api/ext/v1/payment-links\"\n}"
+						}
+					]
+				},
+				{
+					"name": "Cancel Payment Link",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"const LINK_FIELDS = [\"amount\", \"createdAt\", \"currency\", \"currentPaymentsCount\", \"customer\", \"description\", \"expiresAt\", \"id\", \"lastPaidAt\", \"link\", \"maxPayments\", \"merchantOrderId\", \"metadata\", \"paymentType\", \"status\", \"terminal\", \"usageType\"];",
+									"function expectLink(link) {",
+									"    pm.expect(Object.keys(link).sort(), 'every field is present, empty ones are null').to.eql(LINK_FIELDS);",
+									"    pm.expect(link.link).to.include('/api/v1/payment-links/' + link.id + '/open');",
+									"}",
+									"pm.test('200 and a CANCELED link', function () {",
+									"    pm.response.to.have.status(200);",
+									"    const link = pm.response.json();",
+									"    expectLink(link);",
+									"    pm.expect(link.status).to.eql('CANCELED');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}/cancel",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"ext",
+								"v1",
+								"payment-links",
+								"{{linkId}}",
+								"cancel"
+							]
+						},
+						"description": "Cancels the link (contract §5.4). ACTIVE and EXPIRED become CANCELED; an already cancelled link answers 200 again; COMPLETED and SUSPENDED answer 400 `LINK_NOT_CANCELABLE`.\n\nCancelling stops new payers, not one who is already on the acquirer's page: after cancelling, read the link's payments before treating the order as unpaid."
+					},
+					"response": [
+						{
+							"name": "200 Canceled",
+							"originalRequest": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}/cancel",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links",
+										"{{linkId}}",
+										"cancel"
+									]
+								},
+								"description": "Cancels the link (contract §5.4). ACTIVE and EXPIRED become CANCELED; an already cancelled link answers 200 again; COMPLETED and SUSPENDED answer 400 `LINK_NOT_CANCELABLE`.\n\nCancelling stops new payers, not one who is already on the acquirer's page: after cancelling, read the link's payments before treating the order as unpaid."
+							},
+							"status": "OK",
+							"code": 200,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"merchantOrderId\": \"ORDER-12345\",\n  \"terminal\": 17,\n  \"amount\": 1500.5,\n  \"currency\": \"AZN\",\n  \"description\": \"Payment for order #12345\",\n  \"customer\": {\n    \"fullName\": \"John Doe\",\n    \"email\": \"test@test.com\",\n    \"phone\": \"+994509771884\"\n  },\n  \"paymentType\": \"SMS\",\n  \"usageType\": \"SINGLE\",\n  \"maxPayments\": null,\n  \"currentPaymentsCount\": 0,\n  \"status\": \"CANCELED\",\n  \"link\": \"https://pay.example.az/api/v1/payment-links/550e8400-e29b-41d4-a716-446655440000/open\",\n  \"metadata\": {\n    \"campaign\": \"winter_sale\"\n  },\n  \"expiresAt\": \"2026-12-12T09:30:00Z\",\n  \"lastPaidAt\": null,\n  \"createdAt\": \"2026-12-11T09:30:00Z\"\n}"
+						},
+						{
+							"name": "400 The link is paid",
+							"originalRequest": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}/cancel",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links",
+										"{{linkId}}",
+										"cancel"
+									]
+								},
+								"description": "Cancels the link (contract §5.4). ACTIVE and EXPIRED become CANCELED; an already cancelled link answers 200 again; COMPLETED and SUSPENDED answer 400 `LINK_NOT_CANCELABLE`.\n\nCancelling stops new payers, not one who is already on the acquirer's page: after cancelling, read the link's payments before treating the order as unpaid."
+							},
+							"status": "Bad Request",
+							"code": 400,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 400,\n  \"error\": \"Bad Request\",\n  \"message\": \"payment link is COMPLETED and cannot be canceled; a payment is undone by a refund\",\n  \"path\": \"/api/ext/v1/payment-links/550e8400-e29b-41d4-a716-446655440000/cancel\",\n  \"code\": \"LINK_NOT_CANCELABLE\"\n}"
+						},
+						{
+							"name": "409 Link is busy",
+							"originalRequest": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}/cancel",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links",
+										"{{linkId}}",
+										"cancel"
+									]
+								},
+								"description": "Cancels the link (contract §5.4). ACTIVE and EXPIRED become CANCELED; an already cancelled link answers 200 again; COMPLETED and SUSPENDED answer 400 `LINK_NOT_CANCELABLE`.\n\nCancelling stops new payers, not one who is already on the acquirer's page: after cancelling, read the link's payments before treating the order as unpaid."
+							},
+							"status": "Conflict",
+							"code": 409,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 409,\n  \"error\": \"Conflict\",\n  \"message\": \"The resource is being changed by another request, please retry\",\n  \"path\": \"/api/ext/v1/payment-links/550e8400-e29b-41d4-a716-446655440000/cancel\",\n  \"code\": \"LINK_LOCKED\"\n}"
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "Payments",
+			"item": [
+				{
+					"name": "List Payments of a Link",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"const PAYMENT_FIELDS = [\"amount\", \"approvalCode\", \"capturedAmount\", \"cardLast4\", \"createdAt\", \"currency\", \"failureReason\", \"id\", \"paymentLinkId\", \"providerOrderId\", \"refundedAmount\", \"rrn\", \"status\"];",
+									"function expectPayment(payment) {",
+									"    pm.expect(Object.keys(payment).sort(), 'no payer IP, browser or customer fields').to.eql(PAYMENT_FIELDS);",
+									"    if (payment.cardLast4 !== null) {",
+									"        pm.expect(payment.cardLast4, 'last four digits only').to.match(/^\\d{4}$/);",
+									"    }",
+									"}",
+									"pm.test('200 and a page of payments', function () {",
+									"    pm.response.to.have.status(200);",
+									"    const body = pm.response.json();",
+									"    body.content.forEach(expectPayment);",
+									"    if (body.content.length > 0) {",
+									"        pm.collectionVariables.set('paymentId', body.content[0].id);",
+									"    }",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}/payments?page=0&size=20",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"ext",
+								"v1",
+								"payment-links",
+								"{{linkId}}",
+								"payments"
+							],
+							"query": [
+								{
+									"key": "page",
+									"value": "0"
+								},
+								{
+									"key": "size",
+									"value": "20"
+								},
+								{
+									"key": "status",
+									"value": "SUCCESS",
+									"disabled": true
+								}
+							]
+						},
+						"description": "Payments of the link, newest first (contract §5.5). Every press of the Pay button is a payment, paid or not; for 'was it paid' add `status=SUCCESS`. A plain read: the acquirer is not asked. The `test` script saves the newest payment's id to `paymentId`.\n\nOnly the last four digits of the card are returned; the payer's IP address and browser are not part of this API."
+					},
+					"response": [
+						{
+							"name": "200 One paid payment",
+							"originalRequest": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}/payments?page=0&size=20",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links",
+										"{{linkId}}",
+										"payments"
+									],
+									"query": [
+										{
+											"key": "page",
+											"value": "0"
+										},
+										{
+											"key": "size",
+											"value": "20"
+										},
+										{
+											"key": "status",
+											"value": "SUCCESS",
+											"disabled": true
+										}
+									]
+								},
+								"description": "Payments of the link, newest first (contract §5.5). Every press of the Pay button is a payment, paid or not; for 'was it paid' add `status=SUCCESS`. A plain read: the acquirer is not asked. The `test` script saves the newest payment's id to `paymentId`.\n\nOnly the last four digits of the card are returned; the payer's IP address and browser are not part of this API."
+							},
+							"status": "OK",
+							"code": 200,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"content\": [\n    {\n      \"id\": \"550e8400-e29b-41d4-a716-446655440001\",\n      \"paymentLinkId\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"status\": \"SUCCESS\",\n      \"amount\": 1500.5,\n      \"capturedAmount\": null,\n      \"refundedAmount\": 0,\n      \"currency\": \"AZN\",\n      \"cardLast4\": \"3689\",\n      \"rrn\": \"629677123123\",\n      \"approvalCode\": \"629677\",\n      \"providerOrderId\": \"1234567\",\n      \"failureReason\": null,\n      \"createdAt\": \"2026-12-11T09:41:00Z\"\n    }\n  ],\n  \"totalElements\": 1,\n  \"totalPages\": 1,\n  \"size\": 20,\n  \"number\": 0\n}"
+						},
+						{
+							"name": "200 No payments yet",
+							"originalRequest": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payment-links/{{linkId}}/payments?page=0&size=20",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payment-links",
+										"{{linkId}}",
+										"payments"
+									],
+									"query": [
+										{
+											"key": "page",
+											"value": "0"
+										},
+										{
+											"key": "size",
+											"value": "20"
+										},
+										{
+											"key": "status",
+											"value": "SUCCESS",
+											"disabled": true
+										}
+									]
+								},
+								"description": "Payments of the link, newest first (contract §5.5). Every press of the Pay button is a payment, paid or not; for 'was it paid' add `status=SUCCESS`. A plain read: the acquirer is not asked. The `test` script saves the newest payment's id to `paymentId`.\n\nOnly the last four digits of the card are returned; the payer's IP address and browser are not part of this API."
+							},
+							"status": "OK",
+							"code": 200,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"content\": [],\n  \"totalElements\": 0,\n  \"totalPages\": 1,\n  \"size\": 20,\n  \"number\": 0\n}"
+						}
+					]
+				},
+				{
+					"name": "Refresh a Payment",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"const PAYMENT_FIELDS = [\"amount\", \"approvalCode\", \"capturedAmount\", \"cardLast4\", \"createdAt\", \"currency\", \"failureReason\", \"id\", \"paymentLinkId\", \"providerOrderId\", \"refundedAmount\", \"rrn\", \"status\"];",
+									"function expectPayment(payment) {",
+									"    pm.expect(Object.keys(payment).sort(), 'no payer IP, browser or customer fields').to.eql(PAYMENT_FIELDS);",
+									"    if (payment.cardLast4 !== null) {",
+									"        pm.expect(payment.cardLast4, 'last four digits only').to.match(/^\\d{4}$/);",
+									"    }",
+									"}",
+									"pm.test('200 and the payment', function () {",
+									"    pm.response.to.have.status(200);",
+									"    expectPayment(pm.response.json());",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/ext/v1/payments/{{paymentId}}/refresh",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"ext",
+								"v1",
+								"payments",
+								"{{paymentId}}",
+								"refresh"
+							]
+						},
+						"description": "Asks the acquirer for the payment's status once and returns the payment (contract §5.6). For PENDING and AUTHORIZED payments only; any other status is returned as stored. Moves no money and may be repeated.\n\nUse it when the outcome is needed now - the customer says 'I have paid' and the link still reads ACTIVE. It is not a way to poll: its limit is lower than for reads."
+					},
+					"response": [
+						{
+							"name": "200 Paid",
+							"originalRequest": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payments/{{paymentId}}/refresh",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payments",
+										"{{paymentId}}",
+										"refresh"
+									]
+								},
+								"description": "Asks the acquirer for the payment's status once and returns the payment (contract §5.6). For PENDING and AUTHORIZED payments only; any other status is returned as stored. Moves no money and may be repeated.\n\nUse it when the outcome is needed now - the customer says 'I have paid' and the link still reads ACTIVE. It is not a way to poll: its limit is lower than for reads."
+							},
+							"status": "OK",
+							"code": 200,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"id\": \"550e8400-e29b-41d4-a716-446655440001\",\n  \"paymentLinkId\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"status\": \"SUCCESS\",\n  \"amount\": 1500.5,\n  \"capturedAmount\": null,\n  \"refundedAmount\": 0,\n  \"currency\": \"AZN\",\n  \"cardLast4\": \"3689\",\n  \"rrn\": \"629677123123\",\n  \"approvalCode\": \"629677\",\n  \"providerOrderId\": \"1234567\",\n  \"failureReason\": null,\n  \"createdAt\": \"2026-12-11T09:41:00Z\"\n}"
+						},
+						{
+							"name": "200 Still pending",
+							"originalRequest": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payments/{{paymentId}}/refresh",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payments",
+										"{{paymentId}}",
+										"refresh"
+									]
+								},
+								"description": "Asks the acquirer for the payment's status once and returns the payment (contract §5.6). For PENDING and AUTHORIZED payments only; any other status is returned as stored. Moves no money and may be repeated.\n\nUse it when the outcome is needed now - the customer says 'I have paid' and the link still reads ACTIVE. It is not a way to poll: its limit is lower than for reads."
+							},
+							"status": "OK",
+							"code": 200,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"id\": \"550e8400-e29b-41d4-a716-446655440001\",\n  \"paymentLinkId\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"status\": \"PENDING\",\n  \"amount\": 1500.5,\n  \"capturedAmount\": null,\n  \"refundedAmount\": 0,\n  \"currency\": \"AZN\",\n  \"cardLast4\": null,\n  \"rrn\": null,\n  \"approvalCode\": null,\n  \"providerOrderId\": \"1234567\",\n  \"failureReason\": null,\n  \"createdAt\": \"2026-12-11T09:41:00Z\"\n}"
+						},
+						{
+							"name": "409 Link is busy",
+							"originalRequest": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payments/{{paymentId}}/refresh",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payments",
+										"{{paymentId}}",
+										"refresh"
+									]
+								},
+								"description": "Asks the acquirer for the payment's status once and returns the payment (contract §5.6). For PENDING and AUTHORIZED payments only; any other status is returned as stored. Moves no money and may be repeated.\n\nUse it when the outcome is needed now - the customer says 'I have paid' and the link still reads ACTIVE. It is not a way to poll: its limit is lower than for reads."
+							},
+							"status": "Conflict",
+							"code": 409,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 409,\n  \"error\": \"Conflict\",\n  \"message\": \"The resource is being changed by another request, please retry\",\n  \"path\": \"/api/ext/v1/payments/550e8400-e29b-41d4-a716-446655440001/refresh\",\n  \"code\": \"LINK_LOCKED\"\n}"
+						},
+						{
+							"name": "503 Acquirer unavailable",
+							"originalRequest": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/ext/v1/payments/{{paymentId}}/refresh",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"ext",
+										"v1",
+										"payments",
+										"{{paymentId}}",
+										"refresh"
+									]
+								},
+								"description": "Asks the acquirer for the payment's status once and returns the payment (contract §5.6). For PENDING and AUTHORIZED payments only; any other status is returned as stored. Moves no money and may be repeated.\n\nUse it when the outcome is needed now - the customer says 'I have paid' and the link still reads ACTIVE. It is not a way to poll: its limit is lower than for reads."
+							},
+							"status": "Service Unavailable",
+							"code": 503,
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								},
+								{
+									"key": "X-Trace-Id",
+									"value": "b7f3c1d2a4e5"
+								}
+							],
+							"cookie": [],
+							"_postman_previewlanguage": "json",
+							"body": "{\n  \"timestamp\": \"2026-12-11T09:30:00Z\",\n  \"status\": 503,\n  \"error\": \"Service Unavailable\",\n  \"message\": \"The acquirer did not answer; the payment is unchanged. Try again in a minute.\",\n  \"path\": \"/api/ext/v1/payments/550e8400-e29b-41d4-a716-446655440001/refresh\",\n  \"code\": \"ACQUIRER_UNAVAILABLE\"\n}"
+						}
+					]
+				}
+			]
+		}
+	],
+	"auth": {
+		"type": "bearer",
+		"bearer": [
+			{
+				"key": "token",
+				"value": "{{extToken}}",
+				"type": "string"
+			}
+		]
+	},
+	"variable": [
+		{
+			"key": "authUrl",
+			"value": "http://localhost:8081",
+			"type": "string",
+			"description": "Base URL of the auth service (the token). Behind nginx - the portal's host, the same as baseUrl."
+		},
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:8080",
+			"type": "string",
+			"description": "Base URL of the Pay-By-Link service (`/api/ext/v1`)."
+		},
+		{
+			"key": "clientId",
+			"value": "",
+			"type": "string",
+			"description": "The API client's public identifier, `mpc_` and 16 hex characters."
+		},
+		{
+			"key": "clientSecret",
+			"value": "",
+			"type": "string",
+			"description": "The API client's secret, shown once when issued. Leave empty here and set it in a Postman environment or vault."
+		},
+		{
+			"key": "terminalId",
+			"value": "1",
+			"type": "string",
+			"description": "The portal's terminal id from the client's list."
+		},
+		{
+			"key": "extToken",
+			"value": "",
+			"type": "string",
+			"description": "Access token, set by Get Token. Lives 15 minutes."
+		},
+		{
+			"key": "idempotencyKey",
+			"value": "",
+			"type": "string",
+			"description": "Set by the pre-request script of Create Payment Link; reused by the two repeats."
+		},
+		{
+			"key": "merchantOrderId",
+			"value": "",
+			"type": "string",
+			"description": "Set by the pre-request script of Create Payment Link; reused by the repeats and by the list filter."
+		},
+		{
+			"key": "linkId",
+			"value": "",
+			"type": "string",
+			"description": "Set by Create Payment Link."
+		},
+		{
+			"key": "paymentId",
+			"value": "",
+			"type": "string",
+			"description": "The newest payment of the link, set by List Payments of a Link."
+		}
+	]
+}

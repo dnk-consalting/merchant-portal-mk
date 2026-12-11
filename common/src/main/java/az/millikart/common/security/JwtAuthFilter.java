@@ -131,6 +131,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return;
         }
 
+        // Здесь адрес как пришёл, без декодирования: закодированный адрес внешнего API ловит правило в SecurityConfig.
+        if (!ExternalApi.allows(role, path)) {
+            log.warn("Rejected a token used on the wrong side of the external API boundary: {}", path);
+            errorResponder.writeForbidden(request, response);
+            return;
+        }
+
         // Роль остаётся строкой: её разбирает UserPrincipal, незнакомая станет «нет роли».
         String finalRole = role;
         String finalUsername = username;

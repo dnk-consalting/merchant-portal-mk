@@ -173,3 +173,26 @@ export interface DashboardTerminalTotal {
   netAmount: string;
   transactionCount: number;
 }
+
+/** Клиент внешнего API — программа мерчанта. Секрета в этом ответе нет. */
+export interface ApiClientDto {
+  id: string;
+  /** Не секрет: под ним клиент записан в журнале. */
+  clientId: string;
+  name: string;
+  companyId: string;
+  /** ACTIVE или REVOKED; отозванного вернуть нельзя. */
+  status: string;
+  dmsLinksAllowed: boolean;
+  terminalIds: number[];
+  createdBy?: string | null;
+  createdAt?: string;
+  secretChangedAt?: string;
+  revokedAt?: string | null;
+}
+
+/** Секрет приходит один раз — при выпуске и при замене. В хранилище браузера его не класть. */
+export interface ApiClientSecretDto {
+  client: ApiClientDto;
+  clientSecret: string;
+}

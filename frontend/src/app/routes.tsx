@@ -20,6 +20,7 @@ const PayByLinkPage = lazy(() => import('./pages/PayByLinkPage').then(m => ({ de
 const PayByLinkDetailPage = lazy(() => import('./pages/PayByLinkDetailPage').then(m => ({ default: m.PayByLinkDetailPage })));
 const UsersPage = lazy(() => import('./pages/UsersPage').then(m => ({ default: m.UsersPage })));
 const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then(m => ({ default: m.AuditLogsPage })));
+const ApiClientsPage = lazy(() => import('./pages/ApiClientsPage').then(m => ({ default: m.ApiClientsPage })));
 
 const PageLoader = () => (
   <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '60vh' }}>
@@ -76,6 +77,10 @@ export const router = createBrowserRouter([
       {
         path: 'audit-logs',
         element: <RoleRoute allow={ROUTE_ACCESS['/audit-logs']}>{page(<AuditLogsPage />)}</RoleRoute>
+      },
+      {
+        path: 'api-clients',
+        element: <RoleRoute allow={ROUTE_ACCESS['/api-clients']}>{page(<ApiClientsPage />)}</RoleRoute>
       },
       { path: 'settings', element: page(<SettingsPage />) },
       // Сюда попадает только вошедший: остальных уже увели на /login.

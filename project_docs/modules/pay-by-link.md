@@ -3,6 +3,8 @@
 > API contracts of the `pbl` service: requests, responses, refusals. Checked against the code on 29.09.2026.
 > Architecture, schema and the TXPG integration — `../guides/application_description.md` (§4, §7); roles,
 > invariants and pitfalls — `../../AGENTS.md` (§6, §7, §10). Postman collection — `pbl/Pay-By-Link.postman_collection.json`.
+> The same service serves the external API for merchant systems under `/api/ext/v1` — a separate contract,
+> `pay-by-link-external.md`; the endpoints below are the portal's own and take no token of an API client.
 
 ## 1. General Description and Context
 
@@ -73,6 +75,10 @@ Every endpoint that addresses a link, a transaction or a terminal goes through o
 | terminal row not found | `404 Terminal not found: <id>` | — |
 | terminal of another company | `403 Access denied to terminal: <id>` | `TERMINAL` / `READ` / `DENIED` |
 | `COMPANY_EMPLOYEE`, terminal of its company not assigned to it (Р-131) | `403 Access denied to terminal: <id>` | `TERMINAL` / `READ` / `DENIED` under the employee's company, `… not assigned to it` |
+
+**A client of the external API** (role `API_CLIENT`, Р-151) does not reach these endpoints at all — its token is
+valid on `/api/ext/**` only. The gate still narrows it like an employee, to the terminals of its
+`api_client_terminals` and to nothing once it is revoked: the external API goes through the same gate.
 
 **An employee sees only its assigned terminals** (`user_terminals`, Р-131): every list and the summary below
 narrow to them through `TerminalScope`, an employee without assignments gets empty pages and zeros. The head
