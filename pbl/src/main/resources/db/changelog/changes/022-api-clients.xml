@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      Клиенты внешнего API. Пишет их auth (017); pbl по ним строит скоуп клиента на каждом вызове внешнего API.
+      Таблицы создаются и здесь, в том же виде и под тем же преконтролем: порядок старта сервисов значения не
+      имеет. Внешний ключ на companies и индексы добавляет только auth.
+    -->
+    <changeSet id="22-pbl-api-clients" author="millikart">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="api_clients"/>
+            </not>
+        </preConditions>
+        <createTable tableName="api_clients">
+            <column name="id" type="uuid">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_id" type="varchar(32)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uq_api_clients_client_id"/>
+            </column>
+            <column name="secret_hash" type="varchar(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="varchar(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="company_id" type="varchar(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dms_links_allowed" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="status" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_by" type="varchar(255)"/>
+            <column name="created_at" type="timestamp">
+                <constraints nullable="false"/>
+            </column>
+            <column name="secret_changed_at" type="timestamp">
+                <constraints nullable="false"/>
+            </column>
+            <column name="revoked_at" type="timestamp"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="22-pbl-api-client-terminals" author="millikart">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="api_client_terminals"/>
+            </not>
+        </preConditions>
+        <createTable tableName="api_client_terminals">
+            <column name="api_client_id" type="uuid">
+                <constraints nullable="false"/>
+            </column>
+            <column name="terminal_id" type="integer">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addPrimaryKey tableName="api_client_terminals" columnNames="api_client_id, terminal_id"
+                       constraintName="pk_api_client_terminals"/>
+    </changeSet>
+
+    <!--
+      Кто создал ссылку по внешнему API и с каким ключом идемпотентности. У ссылок портала все три колонки пусты.
+      Внешнего ключа на api_clients нет: таблица чужая.
+    -->
+    <changeSet id="22-pbl-payment-links-api-client" author="millikart">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="payment_links" columnName="api_client_id"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="payment_links">
+            <column name="api_client_id" type="uuid"/>
+            <column name="idempotency_key" type="varchar(64)"/>
+            <column name="request_hash" type="varchar(64)"/>
+        </addColumn>
+    </changeSet>
+
+    <!-- Ключ уникален у клиента: повтор запроса не создаёт вторую ссылку. Ссылки портала (пустые значения) индекс
+         не ограничивает. По нему же идёт список ссылок клиента. -->
+    <changeSet id="22-pbl-payment-links-idempotency-index" author="millikart">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <indexExists tableName="payment_links" indexName="uq_payment_links_client_idempotency"/>
+            </not>
+        </preConditions>
+        <createIndex tableName="payment_links" indexName="uq_payment_links_client_idempotency" unique="true">
+            <column name="api_client_id"/>
+            <column name="idempotency_key"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>

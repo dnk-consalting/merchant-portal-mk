@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- Клиент внешнего API: программа мерчанта, которая меняет clientId и секрет на токен. В базе только SHA-256
+         секрета: он случайный, подобрать его нельзя, а дамп таблицы не даёт рабочих ключей. Отозванный клиент
+         остаётся строкой: clientId — исполнитель в журнале и не выдаётся заново. -->
+    <changeSet id="17-auth-api-clients" author="millikart">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="api_clients"/>
+            </not>
+        </preConditions>
+        <createTable tableName="api_clients">
+            <column name="id" type="uuid">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_id" type="varchar(32)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uq_api_clients_client_id"/>
+            </column>
+            <column name="secret_hash" type="varchar(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="varchar(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="company_id" type="varchar(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dms_links_allowed" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="status" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_by" type="varchar(255)"/>
+            <column name="created_at" type="timestamp">
+                <constraints nullable="false"/>
+            </column>
+            <column name="secret_changed_at" type="timestamp">
+                <constraints nullable="false"/>
+            </column>
+            <column name="revoked_at" type="timestamp"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="17-auth-api-clients-index-company" author="millikart">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="api_clients"/>
+            <not>
+                <indexExists tableName="api_clients" indexName="idx_api_clients_company"/>
+            </not>
+        </preConditions>
+        <createIndex tableName="api_clients" indexName="idx_api_clients_company">
+            <column name="company_id"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="17-auth-api-clients-company-fk" author="millikart">
+        <preConditions onFail="CONTINUE">
+            <tableExists tableName="api_clients"/>
+            <tableExists tableName="companies"/>
+            <not>
+                <foreignKeyConstraintExists foreignKeyName="fk_api_clients_company"
+                                            foreignKeyTableName="api_clients"/>
+            </not>
+        </preConditions>
+        <addForeignKeyConstraint baseTableName="api_clients" baseColumnNames="company_id"
+                                 constraintName="fk_api_clients_company"
+                                 referencedTableName="companies" referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- Терминалы клиента: явный список, без него клиент не видит ничего. Внешнего ключа на terminals нет, как у
+         user_terminals: таблица чужая и при миграции auth её может ещё не быть; компанию терминала сверяет код. -->
+    <changeSet id="17-auth-api-client-terminals" author="millikart">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="api_client_terminals"/>
+            </not>
+        </preConditions>
+        <createTable tableName="api_client_terminals">
+            <column name="api_client_id" type="uuid">
+                <constraints nullable="false"/>
+            </column>
+            <column name="terminal_id" type="integer">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addPrimaryKey tableName="api_client_terminals" columnNames="api_client_id, terminal_id"
+                       constraintName="pk_api_client_terminals"/>
+    </changeSet>
+
+    <changeSet id="17-auth-api-client-terminals-client-fk" author="millikart">
+        <preConditions onFail="CONTINUE">
+            <tableExists tableName="api_client_terminals"/>
+            <tableExists tableName="api_clients"/>
+            <not>
+                <foreignKeyConstraintExists foreignKeyName="fk_api_client_terminals_client"
+                                            foreignKeyTableName="api_client_terminals"/>
+            </not>
+        </preConditions>
+        <addForeignKeyConstraint baseTableName="api_client_terminals" baseColumnNames="api_client_id"
+                                 constraintName="fk_api_client_terminals_client"
+                                 referencedTableName="api_clients" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="17-auth-api-client-terminals-terminal-index" author="millikart">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="api_client_terminals"/>
+            <not>
+                <indexExists tableName="api_client_terminals" indexName="idx_api_client_terminals_terminal"/>
+            </not>
+        </preConditions>
+        <createIndex tableName="api_client_terminals" indexName="idx_api_client_terminals_terminal">
+            <column name="terminal_id"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>
