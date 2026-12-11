@@ -961,7 +961,7 @@
 								"token"
 							]
 						},
-						"description": "Exchanges `clientId` and `clientSecret` for an access token (auth.md §4.1.9; for the merchant - pay-by-link-external.md §4.2). No Authorization header. The token has role API_CLIENT and is accepted on /api/ext/** only; there is no refresh token. The `test` script saves it to `apiClientToken`.\n\nAn unknown clientId, a wrong secret and a revoked client answer the same: 401 `INVALID_CLIENT`. A wrong secret does not lock the client; refused attempts count against the address together with failed sign-ins (429 `TOO_MANY_ATTEMPTS`).",
+						"description": "Exchanges `clientId` and `clientSecret` for an access token (auth.md §4.1.9; for the merchant - project_docs/public/pay-by-link-api.md §4.2). No Authorization header. The token has role API_CLIENT and is accepted on /api/ext/** only; there is no refresh token. The `test` script saves it to `apiClientToken`.\n\nAn unknown clientId, a wrong secret and a revoked client answer the same: 401 `INVALID_CLIENT`. A wrong secret does not lock the client; refused attempts count against the address together with failed sign-ins (429 `TOO_MANY_ATTEMPTS`).",
 						"body": {
 							"mode": "raw",
 							"raw": "{\n  \"clientId\": \"{{clientId}}\",\n  \"clientSecret\": \"{{clientSecret}}\"\n}",

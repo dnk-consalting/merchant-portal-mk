@@ -4,7 +4,7 @@
 > Architecture, schema and the TXPG integration — `../guides/application_description.md` (§4, §7); roles,
 > invariants and pitfalls — `../../AGENTS.md` (§6, §7, §10). Postman collection — `pbl/Pay-By-Link.postman_collection.json`.
 > The same service serves the external API for merchant systems under `/api/ext/v1` — a separate contract,
-> `pay-by-link-external.md`; the endpoints below are the portal's own and take no token of an API client.
+> `../public/pay-by-link-api.md` (its portal side — `pay-by-link-external.md`); the endpoints below are the portal's own and take no token of an API client.
 
 ## 1. General Description and Context
 
