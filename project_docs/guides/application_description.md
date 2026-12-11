@@ -232,6 +232,10 @@ erDiagram
     users ||--o{ password_history : "user_id, каскад на удаление"
     users ||--o{ user_terminals : "user_id, каскад на удаление"
     terminals ||--o{ user_terminals : "terminal_id, без внешнего ключа"
+    companies ||--o{ api_clients : "company_id"
+    api_clients ||--o{ api_client_terminals : "api_client_id, каскад на удаление"
+    terminals ||--o{ api_client_terminals : "terminal_id, без внешнего ключа"
+    api_clients ||--o{ payment_links : "api_client_id, без внешнего ключа"
     companies |o--o{ terminals : "company_id"
     companies |o--o{ audit_logs : "company_id, без внешнего ключа"
     terminals ||--o{ payment_links : "terminal_id"
@@ -325,6 +329,25 @@ erDiagram
         timestamp created_at
         timestamp expires_at "30 минут от запроса"
         timestamp used_at "Израсходована сменой пароля, новым запросом или сбоем отправки"
+    }
+
+    api_clients {
+        uuid id PK
+        varchar client_id UK "mpc_ и 16 hex; не секрет: sub токена и исполнитель в журнале (Р-151)"
+        varchar secret_hash "SHA-256 секрета клиента; сам секрет отдаётся один раз"
+        varchar name
+        varchar company_id FK "→ companies.id; не меняется"
+        boolean dms_links_allowed "Право клиента на DMS-ссылки, по умолчанию false"
+        varchar status "ACTIVE | REVOKED; обратно в ACTIVE не возвращается"
+        varchar created_by "Логин выпустившего администратора"
+        timestamp created_at
+        timestamp secret_changed_at "Выпуск или последняя замена секрета"
+        timestamp revoked_at
+    }
+
+    api_client_terminals {
+        uuid api_client_id PK,FK "→ api_clients.id"
+        integer terminal_id PK "Терминал компании клиента; компанию сверяет код auth"
     }
 
     terminals {
@@ -423,6 +446,9 @@ erDiagram
         timestamp expires_at "NULL — ссылка без срока, только у созданных до P1-9"
         timestamp created_at
         timestamp updated_at
+        uuid api_client_id "Клиент внешнего API, создавший ссылку; у ссылок портала пусто (Р-152). Без внешнего ключа"
+        varchar idempotency_key "Ключ идемпотентности клиента; уникален вместе с api_client_id"
+        varchar request_hash "SHA-256 значений запроса: тот же ключ с другим телом — отказ"
     }
 
     transactions {
@@ -508,6 +534,7 @@ erDiagram
 | `auth` | `014-mfa-challenges.xml` | `mfa_challenges`, индекс по `user_id`, внешний ключ на `users` с каскадом (Р-141) |
 | `auth` | `015-mfa-backup-codes.xml` | `mfa_backup_codes`, индекс по `user_id`, внешний ключ на `users` с каскадом (Р-142) |
 | `auth` | `016-password-reset-tokens.xml` | `password_reset_tokens`, индекс по `user_id`, внешний ключ на `users` с каскадом (Р-144) |
+| `auth` | `017-api-clients.xml` | `api_clients` (уникальный `client_id`, индекс по `company_id`, внешний ключ на `companies`) и `api_client_terminals` (ключ «клиент + терминал», внешний ключ на `api_clients` с каскадом, индекс по `terminal_id`; без внешнего ключа на `terminals`, как у `user_terminals`) — клиенты внешнего API (Р-151) |
 | `directory` | `003-directory-schema.xml` | `companies` и `terminals` (с колонкой `password`, её удаляет `008`), если их ещё нет; недостающие аудит-колонки (`created_by`, `created_at`, `updated_by`, `updated_at`) к таблицам, созданным другим сервисом; `audit_logs` в исходном виде, без `client_ip` и `outcome` |
 | `directory` | `004-audit-log-ip-and-indexes.xml` | `audit_logs.client_ip`, `outcome` (по умолчанию `SUCCESS`) и индексы `(company_id, created_at desc)`, `(entity_type, entity_id)`, `(created_at desc)` |
 | `directory` | `005-terminal-status.xml` | `terminals.status`, по умолчанию `ACTIVE` |
@@ -542,6 +569,7 @@ erDiagram
 | `pbl` | `019-terminal-dms-allowed.xml` | `terminals.dms_allowed`, если её ещё нет, — как `directory/013` (Р-132) |
 | `pbl` | `020-audit-log-trace-id.xml` | `audit_logs.trace_id`, если её ещё нет, — как `auth/010` (Р-135) |
 | `pbl` | `021-audit-chain.xml` | цепочка журнала, если её ещё нет, — как `auth/011` (Р-138) |
+| `pbl` | `022-api-clients.xml` | `api_clients` и `api_client_terminals`, если их ещё нет, в том же виде, что у `auth` (017), без внешнего ключа на `companies` и индексов — их добавляет `auth`; `payment_links.api_client_id`, `idempotency_key`, `request_hash` и уникальный индекс `(api_client_id, idempotency_key)` — внешний API (Р-151, Р-152) |
 | `ecom` | `001-provider-terminals.xml` | `provider_terminals` и индекс по `login`; без преконтроля |
 | `ecom` | `002-terminal-status-source.xml` | те же `status_source`, `merchant_rid` и уникальный индекс, что в `directory/006`, если их ещё нет; таблица `terminals` уже должна быть (§4.2) |
 | `ecom` | `003-provider-logins.xml` | `provider_logins` — слепок логинов мультимерчантов со связями к мерчантам — и индекс по `login` (Р-94) |

@@ -25,6 +25,7 @@ import {
   Business as BusinessIcon,
   Group as GroupIcon,
   History as HistoryIcon,
+  VpnKey as ApiKeyIcon,
   ExpandLess,
   ExpandMore
 } from '@mui/icons-material';
@@ -77,6 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { key: 'companies', label: tObj.nav.companies, path: '/companies', icon: <BusinessIcon /> },
     { key: 'users', label: tObj.nav.users, path: '/users', icon: <GroupIcon /> },
     { key: 'audit-logs', label: tObj.nav.auditLogs, path: '/audit-logs', icon: <HistoryIcon /> },
+    { key: 'api-clients', label: tObj.nav.apiClients, path: '/api-clients', icon: <ApiKeyIcon /> },
     { key: 'settings', label: tObj.nav.settings, path: '/settings', icon: <SettingsIcon /> }
   ]
     .map(item => item.children

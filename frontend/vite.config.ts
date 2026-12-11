@@ -26,6 +26,10 @@ export default defineConfig({
         target: 'http://localhost:8081',
         changeOrigin: true,
       },
+      '/api/v1/api-clients': {
+        target: 'http://localhost:8081',
+        changeOrigin: true,
+      },
       '/api/v1/companies': {
         target: 'http://localhost:8082',
         changeOrigin: true,

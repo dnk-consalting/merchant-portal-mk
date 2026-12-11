@@ -43,6 +43,25 @@ public interface PaymentLinkRepository extends JpaRepository<PaymentLink, UUID> 
                              @Param("status") PaymentLinkStatus status,
                              Pageable pageable);
 
+    Optional<PaymentLink> findByApiClientIdAndIdempotencyKey(UUID apiClientId, String idempotencyKey);
+
+    // Ссылки клиента внешнего API: только созданные им и только на его терминалах. С пустым списком терминалов не
+    // вызывать: IN () — ошибка SQL.
+    @Query("""
+            SELECT pl FROM PaymentLink pl
+            WHERE pl.apiClientId = :apiClientId
+              AND pl.terminalId IN :terminals
+              AND (:terminal IS NULL OR pl.terminalId = :terminal)
+              AND (:status IS NULL OR pl.status = :status)
+              AND (cast(:merchantOrderId as string) IS NULL OR pl.merchantOrderId = :merchantOrderId)
+            """)
+    Page<PaymentLink> searchOfApiClient(@Param("apiClientId") UUID apiClientId,
+                                        @Param("terminals") java.util.Collection<Integer> terminals,
+                                        @Param("terminal") Integer terminal,
+                                        @Param("status") PaymentLinkStatus status,
+                                        @Param("merchantOrderId") String merchantOrderId,
+                                        Pageable pageable);
+
     // Компания нужна для записи в журнал.
     interface ExpiringLink {
         java.util.UUID getId();

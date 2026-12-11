@@ -29,4 +29,13 @@ public class AcquirerUnavailableHandler {
                 "The acquirer is temporarily unavailable; nothing was sent to it. Try again in a minute.",
                 request.getRequestURI()));
     }
+
+    @ExceptionHandler(AcquirerUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleNoAnswer(AcquirerUnavailableException ex, HttpServletRequest request) {
+        log.warn("Refused {} {}: the acquirer gave no answer to a status poll", request.getMethod(),
+                request.getRequestURI());
+        HttpStatus status = HttpStatus.SERVICE_UNAVAILABLE;
+        return ResponseEntity.status(status).body(new ErrorResponse(Instant.now(), status.value(),
+                status.getReasonPhrase(), ex.getMessage(), request.getRequestURI(), ex.getCode()));
+    }
 }

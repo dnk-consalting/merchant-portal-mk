@@ -7,7 +7,8 @@
 ## 1. Архитектура и Структура
 -   **Стек**: Spring Boot, модуль `auth` Gradle-монорепозитория, порт `8081`.
 -   **Связь с другими модулями**:
-    -   `auth` отвечает за учётные записи, вход и выдачу JWT токенов пользователей.
+    -   `auth` отвечает за учётные записи, вход и выдачу JWT токенов пользователей, а также за клиентов внешнего
+        API (§4.3) и выдачу токенов им (§4.1.9).
     -   `directory` отвечает за компании и терминалы.
     -   `directory`, `pbl` и `ecom` проверяют подпись JWT тем же секретом и читают роль и компанию пользователя из claims.
 
@@ -15,10 +16,11 @@
 
 ## 2. База данных
 
-Таблицы `auth` — `users` (в том числе право на DMS-ссылки, Р-132, и второй фактор, Р-141), `refresh_tokens`, `password_history`, `user_terminals` (терминалы сотрудника, Р-131), `mfa_challenges` (шаги входа между паролем и кодом, Р-141), `mfa_backup_codes` (резервные коды, Р-142), `password_reset_tokens` (ссылки восстановления пароля, Р-144); схема — `../guides/application_description.md`
+Таблицы `auth` — `users` (в том числе право на DMS-ссылки, Р-132, и второй фактор, Р-141), `refresh_tokens`, `password_history`, `user_terminals` (терминалы сотрудника, Р-131), `mfa_challenges` (шаги входа между паролем и кодом, Р-141), `mfa_backup_codes` (резервные коды, Р-142), `password_reset_tokens` (ссылки восстановления пароля, Р-144), `api_clients` и `api_client_terminals` (клиенты внешнего API и их терминалы, Р-151); схема — `../guides/application_description.md`
 §4 (ER — §4.1, миграции — §4.3). Таблицу `companies` `auth` создаёт, если её ещё нет, и читает: существование
 компании при создании и переводе пользователя, название — для поиска в списке пользователей. Таблицу
-`terminals` (directory) читает: терминал сотрудника должен принадлежать его компании. Журнал пишется
+`terminals` (directory) читает: терминал сотрудника и терминал клиента внешнего API должен принадлежать его
+компании. Журнал пишется
 в общий `audit_logs`.
 
 ---
@@ -47,6 +49,11 @@
 (`pay-by-link.md`); токен без claim'а права не даёт. Роль, компания и право берутся из строки пользователя при
 каждом выпуске токена — на входе и на `/refresh`.
 
+Токен клиента внешнего API (§4.1.9) — тот же формат: `sub` — `clientId` клиента, `userId` — id его строки в
+`api_clients`, `role` — `API_CLIENT`, `companyId` — компания клиента, `dmsLinks` — его право на DMS-ссылки.
+Такой токен принимается только на адресах `/api/ext/**`, а токен пользователя там не принимается — правило
+`ExternalApi` в `common`, одно на все сервисы (`../../AGENTS.md` §6).
+
 ---
 
 ## 3.1. Первый администратор
@@ -63,7 +70,8 @@
 
 ## 4. API Контракты (Эндпоинты `auth`)
 
-Эндпоинты `/api/v1/auth/**` публичны, `/api/v1/users/**` — только с access-токеном (`Authorization: Bearer …`).
+Эндпоинты `/api/v1/auth/**` публичны, `/api/v1/users/**` и `/api/v1/api-clients/**` — только с access-токеном
+(`Authorization: Bearer …`).
 Ответ об ошибке — `ErrorResponse { timestamp, status, error, message, path, code }`. `code` есть только у отказов из
 таблицы ниже (Р-145): по нему экраны входа и восстановления пароля показывают перевод, `message` остаётся английским
 текстом для людей и логов. У отказа без кода поля в ответе нет.
@@ -79,9 +87,11 @@
 | `TOO_MANY_ATTEMPTS` | лимит адреса или идущая попытка в тот же логин; `Retry-After` | 429 |
 | `INVALID_SIGN_IN_STEP` | шаг входа неизвестен, истёк или израсходован | 401 |
 | `MFA_NOT_SET_UP` | код прислан до `/mfa/setup` | 400 |
+| `INVALID_CLIENT` | отказ в токене клиенту внешнего API (§4.1.9); экран его не видит | 401 |
 
 Список кодов — `AuthErrorCode` в `auth` и его зеркало `frontend/src/app/utils/authError.ts`: новый код — в оба места
-и в переводы на трёх языках, имя кода не переименовывать. Отказы валидации тела кода не несут: экраны проверяют то же
+и в переводы на трёх языках, имя кода не переименовывать. `INVALID_CLIENT` в зеркале нет: его получает программа
+мерчанта, а не экран. Отказы валидации тела кода не несут: экраны проверяют то же
 до запроса.
 
 Общие отказы:
@@ -357,6 +367,32 @@ TOTP по RFC 6238 — 6 цифр, шаг 30 секунд, HMAC-SHA1: Google Aut
         | `400` | `Invalid code` | код неверный; считается неудачей входа (§4.1), ссылка остаётся | `AUTH` / `PASSWORD_RESET` / `DENIED` `Password reset refused: wrong second-factor code` или `… wrong backup code` |
         | `400` | `The new password must differ from the last 4 passwords` | пароль из истории; ссылка остаётся | — |
 
+### 4.1.9. Токен клиента внешнего API (Р-151)
+-   **Метод**: `POST /api/v1/auth/token` — публичный (`/api/v1/auth/**`), без заголовка `Authorization`. Для
+    программы мерчанта: вместо пароля и второго фактора — секрет клиента (§4.3). Контракт для мерчанта —
+    `pay-by-link-external.md` §4.2.
+-   **Тело запроса**: `{ "clientId": "mpc_3f2a9c1b7d4e5a60", "clientSecret": "<43 символа>" }`. `clientId` перед
+    поиском обрезается по краям; регистр значим у обоих полей.
+-   **Ответ (200 OK)**: `{ "token": "eyJ…", "tokenType": "Bearer", "expiresIn": 900 }`. `token` — обычный
+    access-токен (§3) на тот же срок, что у пользователя (`JWT_EXPIRATION_MS`). Refresh-токена и сессии нет: за
+    новым токеном клиент приходит так же. Право на DMS-ссылки и компания берутся из строки клиента при каждой выдаче.
+-   **Отказы** — в порядке проверки:
+
+    | Код | `code` | `message` | Когда | Журнал |
+    |:---|:---|:---|:---|:---|
+    | `400` | — | `clientId is required`, `clientSecret is required`, `clientId must be at most 64 characters`, `clientSecret must be at most 256 characters` | не прошла валидация тела | — |
+    | `429` | `TOO_MANY_ATTEMPTS` | `Too many login attempts. Please try again later.` | лимит адреса — общий со входом (§4.1): 10 отказов за 15 минут с адреса, отказы во входе и в токене считаются вместе; `Retry-After` | — ; `AUTH` / `RATE_LIMIT` пишет отказ, исчерпавший лимит, — одна запись за окно |
+    | `401` | `INVALID_CLIENT` | `Invalid client credentials` | нет такого `clientId`, **или** неверный секрет, **или** клиент отозван — ответ одинаковый | `AUTH` / `LOGIN` / `DENIED`, `entityId` и исполнитель — присланный `clientId`: `Token refused: unknown client`, `… wrong secret` или `… client is REVOKED`; компания — у известного клиента |
+
+-   **Неверный секрет клиента не блокирует**, сколько бы раз его ни прислали: `clientId` не секрет, и блокировкой
+    любой, кто его знает, остановил бы интеграцию мерчанта. Секрет — 256 случайных бит, подбор ему не грозит; лимит
+    адреса только не даёт нагружать сервис. Запросы токена одного клиента с нескольких серверов друг друга не ждут
+    (в отличие от входов в один логин, Р-118).
+-   **Выданный токен в журнал не пишется** — как обновление сессии пользователя: это запись каждые 15 минут на
+    клиента. Успешная выдача снимает с адреса неудачи этого `clientId` (Р-117).
+-   Секрет в базе — только SHA-256, как refresh-токен: он случайный, и искать по нему не нужно, но BCrypt на каждый
+    запрос токена был бы лишней нагрузкой. Сравнение — `MessageDigest.isEqual`. В лог и журнал секрет не попадает.
+
 ### 4.2. Управление Пользователями (CRUD)
 Доступно ролям `SYSTEM_ADMIN` и `COMPANY_HEAD`. **Руководитель выдаёт и правит только роли ниже своей** —
 `COMPANY_MANAGER`, `COMPANY_EMPLOYEE` — в своей компании, и себя (Р-85). Создание, правка и удаление сверяют
@@ -520,6 +556,78 @@ TOTP по RFC 6238 — 6 цифр, шаг 30 секунд, HMAC-SHA1: Google Aut
         `403 Cannot reset your own second factor` — `USER` / `MFA_RESET` / `DENIED`.
     -   *Журнал*: `USER` / `MFA_RESET` `Second factor reset for <логин>[ (it was not set up)]; it is set up again at the next sign-in`.
 
+### 4.3. Клиенты внешнего API (Р-151)
+
+Клиент внешнего API — программа мерчанта, которая по `clientId` и секрету получает токен (§4.1.9) и работает со
+ссылками по `/api/ext/v1` (`pay-by-link-external.md`). Это не пользователь: роль `API_CLIENT` учётке не дать —
+`POST` и `PATCH /api/v1/users` с ней отвечают `400 Role API_CLIENT is not a user role`.
+
+**Доступ — только `SYSTEM_ADMIN`.** Остальные роли на любой эндпоинт получают `403 Access denied` с записью
+`API_CLIENT` / действие / `DENIED` под компанией актора; роль проверяется до поиска клиента, поэтому чужой и
+несуществующий id отвечают одинаково. Статус актора сверяется с базой, как в §4.2: заблокированный администратор с
+живым токеном ключ не выпустит.
+
+`ApiClientResponse`:
+
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440010",
+  "clientId": "mpc_3f2a9c1b7d4e5a60",
+  "name": "Shop backend",
+  "companyId": "comp-01",
+  "status": "ACTIVE",
+  "dmsLinksAllowed": false,
+  "terminalIds": [1001, 1002],
+  "createdBy": "admin@millikart.az",
+  "createdAt": "2026-12-11T09:30:00Z",
+  "secretChangedAt": "2026-12-11T09:30:00Z",
+  "revokedAt": null
+}
+```
+
+`clientId` — `mpc_` и 16 шестнадцатеричных цифр; не секрет, не меняется и после отзыва не выдаётся заново: он же
+исполнитель действий клиента в журнале. `status` — `ACTIVE` или `REVOKED`. Секрета и его хэша в этом ответе нет.
+
+1.  **Выпустить клиента** (`POST /api/v1/api-clients`)
+    -   *Тело*: `{ "name": "Shop backend", "companyId": "comp-01", "terminalIds": [1001, 1002], "dmsLinksAllowed": false }`.
+        `terminalIds` обязательны, хотя бы один, только терминалы этой компании (заблокированные тоже); повторы
+        убираются. `dmsLinksAllowed` — по умолчанию `false`.
+    -   *Ответ `201`*: `{ "client": ApiClientResponse, "clientSecret": "<43 символа>" }`. **Секрет есть только в этом
+        ответе и в ответе его замены** — 32 случайных байта в base64url; в базе остаётся его SHA-256.
+    -   *Отказы*: `400 Name is required`, `Company is required`, `Name must be at most 255 characters`,
+        `At most 500 terminals can be assigned`; `400 Company not found` — компании нет или она удалена;
+        `400 An API client needs at least one terminal`; `400 Terminals [<ids>] do not belong to company <id>`.
+    -   *Журнал*: `API_CLIENT` / `CREATE`, `entityId` — `clientId`, компания клиента:
+        `Issued API client "<name>" for company <id> with terminals [<ids>][, DMS links allowed]`. Отказ по роли —
+        с `entityId` = `NEW`.
+2.  **Список** (`GET /api/v1/api-clients?page=0&size=20&companyId=`) — `PagedResponse<ApiClientResponse>`, новые
+    первыми (`createdAt DESC, id DESC`), отозванные в списке остаются. `page` и `size` приводятся (`size` 1…200),
+    `companyId` — точное совпадение. Отказ по роли — `API_CLIENT` / `LIST` / `DENIED`, `entityId` = `ALL`.
+3.  **Один клиент** (`GET /api/v1/api-clients/{id}`) — `ApiClientResponse`; `404 API client not found: <id>`.
+4.  **Изменить** (`PATCH /api/v1/api-clients/{id}`)
+    -   *Тело*: `{ "name": "…", "terminalIds": [1001], "dmsLinksAllowed": true }` — `null` и отсутствующее поле не
+        меняются. `terminalIds` заменяет список целиком, по тем же правилам, что при выпуске. Компанию и `clientId`
+        сменить нельзя.
+    -   *Ответ `200`*: `ApiClientResponse`.
+    -   *Отказы*: `404`; `400 API client is revoked and cannot be changed; issue a new one`; `400 Name is required`
+        (пустое имя); отказы по терминалам — как при выпуске.
+    -   *Журнал*: `API_CLIENT` / `UPDATE` `Changed name "<A>" -> "<B>"; terminals [<было>] -> [<стало>]; DMS links allowed`
+        (только изменившееся); правка без изменений в журнал не идёт.
+5.  **Новый секрет** (`POST /api/v1/api-clients/{id}/secret`, без тела)
+    -   *Ответ `200`*: `{ "client": ApiClientResponse, "clientSecret": "<новый>" }`. Прежний секрет перестаёт давать
+        токены сразу; токен, выданный раньше, доживает свои 15 минут — за это время новый секрет ставят в систему
+        мерчанта.
+    -   *Отказы*: `404`; `400 API client is revoked and cannot be changed; issue a new one`.
+    -   *Журнал*: `API_CLIENT` / `SECRET_CHANGE` `Secret replaced; the previous one gives no token`.
+6.  **Отозвать** (`POST /api/v1/api-clients/{id}/revoke`, без тела)
+    -   *Ответ `200`*: `ApiClientResponse` со `status: REVOKED` и `revokedAt`. Отзыв необратим: вместо отозванного
+        клиента выпускают нового. Повтор отвечает так же и в журнал не пишет. Отозванный клиент не получает токен
+        (§4.1.9); его строка и терминалы остаются — для списка и журнала.
+    -   *Отказы*: `404`.
+    -   *Журнал*: `API_CLIENT` / `BLOCK` `Revoked API client "<name>"; it gets no new token`.
+
+Отказ по роли на эндпоинтах 3–6 пишется с `entityId` — id из адреса: клиента при отказе не ищут.
+
 ---
 
 ## 5. Коллекция Postman
@@ -529,7 +637,9 @@ TOTP по RFC 6238 — 6 цифр, шаг 30 секунд, HMAC-SHA1: Google Aut
   вторым фактором сохраняют шаг входа в `mfaToken`, его берут `MFA Setup` и `MFA Verify` (код — из приложения или
   резервный); `Backup Codes Status` и `New Backup Codes` — с `authToken`; `Password Reset Config`, `Password Reset Request` и
   `Password Reset Confirm` — без токена, токен ссылки — из письма (после `#token=`); `Refresh` и `Logout` берут `{{refreshToken}}`
-  оттуда. `Create User` сохраняет id созданного пользователя в `userId`. Токен из `Login` подставляют и в
+  оттуда. `Create User` сохраняет id созданного пользователя в `userId`. Папка `API Clients`: `Issue API Client`
+  сохраняет `apiClientId`, `clientId` и `clientSecret`, `Replace API Client Secret` — новый `clientSecret`,
+  `Get API Token` меняет их на токен и кладёт его в `apiClientToken`. Токен из `Login` подставляют и в
   переменную `authToken` коллекции `directory`.
 
 ## 6. Конфигурация

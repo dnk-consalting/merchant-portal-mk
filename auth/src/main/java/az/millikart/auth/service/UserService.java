@@ -104,6 +104,7 @@ public class UserService {
 
         requireActiveActor(principal, AuditAction.CREATE, cleanEmail);
         validateCreatePermission(request, principal);
+        requireUserRole(request.role());
 
         if (userRepository.findByUsername(cleanEmail).isPresent()) {
             log.warn("User creation failed: username {} already exists", cleanEmail);
@@ -273,6 +274,7 @@ public class UserService {
                 throw new InvalidStateException("Cannot assign this role");
             }
             if (!request.role().equals(user.getRole())) {
+                requireUserRole(request.role());
                 changes.add("role " + user.getRole() + " -> " + request.role());
                 user.setRole(request.role());
                 roleOrCompanyChanged = true;
@@ -569,6 +571,13 @@ public class UserService {
                 user.getMfaEnabledAt() != null,
                 terminalIds
         );
+    }
+
+    // Клиента внешнего API выпускают отдельно, с секретом вместо пароля: пользователю эту роль не дать.
+    private static void requireUserRole(String role) {
+        if (Role.fromValue(role).orElse(null) == Role.API_CLIENT) {
+            throw new BusinessException("Role " + role + " is not a user role");
+        }
     }
 
     private static final String TERMINALS_FOR_EMPLOYEES_ONLY = "Terminals are assigned to employees only";

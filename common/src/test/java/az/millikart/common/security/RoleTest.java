@@ -13,15 +13,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 // Разбор роли никогда не бросает исключение и сравнивает точно.
 class RoleTest {
 
-    // Ролей ровно пять, каждая разбирается из своего имени.
+    // Пять ролей пользователей и клиент внешнего API, каждая разбирается из своего имени.
     @Test
-    void fromValue_allFiveRolesExist() {
-        assertEquals(5, Role.values().length);
+    void fromValue_everyRoleExists() {
+        assertEquals(6, Role.values().length);
         assertEquals(Optional.of(Role.SYSTEM_ADMIN), Role.fromValue("SYSTEM_ADMIN"));
         assertEquals(Optional.of(Role.COMPANY_HEAD), Role.fromValue("COMPANY_HEAD"));
         assertEquals(Optional.of(Role.COMPANY_MANAGER), Role.fromValue("COMPANY_MANAGER"));
         assertEquals(Optional.of(Role.COMPANY_EMPLOYEE), Role.fromValue("COMPANY_EMPLOYEE"));
         assertEquals(Optional.of(Role.AUDITOR), Role.fromValue("AUDITOR"));
+        assertEquals(Optional.of(Role.API_CLIENT), Role.fromValue("API_CLIENT"));
     }
 
     // Таких ролей не существует.

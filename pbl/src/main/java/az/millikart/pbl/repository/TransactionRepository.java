@@ -45,6 +45,11 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
             UUID linkId, Collection<TransactionStatus> statuses, Instant createdAfter);
     java.util.List<Transaction> findByLinkIdOrderByCreatedAtDesc(UUID linkId);
 
+    // Страницами: у многоразовой ссылки попыток может быть много.
+    Page<Transaction> findByLinkId(UUID linkId, Pageable pageable);
+
+    Page<Transaction> findByLinkIdAndStatus(UUID linkId, TransactionStatus status, Pageable pageable);
+
     // Ссылку грузить сразу: иначе будет запрос на каждую строку.
     @EntityGraph(attributePaths = "link")
     Page<Transaction> findAllBy(Pageable pageable);

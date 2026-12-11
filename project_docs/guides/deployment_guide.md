@@ -48,10 +48,11 @@ Merchant Portal — это веб-приложение, состоящее из 
 ```
 Интернет → Nginx (порты 80/443)
   ├── статические файлы фронтенда (dist/)
-  ├── /api/v1/auth, /api/v1/users                                → auth       :8081
+  ├── /api/v1/auth, /api/v1/users, /api/v1/api-clients           → auth       :8081
   ├── /api/v1/companies, /api/v1/terminals, /api/v1/audit-logs   → directory  :8082
   ├── /api/v1/payment-links, /api/v1/transactions,
-  │   /api/v1/dashboard, /api/v1/acquiring                       → pbl        :8080  → API шлюза MilliKart
+  │   /api/v1/dashboard, /api/v1/acquiring,
+  │   /api/ext/ (внешний API для систем мерчантов, с лимитами)   → pbl        :8080  → API шлюза MilliKart
   └── /api/v1/ecom                                               → ecom       :8083  → база шлюза (только чтение)
 
 auth, directory, pbl, ecom → PostgreSQL :5432 (одна база на все сервисы)
@@ -866,6 +867,11 @@ upstream ecom_backend {
     keepalive 16;
 }
 
+# Лимиты внешнего API (§11.5): на адрес клиента. nginx не читает токен и клиентов друг от друга не
+# отличает; ключ по токену обходился бы запросом нового токена.
+limit_req_zone $binary_remote_addr zone=ext_api:10m rate=120r/m;
+limit_req_zone $binary_remote_addr zone=ext_api_refresh:10m rate=20r/m;
+
 server {
     listen 80;
     server_name ВАШ_ДОМЕН;    # Замените на ваш домен, например: mp.millikart.az
@@ -896,6 +902,17 @@ server {
     }
 
     location /api/v1/users {
+        proxy_pass http://auth_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 30s;
+        proxy_read_timeout 60s;
+    }
+
+    # Клиенты внешнего API: выпуск, новый секрет, отзыв (только системный администратор)
+    location /api/v1/api-clients {
         proxy_pass http://auth_backend;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -995,6 +1012,45 @@ server {
         proxy_read_timeout 60s;
     }
 
+    # Внешний API для систем мерчантов (§11.5). Токен клиенту выдаёт /api/v1/auth/token выше.
+    location /api/ext/ {
+        limit_req zone=ext_api burst=120 nodelay;
+        limit_req_status 429;
+        error_page 429 = @ext_rate_limited;
+        proxy_pass http://pbl_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 30s;
+        proxy_read_timeout 60s;
+    }
+
+    # Опрос статуса оплаты: каждый запрос идёт к эквайеру, поэтому свой лимит ниже общего. Общий
+    # считается тоже. Блок с регулярным выражением: nginx выбирает его раньше блока /api/ext/.
+    location ~ ^/api/ext/v1/payments/[^/]+/refresh$ {
+        limit_req zone=ext_api burst=120 nodelay;
+        limit_req zone=ext_api_refresh burst=20 nodelay;
+        limit_req_status 429;
+        error_page 429 = @ext_rate_limited;
+        proxy_pass http://pbl_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 30s;
+        proxy_read_timeout 60s;
+    }
+
+    # Ответ сверх лимита — в том же формате, что отказы сервисов: программа мерчанта разбирает его
+    # по полю code. Заголовок nosniff повторён: add_header в location отменяет заголовки уровня server.
+    location @ext_rate_limited {
+        default_type application/json;
+        add_header Retry-After 5 always;
+        add_header X-Content-Type-Options "nosniff" always;
+        return 429 '{"timestamp":"$time_iso8601","status":429,"error":"Too Many Requests","message":"Too many requests. Please try again later.","path":"$request_uri","code":"RATE_LIMITED"}';
+    }
+
     # Actuator и Swagger сюда не проксируются: actuator слушает только 127.0.0.1 (§19),
     # Swagger открывают через SSH-туннель (§14.3).
 
@@ -1073,6 +1129,43 @@ sudo systemctl restart nginx
 передают сервисам уже его. `TRUSTED_PROXIES` не меняйте: сервисам по-прежнему шлёт запросы nginx
 с `127.0.0.1`. Доверять в `set_real_ip_from` можно только своим прокси: адрес из этого списка может
 подставить любой `X-Forwarded-For`.
+
+### 11.5. Внешний API: маршрут и лимиты
+
+Внешний API (`/api/ext/v1`, контракт — `../modules/pay-by-link-external.md`) — это запросы программ мерчантов,
+а не браузера. Доступ к нему открывают блоки `location /api/ext/` из §11.1; без них API отвечает только на порту
+сервиса `pbl`. **Сами сервисы запросы не ограничивают — лимит держит nginx**, поэтому открывать `pbl` наружу
+в обход nginx нельзя.
+
+| Что ограничено | Лимит | Зона |
+|:---|:---|:---|
+| все запросы к `/api/ext/` с одного адреса | 120 в минуту | `ext_api` |
+| из них опросы статуса оплаты (`POST …/payments/{id}/refresh`) | 20 в минуту | `ext_api_refresh` |
+
+* **Лимит — на адрес, а не на клиента.** nginx не разбирает токен; ключ по самому токену клиент обходил бы,
+  запрашивая новый. Системы мерчантов ходят с серверов с постоянным адресом, поэтому адрес и есть клиент; два
+  клиента за одним адресом делят один лимит.
+* **`burst` равен лимиту, `nodelay` обязателен.** `rate=120r/m` для nginx — это один запрос раз в полсекунды;
+  без `burst` он отвергал бы два запроса подряд. С `burst=120 nodelay` клиент может сразу потратить весь запас,
+  а восстанавливается он с той же скоростью — два запроса в секунду.
+* **Сверх лимита** — `429` с телом `{"status":429, …, "code":"RATE_LIMITED"}` и заголовком `Retry-After: 5`.
+  Ответ даёт сам nginx, до сервиса запрос не доходит, заголовка `X-Trace-Id` в нём нет.
+* **Перед nginx стоит балансировщик** — сначала настройте §11.4: без `set_real_ip_from` все клиенты приходят
+  с одного адреса и получают один лимит на всех.
+* **Числа — умолчания, их подтверждает заказчик** (`../plan.md`). Меняются в строках `limit_req_zone` (`rate`)
+  и `limit_req` (`burst`) — обе вместе, затем `sudo nginx -t && sudo systemctl reload nginx`.
+
+Проверка после перезапуска (без токена сервис отвечает `401` — значит, маршрут ведёт в `pbl`):
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://ВАШ_ДОМЕН/api/ext/v1/payment-links
+```
+
+Проверка лимита — после 120 запросов подряд ответ становится `429`:
+
+```bash
+for i in $(seq 1 130); do curl -s -o /dev/null -w "%{http_code} " https://ВАШ_ДОМЕН/api/ext/v1/payment-links; done; echo
+```
 
 ---
 
@@ -1581,6 +1674,7 @@ Actuator вынесен на отдельный порт, привязанный
 |---------|--------|----------|
 | `/api/v1/auth/**` | Auth (:8081) | Вход, смена пароля, обновление токена, выход |
 | `/api/v1/users/**` | Auth (:8081) | Управление пользователями |
+| `/api/v1/api-clients/**` | Auth (:8081) | Клиенты внешнего API: выпуск, новый секрет, отзыв |
 | `/api/v1/companies/**` | Directory (:8082) | Управление компаниями |
 | `/api/v1/terminals/**` | Directory (:8082) | Управление терминалами |
 | `/api/v1/audit-logs/**` | Directory (:8082) | Журнал аудита |
@@ -1588,6 +1682,7 @@ Actuator вынесен на отдельный порт, привязанный
 | `/api/v1/transactions/**` | PBL (:8080) | Транзакции |
 | `/api/v1/dashboard/**` | PBL (:8080) | Статистика оплат по ссылкам (вкладка «Статистика» страницы Pay by Link) |
 | `/api/v1/acquiring/**` | PBL (:8080) | Проверка терминала у провайдера (кнопка «Тест») |
+| `/api/ext/**` | PBL (:8080) | Внешний API для систем мерчантов: ссылки и оплаты; лимиты запросов — §11.5 |
 | `/api/v1/ecom/**` | ecom (:8083) | Выписка E-commerce, сводка главной, справочник терминалов провайдера |
 
 ### Конфигурационные файлы

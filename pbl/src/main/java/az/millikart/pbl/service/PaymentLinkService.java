@@ -149,6 +149,12 @@ public class PaymentLinkService {
     }
 
     public PaymentLinkResponse create(CreatePaymentLinkRequest request, UserPrincipal principal) {
+        return create(request, principal, null);
+    }
+
+    // origin — только у ссылки внешнего API. Повтор ключа клиента роняет вставку на уникальном индексе: его
+    // разбирает вызывающий.
+    PaymentLinkResponse create(CreatePaymentLinkRequest request, UserPrincipal principal, ExternalOrigin origin) {
         log.info("Request to create payment link: merchantOrderId={}, terminal={}, amount={}, currency={}",
                 request.merchantOrderId(), request.terminal(), request.amount(), request.currency());
 
@@ -211,6 +217,9 @@ public class PaymentLinkService {
                 .status(PaymentLinkStatus.ACTIVE)
                 .metadata(request.metadata())
                 .expiresAt(expiresAt)
+                .apiClientId(origin != null ? origin.apiClientId() : null)
+                .idempotencyKey(origin != null ? origin.idempotencyKey() : null)
+                .requestHash(origin != null ? origin.requestHash() : null)
                 .build();
 
         PaymentLink saved = txTemplate.execute(status -> paymentLinkRepository.saveAndFlush(link));
@@ -224,6 +233,10 @@ public class PaymentLinkService {
 
         log.info("Payment link created successfully with ID: {} and provider reference: {}", saved.getId(), providerRef);
         return mapper.toResponse(saved, 0, 0, null);
+    }
+
+    // Кто создал ссылку по внешнему API и с каким ключом идемпотентности.
+    record ExternalOrigin(UUID apiClientId, String idempotencyKey, String requestHash) {
     }
 
     // С такими попытками сумму менять нельзя: плательщик уже видел цену. Новый статус, запрещающий правку, добавить
@@ -1377,7 +1390,7 @@ public class PaymentLinkService {
     }
 
     // Карта, RRN и код авторизации читаются из ответа эквайера, своих колонок нет намеренно.
-    private TransactionResponse mapToTransactionResponse(Transaction tx) {
+    TransactionResponse mapToTransactionResponse(Transaction tx) {
         return mapToTransactionResponse(tx, null);
     }
 
@@ -1525,8 +1538,9 @@ public class PaymentLinkService {
     // public для DashboardService: своих правил доступа у статистики быть не должно.
     public static final Set<Role> READ_ROLES = EnumSet.allOf(Role.class);
 
-    private static final Set<Role> LINK_WRITE_ROLES =
-            EnumSet.of(Role.SYSTEM_ADMIN, Role.COMPANY_HEAD, Role.COMPANY_MANAGER, Role.COMPANY_EMPLOYEE);
+    // API_CLIENT сюда попадает только через внешний API, и только на свои терминалы: их сужает TerminalScope.
+    private static final Set<Role> LINK_WRITE_ROLES = EnumSet.of(
+            Role.SYSTEM_ADMIN, Role.COMPANY_HEAD, Role.COMPANY_MANAGER, Role.COMPANY_EMPLOYEE, Role.API_CLIENT);
 
 
     // Видят данные всех компаний.

@@ -55,6 +55,7 @@ export interface TranslationDictionary {
     companies: string;
     users: string;
     auditLogs: string;
+    apiClients: string;
     settings: string;
   };
   header: {
@@ -664,6 +665,63 @@ export interface TranslationDictionary {
       BLOCKED: string;
     };
   };
+  /** Экран клиентов внешнего API: только SYSTEM_ADMIN. */
+  apiClients: {
+    title: string;
+    subtitle: string;
+    addClient: string;
+    name: string;
+    namePlaceholder: string;
+    clientId: string;
+    company: string;
+    allCompanies: string;
+    terminals: string;
+    terminalsHint: string;
+    /** В запросах API терминал называют номером портала, а не номером у провайдера. */
+    terminalIdsLabel: string;
+    noCompanyTerminals: string;
+    dmsLinks: string;
+    dmsLinksSwitch: string;
+    dmsLinksHint: string;
+    dmsAllowed: string;
+    dmsForbidden: string;
+    status: string;
+    created: string;
+    secretChanged: string;
+    revokedAt: string;
+    empty: string;
+    createDialogTitle: string;
+    formIncomplete: string;
+    terminalsRequired: string;
+    createFailed: string;
+    secretTitle: string;
+    secretText: string;
+    secretOnce: string;
+    secretLabel: string;
+    secretSaved: string;
+    editDialogTitle: string;
+    revokedHint: string;
+    editNothingChanged: string;
+    editConfirmTitle: string;
+    editConfirmQuestion: string;
+    updated: string;
+    updateFailed: string;
+    newSecret: string;
+    newSecretTitle: string;
+    newSecretQuestion: string;
+    newSecretWarning: string;
+    newSecretFailed: string;
+    revoke: string;
+    revokeTitle: string;
+    revokeQuestion: string;
+    revokeWarning: string;
+    revokeFailed: string;
+    revokedNotice: string;
+    statuses: {
+      ACTIVE: string;
+      REVOKED: string;
+    };
+  };
   auditLogs: {
     title: string;
     subtitle: string;
@@ -883,6 +941,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       companies: 'Companies',
       users: 'Users',
       auditLogs: 'Audit Logs',
+      apiClients: 'API clients',
       settings: 'Settings',
     },
     header: {
@@ -1468,6 +1527,58 @@ export const translations: Record<Language, TranslationDictionary> = {
       updateFailed: 'Could not update the user',
       statuses: { ACTIVE: 'Active', BLOCKED: 'Blocked' },
     },
+    apiClients: {
+      title: 'API clients',
+      subtitle: 'Merchant systems that create payment links through the external API',
+      addClient: 'Issue client',
+      name: 'Name',
+      namePlaceholder: 'Shop backend',
+      clientId: 'Client ID',
+      company: 'Company',
+      allCompanies: 'All companies',
+      terminals: 'Terminals',
+      terminalsHint: 'The client creates links on these terminals only and sees only the links it created',
+      terminalIdsLabel: 'Terminal numbers for the terminal field of the API',
+      noCompanyTerminals: 'The company has no terminals',
+      dmsLinks: 'DMS links',
+      dmsLinksSwitch: 'May create DMS links',
+      dmsLinksHint: 'Without it the client creates SMS links only. The change acts at once.',
+      dmsAllowed: 'allowed',
+      dmsForbidden: 'forbidden',
+      status: 'Status',
+      created: 'Issued',
+      secretChanged: 'Secret issued',
+      revokedAt: 'Revoked',
+      empty: 'No API clients yet',
+      createDialogTitle: 'Issue an API client',
+      formIncomplete: 'Enter the name and choose the company',
+      terminalsRequired: 'Choose at least one terminal',
+      createFailed: 'Could not issue the client',
+      secretTitle: 'Client secret',
+      secretText: 'Give these two values to the developers of the merchant.',
+      secretOnce: 'The secret is shown only now. The portal does not keep it and cannot show it again: if it is lost, issue a new secret.',
+      secretLabel: 'Client secret',
+      secretSaved: 'I have saved the secret',
+      editDialogTitle: 'API client',
+      revokedHint: 'The client is revoked: it gets no token and cannot be changed. Issue a new client instead.',
+      editNothingChanged: 'Nothing was changed',
+      editConfirmTitle: 'Save the changes of client',
+      editConfirmQuestion: 'These changes act at once, from the next request of the client.',
+      updated: 'Client updated',
+      updateFailed: 'Could not update the client',
+      newSecret: 'New secret',
+      newSecretTitle: 'Issue a new secret?',
+      newSecretQuestion: 'The current secret stops giving tokens at once. A token already issued works for up to 15 minutes more.',
+      newSecretWarning: 'The system of the merchant stops working until the new secret is installed in it.',
+      newSecretFailed: 'Could not issue a new secret',
+      revoke: 'Revoke',
+      revokeTitle: 'Revoke the client?',
+      revokeQuestion: 'The client loses access at once and gets no new token.',
+      revokeWarning: 'This cannot be undone. Links the client created stay payable: cancel them in the portal if they must not be paid.',
+      revokeFailed: 'Could not revoke the client',
+      revokedNotice: 'Client revoked',
+      statuses: { ACTIVE: 'Active', REVOKED: 'Revoked' },
+    },
     auditLogs: {
       title: 'Audit Logs',
       subtitle: 'Security audit trial of system actions and API calls.',
@@ -1496,10 +1607,12 @@ export const translations: Record<Language, TranslationDictionary> = {
         MFA_ENROLL: 'Second factor set-up', MFA_RESET: 'Second factor reset',
         MFA_BACKUP_CODES: 'New backup codes',
         PASSWORD_RESET_REQUEST: 'Password reset request', PASSWORD_RESET: 'Password reset by email',
+        SECRET_CHANGE: 'New API client secret',
       },
       entities: {
         COMPANY: 'Company', TERMINAL: 'Terminal', USER: 'User', AUTH: 'Authentication', PAYMENT_LINK: 'Payment link',
         TRANSACTION: 'Transaction', PROVIDER_ORDER: 'Statement order', AUDIT_LOG: 'Audit journal', SERVICE: 'Service',
+        API_CLIENT: 'API client',
       },
       filterAction: 'Action',
       filterUser: 'User',
@@ -1663,6 +1776,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       companies: 'Şirkətlər',
       users: 'İstifadəçilər',
       auditLogs: 'Audit Jurnalı',
+      apiClients: 'API müştəriləri',
       settings: 'Tənzimləmələr',
     },
     header: {
@@ -2248,6 +2362,58 @@ export const translations: Record<Language, TranslationDictionary> = {
       updateFailed: 'İstifadəçini yeniləmək mümkün olmadı',
       statuses: { ACTIVE: 'Aktiv', BLOCKED: 'Bloklanıb' },
     },
+    apiClients: {
+      title: 'API müştəriləri',
+      subtitle: 'Xarici API vasitəsilə ödəniş linkləri yaradan satıcı sistemləri',
+      addClient: 'Müştəri yarat',
+      name: 'Ad',
+      namePlaceholder: 'Mağaza serveri',
+      clientId: 'Müştəri ID-si',
+      company: 'Şirkət',
+      allCompanies: 'Bütün şirkətlər',
+      terminals: 'Terminallar',
+      terminalsHint: 'Müştəri yalnız bu terminallarda link yaradır və yalnız özünün yaratdığı linkləri görür',
+      terminalIdsLabel: 'API-nin terminal sahəsi üçün terminal nömrələri',
+      noCompanyTerminals: 'Şirkətin terminalı yoxdur',
+      dmsLinks: 'DMS linkləri',
+      dmsLinksSwitch: 'DMS linkləri yarada bilər',
+      dmsLinksHint: 'İcazə olmadan müştəri yalnız SMS linkləri yaradır. Dəyişiklik dərhal qüvvəyə minir.',
+      dmsAllowed: 'icazə verilib',
+      dmsForbidden: 'qadağandır',
+      status: 'Status',
+      created: 'Yaradılıb',
+      secretChanged: 'Sirr verilib',
+      revokedAt: 'Ləğv edilib',
+      empty: 'Hələ API müştərisi yoxdur',
+      createDialogTitle: 'API müştərisi yarat',
+      formIncomplete: 'Adı daxil edin və şirkəti seçin',
+      terminalsRequired: 'Ən azı bir terminal seçin',
+      createFailed: 'Müştərini yaratmaq mümkün olmadı',
+      secretTitle: 'Müştərinin sirri',
+      secretText: 'Bu iki dəyəri satıcının proqramçılarına verin.',
+      secretOnce: 'Sirr yalnız indi göstərilir. Portal onu saxlamır və yenidən göstərə bilməz: itərsə, yeni sirr verin.',
+      secretLabel: 'Müştərinin sirri',
+      secretSaved: 'Sirri saxladım',
+      editDialogTitle: 'API müştərisi',
+      revokedHint: 'Müştəri ləğv edilib: token almır və dəyişdirilə bilməz. Əvəzinə yeni müştəri yaradın.',
+      editNothingChanged: 'Heç nə dəyişdirilməyib',
+      editConfirmTitle: 'Müştərinin dəyişikliklərini saxla',
+      editConfirmQuestion: 'Bu dəyişikliklər dərhal, müştərinin növbəti sorğusundan qüvvəyə minir.',
+      updated: 'Müştəri yeniləndi',
+      updateFailed: 'Müştərini yeniləmək mümkün olmadı',
+      newSecret: 'Yeni sirr',
+      newSecretTitle: 'Yeni sirr verilsin?',
+      newSecretQuestion: 'Cari sirr dərhal token verməyi dayandırır. Artıq verilmiş token daha 15 dəqiqəyədək işləyir.',
+      newSecretWarning: 'Yeni sirr quraşdırılana qədər satıcının sistemi işləməyəcək.',
+      newSecretFailed: 'Yeni sirr vermək mümkün olmadı',
+      revoke: 'Ləğv et',
+      revokeTitle: 'Müştəri ləğv edilsin?',
+      revokeQuestion: 'Müştəri dərhal girişini itirir və yeni token almır.',
+      revokeWarning: 'Bunu geri qaytarmaq olmaz. Müştərinin yaratdığı linklər ödənilə bilər: ödənilməməlidirsə, onları portalda ləğv edin.',
+      revokeFailed: 'Müştərini ləğv etmək mümkün olmadı',
+      revokedNotice: 'Müştəri ləğv edildi',
+      statuses: { ACTIVE: 'Aktiv', REVOKED: 'Ləğv edilib' },
+    },
     auditLogs: {
       title: 'Audit Jurnalı',
       subtitle: 'Sistem əməliyyatlarının və API çağırışlarının təhlükəsizlik jurnalı.',
@@ -2276,10 +2442,12 @@ export const translations: Record<Language, TranslationDictionary> = {
         MFA_ENROLL: 'İkinci faktorun qoşulması', MFA_RESET: 'İkinci faktorun sıfırlanması',
         MFA_BACKUP_CODES: 'Yeni ehtiyat kodlar',
         PASSWORD_RESET_REQUEST: 'Parolun bərpası sorğusu', PASSWORD_RESET: 'Parolun e-poçtla bərpası',
+        SECRET_CHANGE: 'API müştərisinin yeni sirri',
       },
       entities: {
         COMPANY: 'Şirkət', TERMINAL: 'Terminal', USER: 'İstifadəçi', AUTH: 'Autentifikasiya', PAYMENT_LINK: 'Ödəniş linki',
         TRANSACTION: 'Əməliyyat', PROVIDER_ORDER: 'Çıxarış sifarişi', AUDIT_LOG: 'Audit jurnalı', SERVICE: 'Servis',
+        API_CLIENT: 'API müştərisi',
       },
       filterAction: 'Əməliyyat növü',
       filterUser: 'İstifadəçi',
@@ -2443,6 +2611,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       companies: 'Компании',
       users: 'Пользователи',
       auditLogs: 'Журнал аудита',
+      apiClients: 'API-клиенты',
       settings: 'Настройки',
     },
     header: {
@@ -3028,6 +3197,58 @@ export const translations: Record<Language, TranslationDictionary> = {
       updateFailed: 'Не удалось обновить пользователя',
       statuses: { ACTIVE: 'Активен', BLOCKED: 'Заблокирован' },
     },
+    apiClients: {
+      title: 'API-клиенты',
+      subtitle: 'Системы мерчантов, которые создают платёжные ссылки по внешнему API',
+      addClient: 'Выпустить клиента',
+      name: 'Название',
+      namePlaceholder: 'Сервер магазина',
+      clientId: 'ID клиента',
+      company: 'Компания',
+      allCompanies: 'Все компании',
+      terminals: 'Терминалы',
+      terminalsHint: 'Клиент создаёт ссылки только на этих терминалах и видит только созданные им ссылки',
+      terminalIdsLabel: 'Номера терминалов для поля terminal в запросах API',
+      noCompanyTerminals: 'У компании нет терминалов',
+      dmsLinks: 'DMS-ссылки',
+      dmsLinksSwitch: 'Может создавать DMS-ссылки',
+      dmsLinksHint: 'Без права клиент создаёт только SMS-ссылки. Изменение действует сразу.',
+      dmsAllowed: 'разрешены',
+      dmsForbidden: 'запрещены',
+      status: 'Статус',
+      created: 'Выпущен',
+      secretChanged: 'Секрет выдан',
+      revokedAt: 'Отозван',
+      empty: 'API-клиентов пока нет',
+      createDialogTitle: 'Выпустить API-клиента',
+      formIncomplete: 'Введите название и выберите компанию',
+      terminalsRequired: 'Выберите хотя бы один терминал',
+      createFailed: 'Не удалось выпустить клиента',
+      secretTitle: 'Секрет клиента',
+      secretText: 'Передайте эти два значения разработчикам мерчанта.',
+      secretOnce: 'Секрет показан только сейчас. Портал его не хранит и показать снова не сможет: если секрет потерян, выдайте новый.',
+      secretLabel: 'Секрет клиента',
+      secretSaved: 'Секрет сохранён',
+      editDialogTitle: 'API-клиент',
+      revokedHint: 'Клиент отозван: токен он не получает, изменить его нельзя. Вместо него выпустите нового.',
+      editNothingChanged: 'Ничего не изменено',
+      editConfirmTitle: 'Сохранить изменения клиента',
+      editConfirmQuestion: 'Изменения действуют сразу, со следующего запроса клиента.',
+      updated: 'Клиент обновлён',
+      updateFailed: 'Не удалось обновить клиента',
+      newSecret: 'Новый секрет',
+      newSecretTitle: 'Выдать новый секрет?',
+      newSecretQuestion: 'Нынешний секрет сразу перестаёт давать токены. Уже выданный токен работает ещё до 15 минут.',
+      newSecretWarning: 'Система мерчанта перестанет работать, пока в неё не поставят новый секрет.',
+      newSecretFailed: 'Не удалось выдать новый секрет',
+      revoke: 'Отозвать',
+      revokeTitle: 'Отозвать клиента?',
+      revokeQuestion: 'Клиент сразу теряет доступ и больше не получает токен.',
+      revokeWarning: 'Это нельзя отменить. Ссылки, созданные клиентом, остаются доступны для оплаты: отмените их в портале, если платить по ним нельзя.',
+      revokeFailed: 'Не удалось отозвать клиента',
+      revokedNotice: 'Клиент отозван',
+      statuses: { ACTIVE: 'Активен', REVOKED: 'Отозван' },
+    },
     auditLogs: {
       title: 'Журнал аудита',
       subtitle: 'Журнал безопасности и историй действий в системе.',
@@ -3056,10 +3277,12 @@ export const translations: Record<Language, TranslationDictionary> = {
         MFA_ENROLL: 'Подключение второго фактора', MFA_RESET: 'Сброс второго фактора',
         MFA_BACKUP_CODES: 'Новые резервные коды',
         PASSWORD_RESET_REQUEST: 'Запрос восстановления пароля', PASSWORD_RESET: 'Восстановление пароля по почте',
+        SECRET_CHANGE: 'Новый секрет клиента API',
       },
       entities: {
         COMPANY: 'Компания', TERMINAL: 'Терминал', USER: 'Пользователь', AUTH: 'Вход в систему', PAYMENT_LINK: 'Платёжная ссылка',
         TRANSACTION: 'Операция', PROVIDER_ORDER: 'Заказ выписки', AUDIT_LOG: 'Журнал аудита', SERVICE: 'Сервис',
+        API_CLIENT: 'Клиент API',
       },
       filterAction: 'Действие',
       filterUser: 'Пользователь',

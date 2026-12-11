@@ -81,6 +81,8 @@ cd frontend && npm run build
 - `guides/technical_handover.md` — технический паспорт для заказчика, словарь событий журнала аудита (§4.4).
 - `modules/auth.md`, `directory.md`, `pay-by-link.md`, `ecom.md` — контракты API сервисов; Postman-коллекции
   лежат в каталогах модулей (`auth/`, `directory/`, `pbl/`, `ecom/`).
+- `modules/pay-by-link-external.md` — контракт внешнего API Pay by Link для систем мерчантов (`/api/ext/v1`);
+  что ещё не сделано — в его шапке и в `plan.md`.
 - `external/` — документы провайдера: контракт платёжного шлюза MilliKart и коллекция вызовов его API
   на тестовом стенде.
 - `archive/` — история работ до 29.09.2026 (`fix_plan.md`) и код-ревью от 14.08.2026 (`code_review.md`),

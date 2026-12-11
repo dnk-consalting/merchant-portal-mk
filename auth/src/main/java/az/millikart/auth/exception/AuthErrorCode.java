@@ -10,5 +10,7 @@ public enum AuthErrorCode {
     PASSWORD_RECENTLY_USED,
     TOO_MANY_ATTEMPTS,
     INVALID_SIGN_IN_STEP,
-    MFA_NOT_SET_UP
+    MFA_NOT_SET_UP,
+    // Отказ в токене клиенту внешнего API; экран его не видит.
+    INVALID_CLIENT
 }

@@ -17,9 +17,11 @@ public final class AuditEntity {
     public static final String PROVIDER_ORDER = "PROVIDER_ORDER";
     // entityId — экземпляр «сервис@хост».
     public static final String SERVICE = "SERVICE";
+    // Клиент внешнего API; entityId — его clientId, он же исполнитель действий клиента.
+    public static final String API_CLIENT = "API_CLIENT";
 
-    private static final Set<String> KNOWN =
-            Set.of(USER, AUTH, COMPANY, TERMINAL, PAYMENT_LINK, TRANSACTION, AUDIT_LOG, PROVIDER_ORDER, SERVICE);
+    private static final Set<String> KNOWN = Set.of(
+            USER, AUTH, COMPANY, TERMINAL, PAYMENT_LINK, TRANSACTION, AUDIT_LOG, PROVIDER_ORDER, SERVICE, API_CLIENT);
 
     private AuditEntity() {
     }

@@ -97,6 +97,12 @@ public class MigrationOrderTest {
         assertTrue(tableExists("password_reset_tokens"), "16-auth must run too");
         assertTrue(indexExists("password_reset_tokens", "idx_password_reset_tokens_user"));
         assertTrue(foreignKeyExists("password_reset_tokens", "fk_password_reset_tokens_user"));
+        assertTrue(tableExists("api_clients"), "17-auth must run too");
+        assertTrue(indexExists("api_clients", "idx_api_clients_company"));
+        assertTrue(foreignKeyExists("api_clients", "fk_api_clients_company"));
+        assertTrue(tableExists("api_client_terminals"));
+        assertTrue(indexExists("api_client_terminals", "idx_api_client_terminals_terminal"));
+        assertTrue(foreignKeyExists("api_client_terminals", "fk_api_client_terminals_client"));
     }
 
     // Открытым сессиям миграция ставит время входа из issued_at, иначе NOT NULL её уронит.
@@ -207,6 +213,12 @@ public class MigrationOrderTest {
         assertTrue(tableExists("password_reset_tokens"));
         assertTrue(indexExists("password_reset_tokens", "idx_password_reset_tokens_user"));
         assertTrue(foreignKeyExists("password_reset_tokens", "fk_password_reset_tokens_user"));
+        assertTrue(tableExists("api_clients"));
+        assertTrue(indexExists("api_clients", "idx_api_clients_company"));
+        assertTrue(foreignKeyExists("api_clients", "fk_api_clients_company"));
+        assertTrue(tableExists("api_client_terminals"));
+        assertTrue(indexExists("api_client_terminals", "idx_api_client_terminals_terminal"));
+        assertTrue(foreignKeyExists("api_client_terminals", "fk_api_client_terminals_client"));
     }
 
     private void runAuthChangelog() throws Exception {

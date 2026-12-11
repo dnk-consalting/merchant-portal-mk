@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.Map;
 
 // Длины — по ширине колонок: длиннее база не примет.
+// Это же тело принимает внешний API: новое поле здесь меняет и контракт мерчантов.
 public record CreatePaymentLinkRequest(
 
         @Size(max = 255, message = "merchantOrderId must be at most 255 characters")

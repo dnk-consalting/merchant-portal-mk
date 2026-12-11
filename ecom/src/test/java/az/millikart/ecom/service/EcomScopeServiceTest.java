@@ -120,4 +120,16 @@ class EcomScopeServiceTest {
         verify(auditLogService).logDenied(AuditEntity.TERMINAL, "ALL", AuditAction.LIST, "head@comp1.com", "comp-01",
                 "Denied: unrecognised role system_admin asked for acquiring transactions");
     }
+
+    // У клиента внешнего API в токене есть компания: без отказа он получил бы всю её выписку.
+    @Test
+    void anApiClientIsRefused_thoughItsTokenCarriesACompany() {
+        Assertions.assertThrows(InvalidStateException.class,
+                () -> service.scopeFor(new UserPrincipal("7", "mpc_3f2a9c1b7d4e5a60", "API_CLIENT", "comp-01")));
+
+        verify(auditLogService).logDenied(AuditEntity.TERMINAL, "ALL", AuditAction.LIST, "mpc_3f2a9c1b7d4e5a60",
+                "comp-01", "Denied: role API_CLIENT asked for acquiring transactions");
+        verify(companies, never()).providerLoginOf(anyString());
+        verify(providerLogins, never()).findLinkedMerchantRids(any());
+    }
 }

@@ -46,9 +46,10 @@ mp/
 | `decisions.md` | реестр решений Р-NN | принято решение — строка в конец таблицы |
 | `plan.md` | открытые задачи | задача заведена — строка; сделана — строка удаляется (Р-105) |
 | `modules/auth.md`, `directory.md`, `pay-by-link.md`, `ecom.md` | контракты API: запросы, ответы, отказы | изменился эндпоинт, его ответ или отказы |
+| `modules/pay-by-link-external.md` | контракт внешнего API Pay by Link для систем мерчантов (`/api/ext/v1`): токен, ссылки, оплаты, лимиты | изменился адрес внешнего API, его ответ или отказы |
 | `guides/application_description.md` | обзор архитектуры: модули и связи, схема БД (ER и миграции), фоновые процессы, интеграция с TXPG | новая таблица, колонка, миграция, планировщик, связь между сервисами |
 | `guides/deployment_guide.md` | установка и эксплуатация: переменные (полный перечень — §20.1), systemd, nginx, порты | новая переменная, порт, маршрут, сервис |
-| `guides/admin_guide.md` | руководство системного администратора: заведение компаний, терминалов и пользователей, связь базы портала с базой провайдера простым языком | изменились экран или правила заведения, сверка терминалов со справочником провайдера |
+| `guides/admin_guide.md` | руководство системного администратора: заведение компаний, терминалов, пользователей и клиентов внешнего API, связь базы портала с базой провайдера простым языком | изменились экран или правила заведения, сверка терминалов со справочником провайдера |
 | `guides/technical_handover.md` | техпаспорт для заказчика; правила и словарь событий аудита (§4.4) | новое событие аудита или видимая заказчику функция |
 | `external/TXPG-client-side-integration.md` | контракт MilliKart «Client side integration» v0.1.3 | внешний документ, не правится |
 | `external/NON-PSP Ecom.postman_collection.json` | вызовы API шлюза MilliKart на тестовом стенде (не наш `ecom`) | внешний документ, не правится |
@@ -185,6 +186,7 @@ export JWT_SECRET="$(openssl rand -base64 48)"   # одно значение н�
    | `audit_chain`, `audit_chain_head` | `directory`, `auth`, `pbl` — как `audit_logs` | звено каждой записи журнала пишут все четыре сервиса через `AuditChain` в `common`; проверяет `directory` (Р-138) |
    | `provider_terminals` | `ecom` | `directory` читает нативным запросом: справочник формы и заведение терминала (Р-93), сверка статуса, названия, логина и номера |
    | `provider_logins` | `ecom` | `directory` читает нативным запросом: проверка логина компании (Р-94), список свободных логинов (Р-95), мерчант терминала (Р-96); `ecom` строит по нему скоуп выписки (Р-97) |
+   | `api_clients`, `api_client_terminals` | `auth` (создаёт и пишет), `pbl` (создаёт, если ещё нет) | клиенты внешнего API и их терминалы (Р-151): `auth` читает `terminals`, чтобы проверить компанию терминала клиента; `pbl` строит по ним скоуп клиента на каждом вызове внешнего API |
 
 3. **Разделение ответственности:** `auth` не управляет компаниями и терминалами; `directory` не
    выдаёт JWT; к API эквайера — только через `txpg-client` (подключают `pbl` и `ecom`), к базе провайдера —
@@ -196,7 +198,9 @@ export JWT_SECRET="$(openssl rand -base64 48)"   # одно значение н�
    (`auth`, P1-12): в базе только SHA-256, ротация с окном снисхождения, гашение цепочки при
    logout, краже и блокировке. Сессия — не дольше `auth.refresh.max-session` (12 ч) от входа: обновления
    её не продлевают (Р-140). Access-токен живёт **15 минут** — это и есть верхняя граница доступа
-   после logout, блокировки, удаления или конца сессии.
+   после logout, блокировки, удаления или конца сессии. Клиенту внешнего API `auth` выдаёт такой же токен
+   в обмен на `clientId` и секрет (Р-151): `sub` = `clientId`, `role` = `API_CLIENT`; сессии и refresh-токена
+   у клиента нет.
 5. **Все ответы об ошибках** идут через `common.exception.GlobalExceptionHandler` в формате
    `ErrorResponse { timestamp, status, error, message, path }`. Новые исключения — наследники
    из `common.exception`, не `ResponseStatusException`. Отказ, который экран переводит, несёт ещё `code`
@@ -236,7 +240,7 @@ export JWT_SECRET="$(openssl rand -base64 48)"   # одно значение н�
 
 | Группа | Пути | Чем защищены |
 |:---|:---|:---|
-| `PUBLIC_API` | `/api/v1/auth/**` (`/login`, `/refresh`, `/logout`, `/change-password`, `/mfa/setup`, `/mfa/verify`, `/password-reset/config`, `/password-reset/request`, `/password-reset/confirm`), `/api/v1/payment-links/*/open`, `/api/v1/payment-links/redirect/**` | ничем — публичны по смыслу; шаги второго фактора — шагом входа, выданным после верного пароля; смена пароля по почте — ссылкой из письма и кодом второго фактора (Р-144) |
+| `PUBLIC_API` | `/api/v1/auth/**` (`/login`, `/refresh`, `/logout`, `/change-password`, `/mfa/setup`, `/mfa/verify`, `/password-reset/config`, `/password-reset/request`, `/password-reset/confirm`, `/token`), `/api/v1/payment-links/*/open`, `/api/v1/payment-links/redirect/**` | ничем — публичны по смыслу; шаги второго фактора — шагом входа, выданным после верного пароля; смена пароля по почте — ссылкой из письма и кодом второго фактора (Р-144); токен клиента внешнего API — секретом клиента (Р-151) |
 | `INFRASTRUCTURE` | `/actuator/**` | привязкой management-порта к `127.0.0.1`, не токеном |
 | `SWAGGER` | `/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs`, `/v3/api-docs/**`, `/v3/api-docs.yaml` | флагом `springdoc.api-docs.enabled` (по умолчанию **выключен**) |
 
@@ -265,9 +269,19 @@ origin через nginx. Обоснование — в комментариях 
 
 ### Роли
 
-`SYSTEM_ADMIN`, `COMPANY_HEAD`, `COMPANY_MANAGER`, `COMPANY_EMPLOYEE`, `AUDITOR` —
+`SYSTEM_ADMIN`, `COMPANY_HEAD`, `COMPANY_MANAGER`, `COMPANY_EMPLOYEE`, `AUDITOR` и `API_CLIENT` —
 **`enum Role` в `common/.../security/Role.java`**. В main-коде строковых литералов ролей нет;
 проверки — сравнение с константами, наборы ролей — `EnumSet`.
+
+**`API_CLIENT` — не пользователь, а программа мерчанта** (клиент внешнего API, Р-151). Её токен действует
+только на `/api/ext/**`, а токен пользователя и статический токен там не принимаются — в обе стороны `403`.
+Граница одна — `common/.../security/ExternalApi.java`, и читают её два слоя: `JwtAuthFilter` (адрес как
+пришёл) и `SecurityConfig` (адрес после декодирования, как у маршрутизации) — без второго слоя токен
+пользователя прошёл бы по `/api/%65xt/…`. Наборами ролей сервисов границу не заменить: новая роль в проекте
+сама не закрыта (`PaymentLinkService.READ_ROLES` — все роли, а скоуп сужается только тем ролям, которые в
+`TerminalScope` названы). Внутри сервисов роль закрыта отдельно: `TerminalScope` сужает клиента до терминалов из
+`api_client_terminals`, отозванному не оставляет ни одного, `EcomScopeService` отказывает ему. Учётке эту роль не
+дать: `POST` и `PATCH /users` с ней — 400.
 
 На границе системы (claim `role` в JWT, колонка `users.role`) роль — строка, и разбор только
 `Role.fromValue(String)`:
@@ -282,11 +296,12 @@ origin через nginx. Обоснование — в комментариях 
 `UserPrincipal.getRole()` → `Role`, **nullable** (роль не распознана); `getRawRole()` — сырая строка
 для логов. Статические `UserPrincipal.getRole(principal)` / `getRawRole(principal)` /
 `getCompanyId(principal)` null-безопасны — пользуйся ими. Валидации роли в `CreateUserRequest` /
-`UpdateUserRequest` нет: пользователь с мусорной ролью безопасен, ему везде отказывают.
+`UpdateUserRequest` нет: пользователь с мусорной ролью безопасен, ему везде отказывают. Исключение —
+`API_CLIENT`: её `UserService` учётке не выдаёт.
 
 Во фронтенде зеркало — `src/app/types/role.ts` (`parseRole`, строго, как `Role.fromValue`):
 нераспознанная роль = вход не состоялся (fail-closed). Раскладка «маршрут → роли» — только
-`src/app/auth/routeAccess.ts`.
+`src/app/auth/routeAccess.ts`. `API_CLIENT` в зеркале нет намеренно: в портал клиент не входит.
 
 ### Фактическая матрица доступа (по коду)
 
@@ -295,6 +310,8 @@ origin через nginx. Обоснование — в комментариях 
 | `POST/GET/PATCH/DELETE /users` | ✅ все | ✅ своя компания | ❌ | ❌ | ❌ |
 | `POST /users/{id}/mfa-reset` (Р-141) | ✅ все, кроме себя | ✅ менеджеры и сотрудники своей компании | ❌ | ❌ | ❌ |
 | `GET/POST /users/me/mfa-backup-codes` (Р-142) | ✅ свои | ✅ свои | ✅ свои | ✅ свои | ✅ свои |
+| `/api-clients`: выпуск, список, правка, новый секрет, отзыв клиента внешнего API (Р-151) | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `/api/ext/v1/**` — внешний API (Р-152): только клиент `API_CLIENT`, свои ссылки на своих терминалах | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `GET /companies` (список) | ✅ | ❌ | ❌ | ❌ | ✅ |
 | `GET /companies/{id}` | ✅ | ✅ своя | ✅ своя | ✅ своя | ✅ |
 | `POST/PATCH/DELETE /companies`, `GET /companies/provider-logins` | ✅ | ❌ | ❌ | ❌ | ❌ |
@@ -448,6 +465,13 @@ GET  /api/v1/payment-links/redirect/{tx}  → refreshByRidByMerchant(tx) → Thy
 `SETTLED_OTHER` остаются `PENDING` для человека. `AUTHORIZED` сверка не трогает: живой холд —
 легитимное состояние покоя. Параметры — `pbl.reconciliation.*`.
 
+**Внешний API** (`/api/ext/v1`, Р-152) — `ExternalPaymentLinkController` и `ExternalLinkService`, контракт —
+`project_docs/modules/pay-by-link-external.md`. Своих правил ссылок у него нет: создание, отмена и опрос статуса
+идут через те же `PaymentLinkService.create`, `update` и `checkAndStatusUpdate`, что у портала. Сверх них —
+только три вещи: клиент видит лишь созданные им ссылки (`payment_links.api_client_id`) на терминалах из своего
+списка; повтор создания с тем же `Idempotency-Key` возвращает ту же ссылку; чужое отвечает `404`, как
+несуществующее.
+
 **Планировщики** (их семь: по два в `pbl`, `auth` и `directory`, один в `ecom`) — таблица с
 расписаниями и выключателями в `project_docs/guides/application_description.md` §9. В тестах все
 выключены (§11).
@@ -529,7 +553,7 @@ axios-клиент, shadcn/Radix, Tailwind, страницы на моках, с
 без входа и без `PublicOnlyRoute`; токен читается из `#` и сразу стирается из адреса), `/` (HomePage),
 `/transactions/ecommerce`, `/transactions/ecommerce/:orderId`, `/transactions/:id`, `/pay-by-link`,
 `/pay-by-link/:id`, `/companies`,
-`/terminals`, `/users`, `/audit-logs`, `/settings`, `*` (`NotFoundPage`). На `/` и `/login` стоит
+`/terminals`, `/users`, `/audit-logs`, `/api-clients`, `/settings`, `*` (`NotFoundPage`). На `/` и `/login` стоит
 `errorElement` (`RouteErrorPage`). Списка операций портала нет (Р-65): операции показываются на
 главной и под ссылками, карточка `/transactions/:id` грузит себя сама (`GET /transactions/{id}`)
 и после возврата или списания перечитывает.
@@ -542,7 +566,7 @@ axios-клиент, shadcn/Radix, Tailwind, страницы на моках, с
 | `src/app/auth/idle.ts` | выход по простою (PCI DSS 8.2.8, Р-99): 15 минут без ввода — `logout` и сообщение на форме входа. Действием считается только ввод пользователя, не запросы к API. Пока пользователь работает, пара обновляется, если старше 5 минут: сервер гасит refresh-токен через 20 минут без обновления (`AUTH_REFRESH_TTL`) |
 | `src/app/api/client.ts` | request-интерсептор берёт токен из памяти (к `/api/v1/auth/*` не прикладывает); response-интерсептор на 401: `/login`, `/refresh`, `/logout`, `/change-password`, `/mfa/*`, `/password-reset/*` — не трогать; уже повторяли — `clearSession`; иначе `refreshSession()` (**single-flight**, один промис на все параллельные 401) и повтор запроса. 401 от `/refresh` и нераспознанная роль сбрасывают сессию, сетевая ошибка — нет |
 | `src/app/context/AuthContext.tsx` | `AuthProvider`: при загрузке с refresh-токеном показывает загрузку и зовёт `/refresh` (сессия восстанавливается без формы логина) — только если последнее действие было меньше 15 минут назад, иначе гасит токен (`POST /logout`) и показывает форму входа; `login` → `applyLoginResponse` (пароль, заданный не владельцем, — `AuthError('PASSWORD_CHANGE_REQUIRED')`, и форма входа просит сменить его: `changePassword`, Р-100); со вторым фактором `login` и `changePassword` возвращают шаг входа (`MfaStep`), форма входа зовёт `setupMfa` (QR-код, секрет только в состоянии формы) и `verifyMfa`; сессию начинает `complete()` его результата — после экрана резервных кодов или их остатка (Р-141, Р-142), иначе `PublicOnlyRoute` увёл бы со страницы входа; `logout` — сброс состояния сразу, `POST /logout` вдогонку (ошибка логируется). `isAuthenticated` — по access-токену в памяти |
-| `src/app/auth/routeAccess.ts` | **единственная** раскладка «маршрут → роли» (`/users`: `SYSTEM_ADMIN`, `COMPANY_HEAD`; `/companies`: `SYSTEM_ADMIN`, `AUDITOR`; `/audit-logs`: `SYSTEM_ADMIN`, `AUDITOR`, `COMPANY_HEAD`, `COMPANY_MANAGER`; остальное — всем вошедшим). Читают `RoleRoute` и `Sidebar` |
+| `src/app/auth/routeAccess.ts` | **единственная** раскладка «маршрут → роли» (`/users`: `SYSTEM_ADMIN`, `COMPANY_HEAD`; `/companies`: `SYSTEM_ADMIN`, `AUDITOR`; `/audit-logs`: `SYSTEM_ADMIN`, `AUDITOR`, `COMPANY_HEAD`, `COMPANY_MANAGER`; `/api-clients`: `SYSTEM_ADMIN`; остальное — всем вошедшим). Читают `RoleRoute` и `Sidebar` |
 | `src/app/auth/actionAccess.ts` | роли **действий**, зеркало констант сервисов: `TERMINAL_CREATE_ROLES` и `TERMINAL_WRITE_ROLES` (`TerminalService`), `LINK_WRITE_ROLES` (`PaymentLinkService`: создание, отмена и «создать такую же» ссылки). Кнопка видна ровно тогда, когда бэкенд её примет (Р-62); меняешь набор на бэкенде — меняй и здесь. Возврата и списания здесь нет: их кнопки решает сервер (`actions` операции, Р-123) |
 | `src/app/auth/guards.tsx` | `ProtectedRoute` (→ `/login`, адрес кладётся в `state.from`), `PublicOnlyRoute` (→ `state.from` или `/`; `returnPathFrom` принимает только свой относительный путь), `RoleRoute` (роль не подходит → `ForbiddenPage`, не редирект и не белый экран) |
 
@@ -636,7 +660,7 @@ grep -rn "autoFocus" app/pages/*.tsx                                 # ниче�
 Окна-формы (создание пользователя, компании, терминала и ссылки, правка терминала, «поделиться
 ссылкой») — отдельные, к подтверждениям не относятся.
 
-**Прокси на бэкенд** (`vite.config.ts`, только dev): `/api/v1/auth`, `/api/v1/users` → 8081 ·
+**Прокси на бэкенд** (`vite.config.ts`, только dev): `/api/v1/auth`, `/api/v1/users`, `/api/v1/api-clients` → 8081 ·
 `/api/v1/companies`, `/api/v1/terminals`, `/api/v1/audit-logs` → 8082 · `/api/v1/payment-links`,
 `/api/v1/transactions`, `/api/v1/dashboard`, `/api/v1/acquiring` → 8080 · `/api/v1/ecom` → 8083.
 Новый префикс — сюда и в конфиг nginx (`project_docs/guides/deployment_guide.md` §11).
@@ -662,6 +686,14 @@ grep -rn "autoFocus" app/pages/*.tsx                                 # ниче�
 фронтенд не хранит. Право на DMS-ссылки (Р-132) — переключатель у ролей компании в окнах создания и правки, себе
 руководитель его не меняет; запрет виден в списке меткой у роли. Второй фактор (Р-141): неподключённый — метка в
 списке, сброс — кнопкой в том же окне со своим подтверждением, только у подключённого и не себе.
+
+**Экран «API-клиенты»** (`pages/ApiClientsPage.tsx`, Р-155) — только `SYSTEM_ADMIN`: список с фильтром по компании,
+выпуск, правка кликом по строке (PATCH только с изменившимися полями, перед ним список изменений), новый секрет и
+отзыв — каждый своим `ConfirmDialog`. **Секрет живёт только в состоянии окна**: ни в `localStorage`, ни в адресе, ни в
+списке его нет; окно секрета закрывается только кнопкой — случайный клик мимо стоил бы секрета, второй раз сервер
+его не отдаёт. Рядом с секретом — номера терминалов в портале: в запросах API терминал называют ими, поэтому на
+этом экране терминал подписан «номер у провайдера · номер в портале». Отозванный клиент открывается только на
+просмотр.
 
 **Форма ссылки** шлёт `expiresAt` из выбранного срока (1 ч … 30 дней, потолок бэкенда 90) и
 клиента только заполненными полями (`null` вместо пустых) и только у одноразовой ссылки — у
@@ -786,6 +818,12 @@ grep -rn "autoFocus" app/pages/*.tsx                                 # ниче�
   `m.rid in (...)`, а Oracle принимает в списке не больше 1000 значений (ORA-01795): у `SYSTEM_ADMIN` и
   `AUDITOR` в списке мерчанты всех компаний, и за этим порогом их выписка и главная падают.
 - **Тесты.** Часть интеграционных тестов по-прежнему на H2 (§11).
+- **Лимиты запросов внешнего API держит nginx, и считает их на адрес, а не на клиента** (Р-155): в сервисах лимита
+  нет, `pbl`, открытый в обход nginx, принимает запросы без ограничения. Два клиента за одним адресом делят лимит.
+  Конфиг — `project_docs/guides/deployment_guide.md` §11.5; на сервере он не применялся.
+- **Терминал, перенесённый в другую компанию, остаётся в списке API-клиента** в `auth`: из скоупа клиента он
+  выпадает сам (`ApiClientAccessRepository`), но строку `api_client_terminals` никто не убирает, и экран клиентов
+  его показывает.
 - **Гигиена, до которой не дошли:** `directory/settings.gradle` с собственным `rootProject.name`,
   мёртвая `springBootVersion` в `directory/build.gradle`, неиспользуемый бин `RestTemplate` в `pbl`.
   Docker-образов, `docker-compose.yml` и конфигурации CI в репозитории нет.
@@ -1071,6 +1109,39 @@ grep -rn "autoFocus" app/pages/*.tsx                                 # ниче�
   `az.millikart.common.audit`. Симптом пропуска — `Not a managed type` на старте.
 - **`InvalidStateException` = 403.** Для отказа в доступе бросай его, не `UnauthorizedException`.
 
+**Клиенты внешнего API**
+
+- **Секрет клиента — только SHA-256 и только один раз наружу** (Р-151): в ответе выпуска и замены
+  (`ApiClientSecretResponse`), больше нигде — ни в `ApiClientResponse`, ни в логе, ни в журнале. BCrypt не
+  нужен: секрет — 256 случайных бит, а хэш считается на каждый запрос токена. Сравнение — `MessageDigest.isEqual`.
+- **Неверный секрет клиента не блокирует, и логин в лимит входа не передаётся.** `clientId` не секрет: блокировкой
+  любой остановил бы чужую интеграцию, а ожидание «один вход в логин за раз» (Р-118) столкнуло бы серверы одного
+  мерчанта. Остаётся лимит адреса, общий со входом. Отказ один на все причины — `401 INVALID_CLIENT`.
+- **Клиента выпускает только `SYSTEM_ADMIN`**, роль проверяется до поиска клиента, статус актора сверяется с
+  базой — как в `UserService`. Отзыв необратим, `clientId` заново не выдаётся: он исполнитель в журнале.
+- **Терминалы клиента — явный список**, хотя бы один и только его компании; пустой список — отказ, а не «вся
+  компания». Компанию клиента не сменить.
+- **Клиент, его терминалы и право на DMS читаются из базы на каждом вызове внешнего API**
+  (`ApiClientAccessRepository`), а не из токена: отзыв и снятый терминал действуют сразу, отозванному — `401`.
+  В `TerminalScope` клиенту нельзя вернуть «все терминалы компании» (`null`): он увидел бы ссылки, заведённые
+  людьми.
+- **Клиент видит только созданные им ссылки**, а не все ссылки своих терминалов (Р-152): утёкший ключ не открывает
+  имена и телефоны клиентов из ссылок портала. Проверка одна — `ExternalLinkService.owns`; чужое — `404` с записью
+  в журнал, несуществующее — `404` без записи, иначе случайные номера засыпали бы журнал.
+- **Ключ идемпотентности держит уникальный индекс**, а не проверка «найти, потом вставить»: одновременный повтор
+  падает на вставке, и `ExternalLinkService.create` отвечает ссылкой первого. Тело сравнивается по значениям
+  (`requestHash`): другое тело с тем же ключом — `409`, иначе ключ-константа выдавал бы первую ссылку на каждый
+  следующий заказ. Новое поле `CreatePaymentLinkRequest` — сразу в `requestHash`.
+- **Методы записи `ExternalLinkService` — без `@Transactional`.** Занятый замок ссылки и повтор ключа — отказы,
+  которые он ловит; под внешней транзакцией пойманное исключение пометило бы её на откат и вернулось бы `500`.
+  Операцию до замка ссылки не читать — только её номер, как в `checkAndStatusUpdate`.
+- **Молчание эквайера на опросе статуса во внешнем API — `503`, а не `400` портала**: программа прочла бы `400`
+  как свою ошибку и не повторила. Различает их тип исключения — `AcquirerUnreachableException` в `txpg-client`;
+  для портала, сверки, breaker и retry это по-прежнему `BusinessException`.
+- **Коды отказов и поля ответов внешнего API — контракт мерчантов**: не переименовывать и не убирать, только
+  добавлять. `ExternalLinkResponse` и `ExternalPaymentResponse` — отдельные записи именно для этого: новое поле
+  ответа портала наружу само не уходит.
+
 **Листинги, поиск, адрес клиента**
 
 - **Все листинги постраничны** (P2-1). Новый — сразу с `Pageable` и `PagedResponse` из
@@ -1127,7 +1198,7 @@ grep -rn "autoFocus" app/pages/*.tsx                                 # ниче�
 |:---|:---|
 | `auth` | `RefreshTokenConcurrencyTest`, `UserListPaginationTest`, `PasswordResetTokenConcurrencyTest` |
 | `directory` | `SharedSchemaMigrationTest`, `DirectoryListPaginationTest`, `AuditLogQueryTest`, `TerminalBlockingIntegrationTest` |
-| `pbl` | `TransactionIndexSchemaTest`, `OpenLinkConcurrencyTest`, `MoneyOperationsIntegrationTest`, `TerminalBlockedIntegrationTest`, `TransactionReconciliationIntegrationTest`, `DashboardSummaryTest`, `PaymentLinkRefundUsageTest` |
+| `pbl` | `TransactionIndexSchemaTest`, `OpenLinkConcurrencyTest`, `MoneyOperationsIntegrationTest`, `TerminalBlockedIntegrationTest`, `TransactionReconciliationIntegrationTest`, `DashboardSummaryTest`, `PaymentLinkRefundUsageTest`, `ExternalLinkIdempotencyConcurrencyTest` |
 
 Остальные тесты с базой на H2 намеренно: там база просто хранилище.
 
@@ -1154,6 +1225,8 @@ yaml), как в проде, где `ecom` стартует после `director
   `withReuse` не ставить: база делилась бы между модулями и прогонами.
 - Класс, оставляющий строки в чужих таблицах общей базы (`payment_links` в `directory`), убирает их в
   `@AfterEach`; журнал «ломают» переименованием таблицы, а не `DROP` с рукописным восстановлением.
+- Тест `auth`, заводящий клиентов внешнего API, зовёт `ApiClientFixture.clean` в `@AfterEach`: на клиента
+  ссылается компания, а компании чистят остальные тесты модуля.
 - Помечен `@TestConfiguration`, **а не `@Configuration`**: сервисы сканируют `az.millikart` целиком,
   и обычная конфигурация молча перевела бы на контейнер все тесты разом.
 - Имена таблиц в метаданных JDBC — в нижнем регистре (H2 складывает в верхний).
@@ -1257,10 +1330,10 @@ BCrypt в тестах `auth` — стоимость 4 (`mp.security.bcrypt-stre
    отслеживается только общий `checkstyle-idea.xml`.
 8. **Роли — только через `enum Role`** (§6). Никаких строковых литералов ролей в main-коде:
    ```bash
-   grep -rn '"SYSTEM_ADMIN"\|"COMPANY_HEAD"\|"COMPANY_MANAGER"\|"COMPANY_EMPLOYEE"\|"AUDITOR"' \
-     --include='*.java' auth common directory pbl ecom | grep -v /build/ | grep -v /test/
+   grep -rn '"SYSTEM_ADMIN"\|"COMPANY_HEAD"\|"COMPANY_MANAGER"\|"COMPANY_EMPLOYEE"\|"AUDITOR"\|"API_CLIENT"' \
+     --include='*.java' auth common directory pbl ecom | grep -v /build/ | grep -v /test/ | grep -v AuditEntity.java
    ```
-   должен не находить ничего. `Role.valueOf(` — тоже нигде, только `Role.fromValue(`. Наборы ролей —
+   должен не находить ничего (`API_CLIENT` в `AuditEntity` — вид записи журнала, а не роль). `Role.valueOf(` — тоже нигде, только `Role.fromValue(`. Наборы ролей —
    `EnumSet`; в `pbl` они уже есть (`PaymentLinkService.READ_ROLES`, `LINK_WRITE_ROLES`,
    `REFUND_ROLES`, `isGlobalReader(role)`) — переиспользуй. Роль может быть `null` — проверка обязана
    приводить к отказу, а не к NPE.

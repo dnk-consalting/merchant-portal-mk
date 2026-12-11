@@ -12,7 +12,9 @@ public enum Role {
     COMPANY_HEAD,
     COMPANY_MANAGER,
     COMPANY_EMPLOYEE,
-    AUDITOR;
+    AUDITOR,
+    // Не пользователь, а программа мерчанта. Действует только на адресах внешнего API, см. ExternalApi.
+    API_CLIENT;
 
     // Сравнивать точно, без trim и с учётом регистра: "system_admin" не должен стать администратором.
     private static final Map<String, Role> BY_NAME = Stream.of(values())

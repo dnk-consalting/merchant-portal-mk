@@ -2,7 +2,7 @@
 	"info": {
 		"_postman_id": "b2c3d4e5-f6a1-b2c3-d4e5-f6a1b2c3d4e5",
 		"name": "Auth Service",
-		"description": "Auth Service (port 8081): sign-in, token refresh and logout, user management. Contract: project_docs/modules/auth.md. Login, Change Password and Refresh save the access token to `authToken` and the refresh token to `refreshToken`; the same access token is used by the Directory collection.",
+		"description": "Auth Service (port 8081): sign-in, token refresh and logout, user management. Contract: project_docs/modules/auth.md. Login, Change Password and Refresh save the access token to `authToken` and the refresh token to `refreshToken`; the same access token is used by the Directory collection. The API Clients folder issues clients of the external API (SYSTEM_ADMIN) and exchanges their `clientId` and `clientSecret` for a token in `apiClientToken`.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"item": [
@@ -723,6 +723,285 @@
 					"response": []
 				}
 			]
+		},
+		{
+			"name": "API Clients",
+			"item": [
+				{
+					"name": "Issue API Client",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    const body = pm.response.json();",
+									"    pm.collectionVariables.set('apiClientId', body.client.id);",
+									"    pm.collectionVariables.set('clientId', body.client.clientId);",
+									"    pm.collectionVariables.set('clientSecret', body.clientSecret);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{authToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/api-clients",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"api-clients"
+							]
+						},
+						"description": "Issues a client of the external API (201), auth.md §4.3. SYSTEM_ADMIN only; other roles get 403. `terminalIds` are required - at least one terminal of the client's company (400 \"An API client needs at least one terminal\" / \"Terminals [..] do not belong to company ..\"). `dmsLinksAllowed` is false unless sent as true.\n\nThe answer carries `clientSecret` - this once and in the answer of Replace API Client Secret, never again: only its SHA-256 is stored. The `test` script saves the client's `id` to `apiClientId`, `clientId` to `clientId` and the secret to `clientSecret`.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"Shop backend\",\n  \"companyId\": \"comp-01\",\n  \"terminalIds\": [{{terminalId}}],\n  \"dmsLinksAllowed\": false\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "List API Clients",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{authToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/api-clients?page=0&size=20",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"api-clients"
+							],
+							"query": [
+								{
+									"key": "page",
+									"value": "0"
+								},
+								{
+									"key": "size",
+									"value": "20"
+								},
+								{
+									"key": "companyId",
+									"value": "comp-01",
+									"disabled": true
+								}
+							]
+						},
+						"description": "Clients of the external API, newest first; revoked ones stay in the list. SYSTEM_ADMIN only. `size` is clamped to 1...200; `companyId` is an exact match. The secret is never in this answer."
+					},
+					"response": []
+				},
+				{
+					"name": "Get API Client",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{authToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/api-clients/{{apiClientId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"api-clients",
+								"{{apiClientId}}"
+							]
+						},
+						"description": "One client (auth.md §4.3). SYSTEM_ADMIN only. 404 \"API client not found: <id>\"."
+					},
+					"response": []
+				},
+				{
+					"name": "Update API Client",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{authToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/api-clients/{{apiClientId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"api-clients",
+								"{{apiClientId}}"
+							]
+						},
+						"description": "Changes the name, the terminals and the DMS right; a field left out or null is not changed. `terminalIds` replaces the whole list under the rules of Issue API Client. The company and `clientId` cannot be changed. A revoked client - 400 \"API client is revoked and cannot be changed; issue a new one\".",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"Shop backend v2\",\n  \"terminalIds\": [{{terminalId}}],\n  \"dmsLinksAllowed\": true\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Replace API Client Secret",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    pm.collectionVariables.set('clientSecret', pm.response.json().clientSecret);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{authToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/api-clients/{{apiClientId}}/secret",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"api-clients",
+								"{{apiClientId}}",
+								"secret"
+							]
+						},
+						"description": "Gives the client a new secret (200). The previous secret gives no token from this moment; a token issued earlier lives out its 15 minutes. The `test` script saves the new secret to `clientSecret`."
+					},
+					"response": []
+				},
+				{
+					"name": "Get API Token",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    pm.collectionVariables.set('apiClientToken', pm.response.json().token);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/token",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"auth",
+								"token"
+							]
+						},
+						"description": "Exchanges `clientId` and `clientSecret` for an access token (auth.md §4.1.9; for the merchant - pay-by-link-external.md §4.2). No Authorization header. The token has role API_CLIENT and is accepted on /api/ext/** only; there is no refresh token. The `test` script saves it to `apiClientToken`.\n\nAn unknown clientId, a wrong secret and a revoked client answer the same: 401 `INVALID_CLIENT`. A wrong secret does not lock the client; refused attempts count against the address together with failed sign-ins (429 `TOO_MANY_ATTEMPTS`).",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"clientId\": \"{{clientId}}\",\n  \"clientSecret\": \"{{clientSecret}}\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Revoke API Client",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{authToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/api-clients/{{apiClientId}}/revoke",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"api-clients",
+								"{{apiClientId}}",
+								"revoke"
+							]
+						},
+						"description": "Revokes the client (200, status REVOKED). Final: a revoked client gets no token and cannot be changed; issue a new one instead. Repeating the request answers the same and writes nothing to the journal."
+					},
+					"response": []
+				}
+			]
 		}
 	],
 	"variable": [
@@ -761,6 +1040,36 @@
 			"value": "",
 			"type": "string",
 			"description": "The token of a password reset link (Р-144): the part after #token= in the emailed link; used by Password Reset Confirm, lives 30 minutes, works once."
+		},
+		{
+			"key": "terminalId",
+			"value": "1",
+			"type": "string",
+			"description": "A terminal of company comp-01 (directory: GET /api/v1/terminals/options). Used by Issue API Client and Update API Client."
+		},
+		{
+			"key": "apiClientId",
+			"value": "",
+			"type": "string",
+			"description": "The id of an API client, set by Issue API Client."
+		},
+		{
+			"key": "clientId",
+			"value": "",
+			"type": "string",
+			"description": "The public identifier of the API client (mpc_...), set by Issue API Client."
+		},
+		{
+			"key": "clientSecret",
+			"value": "",
+			"type": "string",
+			"description": "The secret of the API client, set by Issue API Client and Replace API Client Secret. It is shown once: keep it out of shared copies of this collection."
+		},
+		{
+			"key": "apiClientToken",
+			"value": "",
+			"type": "string",
+			"description": "The access token of the API client, set by Get API Token. Accepted on /api/ext/** only."
 		}
 	]
 }
